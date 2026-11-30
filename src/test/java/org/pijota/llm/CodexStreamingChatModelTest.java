@@ -121,6 +121,76 @@ class CodexStreamingChatModelTest {
         assertTrue(finished.await(5, TimeUnit.SECONDS), "abort must unblock the reader and terminate the stream");
     }
 
+    /** Runs one request against a canned SSE body; the outcome is the response or the error the handler got. */
+    private static Object respond(String sse) throws Exception {
+        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                                        "{\"https://api.openai.com/auth\":{\"chatgpt_account_id\":\"acct-test\"}}"
+                                                                        .getBytes(StandardCharsets.UTF_8));
+        var model = new CodexStreamingChatModel(
+                                        FakeHttpClient.ok(new java.io.ByteArrayInputStream(
+                                                                        sse.getBytes(StandardCharsets.UTF_8))),
+                                        null, "h." + payload + ".s", "m", "openai-codex", ThinkingLevel.OFF);
+        var outcome = new java.util.concurrent.CompletableFuture<Object>();
+        model.chat(ChatRequest.builder().messages(UserMessage.from("hi")).build(), new StreamingChatResponseHandler() {
+            @Override
+            public void onCompleteResponse(ChatResponse r) {
+                outcome.complete(r);
+            }
+
+            @Override
+            public void onError(Throwable e) {
+                outcome.complete(e);
+            }
+        });
+        return outcome.get(5, TimeUnit.SECONDS);
+    }
+
+    private static String event(String json) {
+        return "data: " + json + "\n\n";
+    }
+
+    /** A dropped connection reaches EOF like a finished answer; only the terminal event says the answer is whole. */
+    @Test
+    void aStreamThatEndsWithoutATerminalEventIsARetryableError() throws Exception {
+        var outcome = respond(event("{\"type\":\"response.output_text.delta\",\"delta\":\"Half an ans\"}"));
+
+        var error = assertInstanceOf(IOException.class, outcome, "a half answer must not complete the turn");
+        assertTrue(org.pijota.util.ErrorUtil.isRetryable(error), error.getMessage());
+    }
+
+    /** Mid-stream failures such as a plan's usage limit arrive as a bare error event, and used to vanish. */
+    @Test
+    void anErrorEventFailsTheRequestWithItsMessage() throws Exception {
+        var outcome = respond(event("{\"type\":\"error\",\"code\":\"usage_limit_reached\","
+                                        + "\"message\":\"The usage limit has been reached\"}"));
+
+        var error = assertInstanceOf(IOException.class, outcome);
+        assertEquals("The usage limit has been reached (usage_limit_reached)",
+                                        org.pijota.util.ErrorUtil.message(error));
+        assertFalse(org.pijota.util.ErrorUtil.isRetryable(error));
+    }
+
+    @Test
+    void anIncompleteResponseIsALengthStop() throws Exception {
+        var outcome = respond(event("{\"type\":\"response.output_text.delta\",\"delta\":\"Cut\"}") + event(
+                                        "{\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\","
+                                                                        + "\"incomplete_details\":{\"reason\":\"max_output_tokens\"}}}"));
+
+        var response = assertInstanceOf(ChatResponse.class, outcome);
+        assertEquals("Cut", response.aiMessage().text());
+        assertEquals(dev.langchain4j.model.output.FinishReason.LENGTH, response.metadata().finishReason());
+    }
+
+    @Test
+    void responseDoneEndsTheStreamLikeCompleted() throws Exception {
+        var outcome = respond(event("{\"type\":\"response.output_text.delta\",\"delta\":\"Whole\"}") + event(
+                                        "{\"type\":\"response.done\",\"response\":{\"status\":\"completed\"}}"));
+
+        var response = assertInstanceOf(ChatResponse.class, outcome);
+        assertEquals("Whole", response.aiMessage().text());
+        assertNull(response.metadata().finishReason());
+    }
+
     @Test
     void padBase64AddsOnePaddingChar() {
         assertEquals("abc=", CodexStreamingChatModel.padBase64("abc"));
@@ -225,6 +295,8 @@ class CodexStreamingChatModelTest {
         assertEquals("low", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.LOW));
         assertEquals("medium", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.MEDIUM));
         assertEquals("high", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.HIGH));
+        assertEquals("xhigh", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.XHIGH));
+        assertEquals("max", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.MAX));
     }
 
     @Test
@@ -232,16 +304,41 @@ class CodexStreamingChatModelTest {
         assertEquals("none", CodexStreamingChatModel.codexThinkingLevel(null));
     }
 
+    /** Every system message reaches the model, in place, as Codex sends them: not just the first, and not last. */
     @Test
-    void systemPromptReturnsSystemMessage() {
-        var msgs = List.<ChatMessage>of(SystemMessage.from("You are a bot"), UserMessage.from("hello"));
-        assertEquals("You are a bot", CodexStreamingChatModel.systemPrompt(msgs));
+    void systemMessagesTravelAsLeadingDeveloperItems() {
+        var msgs = List.<ChatMessage>of(SystemMessage.from("You are a bot"), UserMessage.from("hi"),
+                                        SystemMessage.from("plan mode is on"));
+        var body = CodexStreamingChatModel.buildRequestBody(ChatRequest.builder().messages(msgs).build(), "gpt-5.6-sol",
+                                        ThinkingLevel.OFF);
+
+        assertFalse(body.has("instructions"));
+        var input = body.get("input");
+        assertEquals("developer", input.get(0).get("role").asText());
+        assertEquals("You are a bot", input.get(0).get("content").get(0).get("text").asText());
+        assertEquals("input_text", input.get(0).get("content").get(0).get("type").asText());
+        assertEquals("developer", input.get(2).get("role").asText());
     }
 
     @Test
-    void systemPromptDefaultsWhenNoSystemMessage() {
-        var msgs = List.<ChatMessage>of(UserMessage.from("hello"));
-        assertEquals("You are a helpful assistant.", CodexStreamingChatModel.systemPrompt(msgs));
+    void offIsSentAsEffortNoneUnlessTheModelRejectsIt() {
+        var request = ChatRequest.builder().messages(List.<ChatMessage>of(UserMessage.from("hi"))).build();
+
+        var body = CodexStreamingChatModel.buildRequestBody(request, "gpt-5.6-sol", ThinkingLevel.OFF);
+        assertEquals("none", body.get("reasoning").get("effort").asText(), "left out, the model thinks at its default");
+
+        assertFalse(CodexStreamingChatModel.buildRequestBody(request, "gpt-6.2-sol", ThinkingLevel.OFF)
+                                        .has("reasoning"), "gpt-6.2-sol answers 400 to effort none");
+    }
+
+    @Test
+    void requestsShareAPromptCacheKey() {
+        var request = ChatRequest.builder().messages(List.<ChatMessage>of(UserMessage.from("hi"))).build();
+        var first = CodexStreamingChatModel.buildRequestBody(request, "gpt-5.6-sol", ThinkingLevel.OFF);
+        var second = CodexStreamingChatModel.buildRequestBody(request, "gpt-5.6-sol", ThinkingLevel.HIGH);
+
+        assertFalse(first.get("prompt_cache_key").asText().isBlank());
+        assertEquals(first.get("prompt_cache_key"), second.get("prompt_cache_key"));
     }
 
     @Test
@@ -361,7 +458,7 @@ class CodexStreamingChatModelTest {
 
         String delta = CodexStreamingChatModel.processSseLine(
                                         "{\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}", text,
-                                        toolCalls, seen, u -> {});
+                                        toolCalls, seen, u -> {}, t -> {});
 
         assertEquals("hello", delta);
         assertEquals("hello", text.toString());
@@ -376,7 +473,7 @@ class CodexStreamingChatModelTest {
 
         String delta = CodexStreamingChatModel.processSseLine(
                                         "{\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"call_id\":\"c1\",\"name\":\"f\",\"arguments\":\"{}\"}}",
-                                        text, toolCalls, seen, u -> {});
+                                        text, toolCalls, seen, u -> {}, t -> {});
 
         assertNull(delta);
         assertEquals(1, toolCalls.size());
@@ -391,7 +488,7 @@ class CodexStreamingChatModelTest {
 
         String delta = CodexStreamingChatModel.processSseLine(
                                         "{\"type\":\"response.completed\",\"response\":{\"output\":[{\"type\":\"function_call\",\"call_id\":\"c2\",\"name\":\"g\",\"arguments\":\"{}\"}]}}",
-                                        text, toolCalls, seen, u -> {});
+                                        text, toolCalls, seen, u -> {}, t -> {});
 
         assertNull(delta);
         assertEquals(1, toolCalls.size());
@@ -413,7 +510,8 @@ class CodexStreamingChatModelTest {
                                         "{\"type\":\"response.completed\",\"response\":{\"output\":[],\"usage\":{\"input_tokens\":1200,"
                                                                         + "\"input_tokens_details\":{\"cached_tokens\":1000},\"output_tokens\":37,"
                                                                         + "\"output_tokens_details\":{\"reasoning_tokens\":12},\"total_tokens\":1237}}}",
-                                        text, toolCalls, seen, counted::set);
+                                        text, toolCalls, seen,
+                                        response -> counted.set(CodexStreamingChatModel.usageOf(response)), t -> {});
 
         var usage = counted.get();
         assertNotNull(usage, "the completed event's usage must reach the response");
@@ -430,8 +528,20 @@ class CodexStreamingChatModelTest {
     void aCompletedEventWithoutUsageLeavesTheCountsUnset() throws Exception {
         var counted = new java.util.concurrent.atomic.AtomicReference<dev.langchain4j.model.output.TokenUsage>();
         CodexStreamingChatModel.processSseLine("{\"type\":\"response.completed\",\"response\":{\"output\":[]}}",
-                                        new StringBuilder(), new ArrayList<>(), new HashSet<>(), counted::set);
+                                        new StringBuilder(), new ArrayList<>(), new HashSet<>(),
+                                        response -> counted.set(CodexStreamingChatModel.usageOf(response)), t -> {});
         assertNull(counted.get());
+    }
+
+    /** A long reasoning phase streams summaries and nothing else: they are both the thinking shown and the liveness. */
+    @Test
+    void reasoningSummariesStreamAsThinking() throws Exception {
+        var thinking = new StringBuilder();
+        CodexStreamingChatModel.processSseLine(
+                                        "{\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"Weighing\"}",
+                                        new StringBuilder(), new ArrayList<>(), new HashSet<>(), r -> {},
+                                        thinking::append);
+        assertEquals("Weighing", thinking.toString());
     }
 
     @Test
@@ -442,7 +552,7 @@ class CodexStreamingChatModelTest {
 
         assertThrows(IOException.class, () -> CodexStreamingChatModel.processSseLine(
                                         "{\"type\":\"response.failed\",\"error\":\"boom\"}", text, toolCalls, seen,
-                                        u -> {}));
+                                        u -> {}, t -> {}));
     }
 
     @Test
@@ -452,7 +562,7 @@ class CodexStreamingChatModelTest {
         var seen = new HashSet<String>();
 
         String delta = CodexStreamingChatModel.processSseLine("{\"type\":\"some.other.event\"}", text, toolCalls, seen,
-                                        u -> {});
+                                        u -> {}, t -> {});
 
         assertNull(delta);
         assertTrue(toolCalls.isEmpty());
@@ -531,13 +641,6 @@ class CodexStreamingChatModelTest {
         var result = CodexStreamingChatModel.tools(List.of(spec));
         assertEquals(1, result.size());
         assertEquals("tool-no-params", result.get(0).get("name").asText());
-    }
-
-    @Test
-    void inputMessagesSkipsSystemMessages() {
-        var msgs = List.<ChatMessage>of(SystemMessage.from("system"));
-        var result = CodexStreamingChatModel.inputMessages(msgs);
-        assertTrue(result.isEmpty());
     }
 
     @Test

@@ -101,7 +101,7 @@
       "displayName": "OpenAI Codex",
       "apiType": "openai",
       "baseUrl": "https://chatgpt.com/backend-api",
-      "defaultModel": "gpt-5.5",
+      "defaultModel": "gpt-6.2-sol",
       "oauth": {
         "deviceEndpoint": "https://auth.openai.com/api/accounts/deviceauth/usercode",
         "tokenEndpoint": "https://auth.openai.com/api/accounts/deviceauth/token",

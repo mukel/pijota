@@ -20,8 +20,10 @@ import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.PartialResponse;
+import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.model.openai.OpenAiTokenUsage;
+import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 
 import java.io.BufferedReader;
@@ -38,11 +40,22 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 final class CodexStreamingChatModel implements StreamingChatModel {
     private static final String DEFAULT_BASE_URL = "https://chatgpt.com/backend-api";
+    /**
+     * One id for this process's requests: the backend routes requests sharing it to the same prompt cache, which a
+     * conversation whose prefix only grows keeps hitting. Without it every request is a cold start, and on a ChatGPT
+     * plan the plan's usage limit pays for re-reading the whole context each time.
+     */
+    private static final String SESSION_ID = UUID.randomUUID().toString();
+    /** GPT-6 models that reject reasoning effort "none": Off leaves the effort to the model's default instead. */
+    private static final Set<String> NO_NONE_EFFORT = Set.of("gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra",
+                                    "gpt-6.2-sol");
 
     private final HttpClient client;
     private final String baseUrl;
@@ -86,6 +99,8 @@ final class CodexStreamingChatModel implements StreamingChatModel {
                                                 .header("chatgpt-account-id", accountId())
                                                 .header("originator", "pijota").header("User-Agent", userAgent())
                                                 .header("OpenAI-Beta", "responses=experimental")
+                                                .header("session-id", SESSION_ID)
+                                                .header("x-client-request-id", SESSION_ID)
                                                 .header("accept", "text/event-stream")
                                                 .header("content-type", "application/json")
                                                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
@@ -123,18 +138,21 @@ final class CodexStreamingChatModel implements StreamingChatModel {
 
     static ObjectNode buildRequestBody(ChatRequest request, String defaultModel, ThinkingLevel level) {
         var body = Util.MAPPER.createObjectNode();
-        body.put("model", request.modelName() != null ? request.modelName() : defaultModel);
+        String model = request.modelName() != null ? request.modelName() : defaultModel;
+        body.put("model", model);
         body.put("store", false);
         body.put("stream", true);
-        body.put("instructions", systemPrompt(request.messages()));
+        body.put("prompt_cache_key", SESSION_ID);
         body.set("input", inputMessages(request.messages()));
         body.set("text", Util.MAPPER.createObjectNode().put("verbosity", "low"));
         body.set("include", Util.MAPPER.createArrayNode().add("reasoning.encrypted_content"));
         body.put("parallel_tool_calls", true);
-        if (level != ThinkingLevel.OFF) {
+        // Off is sent as effort "none": left out, the model reasons at its default effort and "off" still thinks.
+        if (level != null && level != ThinkingLevel.OFF)
             body.set("reasoning", Util.MAPPER.createObjectNode().put("effort", codexThinkingLevel(level)).put("summary",
                                             "auto"));
-        }
+        else if (!NO_NONE_EFFORT.contains(model))
+            body.set("reasoning", Util.MAPPER.createObjectNode().put("effort", "none"));
         if (request.toolSpecifications() != null && !request.toolSpecifications().isEmpty()) {
             body.set("tools", tools(request.toolSpecifications()));
             // tool_choice without tools is a contradiction strict validators reject (and a summarization request is
@@ -144,20 +162,15 @@ final class CodexStreamingChatModel implements StreamingChatModel {
         return body;
     }
 
-    static String systemPrompt(List<ChatMessage> messages) {
-        for (var message : messages) {
-            if (message instanceof SystemMessage system)
-                return system.text();
-        }
-        return "You are a helpful assistant.";
-    }
-
     static ArrayNode inputMessages(List<ChatMessage> messages) {
         var input = Util.MAPPER.createArrayNode();
         for (var message : messages) {
-            if (message instanceof SystemMessage)
-                continue;
-            if (message instanceof UserMessage user) {
+            // System prompts travel as developer items where they stand, as Codex sends them. The top-level
+            // `instructions` field kept only the first, and from GPT-6.2 on the backend places it after the input, so
+            // the system prompt was never served from the prompt cache.
+            if (message instanceof SystemMessage system) {
+                input.add(messageItem("message", "developer", system.text()));
+            } else if (message instanceof UserMessage user) {
                 input.add(userMessageItem(user));
             } else if (message instanceof AiMessage ai) {
                 if (ai.text() != null && !ai.text().isBlank()) {
@@ -247,10 +260,10 @@ final class CodexStreamingChatModel implements StreamingChatModel {
         var text = new StringBuilder();
         var toolCalls = new ArrayList<ToolExecutionRequest>();
         var seenToolCalls = new HashSet<String>();
-        var counted = new AtomicReference<TokenUsage>();
+        var end = new AtomicReference<JsonNode>();
         try (var reader = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
             String line;
-            while ((line = reader.readLine()) != null) {
+            while (end.get() == null && (line = reader.readLine()) != null) {
                 if (aborted)
                     break; // turn was cancelled, stop consuming the stream
                 if (!line.startsWith("data:"))
@@ -258,37 +271,57 @@ final class CodexStreamingChatModel implements StreamingChatModel {
                 String data = line.substring(5).trim();
                 if (data.isEmpty() || data.equals("[DONE]"))
                     continue;
-                String delta = processSseLine(data, text, toolCalls, seenToolCalls, counted::set);
+                String delta = processSseLine(data, text, toolCalls, seenToolCalls, end::set, thinking -> handler
+                                                .onPartialThinking(new PartialThinking(thinking), null));
                 if (delta != null) {
                     handler.onPartialResponse(new PartialResponse(text.toString()), null);
                 }
             }
         }
+        // A connection that drops mid-answer reaches EOF like one that finished. Only the terminal event says the
+        // answer is whole; without it the half-answer is an error (a retryable one), not a turn that ended early.
+        if (end.get() == null && !aborted)
+            throw new IOException("Codex stream ended without a stop reason");
         var ai = toolCalls.isEmpty() ? AiMessage.from(text.toString()) : AiMessage.from(text.toString(), toolCalls);
         // An empty TokenUsage was sent here unconditionally, so every Codex turn reported zero tokens: --token-speed
         // divides counts by elapsed time and could only ever print "pp 0 · tg 0.0", and the cache and reasoning
         // counters this provider does report were thrown away with them.
-        var reported = counted.get();
-        handler.onCompleteResponse(ChatResponse.builder().aiMessage(ai)
-                                        .tokenUsage(reported != null ? reported : new TokenUsage()).build());
+        var reported = usageOf(end.get());
+        var builder = ChatResponse.builder().aiMessage(ai).tokenUsage(reported != null ? reported : new TokenUsage());
+        if (end.get() != null && "max_output_tokens"
+                                        .equals(end.get().path("incomplete_details").path("reason").asText()))
+            builder.finishReason(FinishReason.LENGTH); // a cut-off answer, which a summary must not be taken for
+        handler.onCompleteResponse(builder.build());
     }
 
+    /**
+     * Folds one SSE event into the answer so far, returning the text delta it carried, if any. The terminal event
+     * ({@code response.completed}, or {@code .done} / {@code .incomplete}) hands its response object to {@code onEnd};
+     * a failure ({@code response.failed}, or a bare {@code error} such as a usage limit) is thrown. Reasoning summaries
+     * go to {@code onThinking}: besides showing what the model is weighing, they are the only sign of life a long
+     * reasoning phase gives, and a stream with no sign of life is abandoned as stalled.
+     */
     static String processSseLine(String data, StringBuilder text, List<ToolExecutionRequest> toolCalls,
-                                    HashSet<String> seenToolCalls, Consumer<TokenUsage> usage) throws IOException {
+                                    HashSet<String> seenToolCalls, Consumer<JsonNode> onEnd,
+                                    Consumer<String> onThinking) throws IOException {
         JsonNode event = Util.MAPPER.readTree(data);
         String type = event.has("type") ? event.get("type").asText() : "";
         if (type.equals("response.output_text.delta") && event.has("delta")) {
             String delta = event.get("delta").asText();
             text.append(delta);
             return delta;
+        } else if (type.equals("response.reasoning_summary_text.delta") && event.has("delta")) {
+            onThinking.accept(event.get("delta").asText());
+        } else if (type.equals("response.reasoning_summary_part.done")) {
+            onThinking.accept("\n\n"); // summary parts are separate paragraphs
         } else if (type.equals("response.output_item.done") && event.has("item")) {
             addToolCall(event.get("item"), toolCalls, seenToolCalls);
-        } else if (type.equals("response.completed") && event.has("response")) {
-            collectCompleted(event.get("response"), toolCalls, seenToolCalls);
-            var counted = usageOf(event.get("response"));
-            if (counted != null)
-                usage.accept(counted);
-        } else if (type.equals("response.failed")) {
+        } else if (type.equals("response.completed") || type.equals("response.done")
+                                        || type.equals("response.incomplete")) {
+            var response = event.path("response");
+            collectCompleted(response, toolCalls, seenToolCalls);
+            onEnd.accept(response);
+        } else if (type.equals("response.failed") || type.equals("error")) {
             throw new IOException(event.toString());
         }
         return null;
@@ -390,7 +423,9 @@ final class CodexStreamingChatModel implements StreamingChatModel {
             case MINIMAL -> "low";
             case LOW -> "low";
             case MEDIUM -> "medium";
-            case HIGH, XHIGH, MAX -> "high"; // Codex reasoning effort tops out at "high"
+            case HIGH -> "high";
+            case XHIGH -> "xhigh";
+            case MAX -> "max";
             case OFF -> "none";
         };
     }
