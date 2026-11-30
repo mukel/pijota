@@ -345,6 +345,34 @@ class WebServerTest {
         });
     }
 
+    /**
+     * A message sent while the model answers is acknowledged at once, but its bubble comes when it is sent, after the
+     * answer it waited behind. Shown at once, it sat in the middle of that answer.
+     */
+    @Test
+    void aMessageSentMidReplyGetsItsBubbleWhenItIsSent() throws Exception {
+        withServer((ts, client, base) -> {
+            var events = client.send(HttpRequest.newBuilder(URI.create(base + "/events")).build(),
+                                            HttpResponse.BodyHandlers.ofInputStream());
+            readUntil(events.body(), "event: history", Duration.ofSeconds(5));
+            ts.llm().blockUntilAborted(); // the first reply holds for two seconds, then ends
+            ts.llm().enqueue(org.pijota.testkit.FauxLlm.Response.content("answered"));
+            postPrompt(client, base, "first");
+            org.pijota.testkit.Await.until(ts.session()::isBusy);
+
+            postPrompt(client, base, "and also this");
+
+            String atOnce = readUntil(events.body(), "Queued", Duration.ofSeconds(5));
+            assertTrue(atOnce.contains("Queued"), atOnce);
+            assertFalse(atOnce.contains("and also this"), "no bubble while the reply runs: " + atOnce);
+            String later = readUntil(events.body(), "and also this", Duration.ofSeconds(10));
+            int bubble = later.indexOf("and also this");
+            int firstReplyEnds = later.indexOf("\"busy\":false");
+            assertTrue(bubble > 0 && firstReplyEnds >= 0 && firstReplyEnds < bubble,
+                                            "the bubble follows the reply it waited behind: " + later);
+        });
+    }
+
     @Test
     void interruptPostedWhenIdleIsAcceptedAsANoOp() throws Exception {
         withServer((ts, client, base) -> {
@@ -804,4 +832,10 @@ class WebServerTest {
         assertTrue(unhandled.isEmpty(), "SSE events the browser never listens for: " + unhandled);
     }
 
+    private static void postPrompt(HttpClient client, String base, String text) throws Exception {
+        client.send(HttpRequest.newBuilder(URI.create(base + "/prompt"))
+                                        .POST(HttpRequest.BodyPublishers.ofString(org.pijota.util.Util.MAPPER
+                                                                        .writeValueAsString(Map.of("text", text))))
+                                        .build(), HttpResponse.BodyHandlers.ofString());
+    }
 }
