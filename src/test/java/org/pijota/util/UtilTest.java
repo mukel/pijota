@@ -256,26 +256,6 @@ class UtilTest {
     }
 
     @Test
-    void truncateToFileSpillsLargeOutputToTempFile() throws IOException {
-        String text = "x".repeat(10_000);
-        var result = Util.truncateToFile(text, 1000, "util-test");
-        assertNotEquals(text, result.text());
-        assertTrue((Boolean) result.details().get("truncated"));
-        assertNotNull(result.details().get("outputPath"));
-        assertNotNull(result.details().get("fullOutputPath"));
-        Path fullPath = Path.of((String) result.details().get("fullOutputPath"));
-        assertEquals(text, Files.readString(fullPath));
-        Files.deleteIfExists(fullPath);
-    }
-
-    @Test
-    void truncateToFileReturnsSmallOutputUnchanged() throws IOException {
-        var result = Util.truncateToFile("short", 100, "util-test");
-        assertEquals("short", result.text());
-        assertTrue(result.details().isEmpty());
-    }
-
-    @Test
     void replaceFileReplacesTargetWithTempContent() throws IOException {
         Path dir = Files.createTempDirectory("pijota-replace");
         Path target = dir.resolve("target.txt");
@@ -439,5 +419,23 @@ class UtilTest {
     @Test
     void terminalWidthFallsBackToEighty() {
         assertEquals(80, Util.terminalWidth(), "a shell does not export COLUMNS, so a test run sees the fallback");
+    }
+
+    /** Half an emoji is not a character: Jackson writes it as "?", and a terminal as garbage. */
+    @Test
+    void cutNeverSplitsASurrogatePair() {
+        String s = "ab😀cd"; // the emoji is chars 2 and 3
+        assertEquals("ab", Util.cut(s, 0, 3), "an end inside the pair leaves the pair out");
+        assertEquals("cd", Util.cut(s, 3, 6), "so does a start inside it");
+        assertEquals("ab😀", Util.cut(s, 0, 4));
+        assertEquals("ab…", Util.ellipsize(s, 4));
+        assertFalse(Util.truncateHeadTail("😀".repeat(100), 51).contains("\uFFFD"));
+    }
+
+    /** A link the wrapper would re-open on every row is not worth a multi-megabyte URL in each. */
+    @Test
+    void anEnormousUrlIsNotMadeAHyperlink() {
+        assertEquals("pic", Util.osc8Link("data:image/png;base64," + "A".repeat(10_000), "pic"));
+        assertTrue(Util.osc8Link("https://example.com", "x").contains("\033]8;;https://example.com"));
     }
 }

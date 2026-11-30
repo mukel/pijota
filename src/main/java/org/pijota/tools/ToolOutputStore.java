@@ -35,18 +35,28 @@ public final class ToolOutputStore {
         return file;
     }
 
-    public static Stored bound(String text, int maxChars, String prefix) throws IOException {
+    /**
+     * {@code text} as the context should carry it: whole when it fits, else head and tail with the full text saved and
+     * named. Saving can fail (a full disk, a read-only home); the excerpt is still the answer then, just without a
+     * path, rather than the whole tool call failing over a convenience.
+     */
+    public static Stored bound(String text, int maxChars, String prefix) {
         if (text == null)
             text = "";
         if (text.length() <= maxChars)
             return new Stored(text, Map.of());
-        Path file = save(text, prefix);
         var details = new LinkedHashMap<String, Object>();
         details.put("truncated", true);
-        details.put("outputPath", file.toString());
-        details.put("fullOutputPath", file.toString());
         details.put("maxChars", maxChars);
-        return new Stored(Util.truncateHeadTail(text, maxChars, file.toString()), Map.copyOf(details));
+        String path = null;
+        try {
+            path = save(text, prefix).toString();
+            details.put("outputPath", path);
+            details.put("fullOutputPath", path);
+        } catch (IOException e) {
+            details.put("saveError", e.getMessage());
+        }
+        return new Stored(Util.truncateHeadTail(text, maxChars, path), Map.copyOf(details));
     }
 
     private static String cleanPrefix(String prefix) {

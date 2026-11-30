@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -45,5 +46,18 @@ class LsToolTest {
 
         assertFalse(result.isError());
         assertTrue(result.content().contains("empty"));
+    }
+
+    /** The first N in name order, and a word that there are more; it used to be an arbitrary N passed off as all. */
+    @Test
+    void aCutListingIsTheFirstEntriesByNameAndSaysSo(@TempDir Path dir) throws Exception {
+        for (String name : List.of("d", "b", "a", "c"))
+            Files.createFile(dir.resolve(name));
+
+        var result = run(new LsTool(), Map.of("path", dir.toString(), "limit", 2), dir.toString());
+
+        assertTrue(result.content().startsWith("a\nb\n"), result.content());
+        assertTrue(result.content().contains("2 entries limit reached"), result.content());
+        assertEquals(2, result.details().get("count"));
     }
 }

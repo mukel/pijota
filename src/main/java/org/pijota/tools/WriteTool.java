@@ -3,6 +3,7 @@ package org.pijota.tools;
 import org.pijota.llm.ToolSchema;
 import org.pijota.util.Util;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -56,10 +57,10 @@ public final class WriteTool implements Tool {
                 });
 
                 long lineCount = content.lines().count();
+                int bytes = content.getBytes(StandardCharsets.UTF_8).length; // what was written, not UTF-16 units
                 // No path here: the tool-call detail already shows the file, so repeating it duplicates the path.
-                return Tool.ToolResult.success("Wrote " + content.length() + " bytes (" + lineCount + " lines)",
-                                                Map.of("bytes", content.length(), "lines", lineCount, "path",
-                                                                                path.toString()));
+                return Tool.ToolResult.success("Wrote " + bytes + " bytes (" + lineCount + " lines)",
+                                                Map.of("bytes", bytes, "lines", lineCount, "path", path.toString()));
             } catch (Exception e) {
                 return Tool.ToolResult.error("Error writing file: " + e.getMessage());
             }

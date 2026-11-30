@@ -5,9 +5,9 @@ import org.pijota.extensions.Extension;
 import org.pijota.extensions.ExtensionAPI;
 import org.pijota.extensions.ExtensionRuntime;
 import org.pijota.tools.Tool;
+import org.pijota.tools.ToolOutputStore;
 import org.pijota.util.Env;
 import org.pijota.util.PijotaHome;
-import org.pijota.util.Util;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -168,8 +168,8 @@ public final class WebBrowseExtension implements Extension {
 
                 if (md == null || md.isBlank())
                     return Tool.ToolResult.success("(no content)");
-                if (md.length() > Util.DEFAULT_MAX_CHARS) {
-                    var t = Util.truncateToFile(md, Util.DEFAULT_MAX_CHARS, "pijota-browse-");
+                if (md.length() > ToolOutputStore.DEFAULT_MAX_CHARS) {
+                    var t = ToolOutputStore.bound(md, ToolOutputStore.DEFAULT_MAX_CHARS, "pijota-browse-");
                     return Tool.ToolResult.success(t.text(), t.details());
                 }
                 return Tool.ToolResult.success(md);

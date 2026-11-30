@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -110,7 +111,7 @@ class GrepToolTest {
 
     @Test
     void reportsNoPatternAsError() throws Exception {
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult("", "", 0, false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult("", "", 0, false));
 
         var result = run(tool, Map.of("path", tempDir.toString()), tempDir.toString());
 
@@ -121,7 +122,7 @@ class GrepToolTest {
     @Test
     void missingRipgrepReturnsAnActionableInstallMessage() {
         // backend throws the JVM "binary not on PATH" IOException, as the real ripgrep spawn would
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> {
+        var tool = new GrepTool(q -> {
             throw new IOException("Cannot run program \"rg\": error=2, No such file or directory");
         });
 
@@ -136,7 +137,7 @@ class GrepToolTest {
 
     @Test
     void reportsBlankPatternAsError() throws Exception {
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult("", "", 0, false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult("", "", 0, false));
 
         var result = run(tool, Map.of("pattern", "   ", "path", tempDir.toString()), tempDir.toString());
 
@@ -146,7 +147,7 @@ class GrepToolTest {
 
     @Test
     void reportsPathNotFound() throws Exception {
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult("", "", 0, false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult("", "", 0, false));
         var missing = tempDir.resolve("does-not-exist");
 
         var result = run(tool, Map.of("pattern", "x", "path", missing.toString()), tempDir.toString());
@@ -157,7 +158,7 @@ class GrepToolTest {
 
     @Test
     void reportsRipgrepErrorExitCodeWithStderr() throws Exception {
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult("", "bad arg", 2, false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult("", "bad arg", 2, false));
 
         var result = run(tool, Map.of("pattern", "x", "path", tempDir.toString()), tempDir.toString());
 
@@ -167,7 +168,7 @@ class GrepToolTest {
 
     @Test
     void reportsRipgrepErrorExitCodeWithBlankStderr() throws Exception {
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult("", "", 2, false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult("", "", 2, false));
 
         var result = run(tool, Map.of("pattern", "x", "path", tempDir.toString()), tempDir.toString());
 
@@ -177,7 +178,7 @@ class GrepToolTest {
 
     @Test
     void reportsTimedOut() throws Exception {
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult("", "", 0, true));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult("", "", 0, true));
 
         var result = run(tool, Map.of("pattern", "x", "path", tempDir.toString()), tempDir.toString());
 
@@ -187,7 +188,7 @@ class GrepToolTest {
 
     @Test
     void reportsEmptyMatchesAsSuccess() throws Exception {
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult("", "", 0, false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult("", "", 0, false));
 
         var result = run(tool, Map.of("pattern", "needle", "path", tempDir.toString()), tempDir.toString());
 
@@ -201,7 +202,7 @@ class GrepToolTest {
         var json = String.format("{\"type\":\"match\",\"data\":{\"path\":{\"text\":\"%s\"},"
                                         + "\"line_number\":1,\"lines\":{\"text\":\"needle here\\n\"}}}",
                                         file.toString().replace("\\", "\\\\"));
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult(json, "", 0, false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult(json, "", 0, false));
 
         var result = run(tool, Map.of("pattern", "needle", "path", tempDir.toString()), tempDir.toString());
 
@@ -220,8 +221,7 @@ class GrepToolTest {
                                             + "\"line_number\":%d,\"lines\":{\"text\":\"%s\\n\"}}}%n",
                                             file.toString().replace("\\", "\\\\"), i + 1, text));
         }
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult(stdout.toString(), "", 0,
-                                        false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult(stdout.toString(), "", 0, false));
 
         var result = run(tool, Map.of("pattern", ".", "path", tempDir.toString(), "limit", 2), tempDir.toString());
 
@@ -233,10 +233,10 @@ class GrepToolTest {
     @Test
     void respectsContext() throws Exception {
         var file = Files.writeString(tempDir.resolve("ctx.txt"), "before\nneedle\nafter\n");
-        var json = String.format("{\"type\":\"match\",\"data\":{\"path\":{\"text\":\"%s\"},"
-                                        + "\"line_number\":2,\"lines\":{\"text\":\"needle\\n\"}}}",
-                                        file.toString().replace("\\", "\\\\"));
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult(json, "", 0, false));
+        String path = file.toString().replace("\\", "\\\\");
+        var json = String.join("\n", event("context", path, 1, "before"), event("match", path, 2, "needle"),
+                                        event("context", path, 3, "after"));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult(json, "", 0, false));
 
         var result = run(tool, Map.of("pattern", "needle", "path", tempDir.toString(), "context", 1),
                                         tempDir.toString());
@@ -254,7 +254,7 @@ class GrepToolTest {
         var json = String.format("{\"type\":\"match\",\"data\":{\"path\":{\"text\":\"%s\"},"
                                         + "\"line_number\":1,\"lines\":{\"text\":\"%s\\n\"}}}",
                                         file.toString().replace("\\", "\\\\"), longLine);
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult(json, "", 0, false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult(json, "", 0, false));
 
         var result = run(tool, Map.of("pattern", "a", "path", tempDir.toString()), tempDir.toString());
 
@@ -273,13 +273,88 @@ class GrepToolTest {
                                             + "\"line_number\":%d,\"lines\":{\"text\":\"%s\\n\"}}}%n",
                                             file.toString().replace("\\", "\\\\"), i + 1, longLine));
         }
-        var tool = new GrepTool((p, sp, ic, lit, g, lim, to) -> new GrepTool.SearchResult(stdout.toString(), "", 0,
-                                        false));
+        var tool = new GrepTool(q -> new GrepTool.SearchResult(stdout.toString(), "", 0, false));
 
         var result = run(tool, Map.of("pattern", "b", "path", tempDir.toString(), "limit", 200), tempDir.toString());
 
         assertFalse(result.isError());
         assertTrue(result.content().contains("Output truncated"));
         assertTrue((Boolean) result.details().get("truncated"));
+    }
+
+    private static String event(String type, String path, int line, String text) {
+        return String.format("{\"type\":\"%s\",\"data\":{\"path\":{\"text\":\"%s\"},\"line_number\":%d,"
+                                        + "\"lines\":{\"text\":\"%s\\n\"}}}", type, path, line, text);
+    }
+
+    /** A glob naming directories is read from the search path, not from wherever pijota was started. */
+    @Test
+    void aGlobWithDirectoriesIsAnchoredToTheSearchPath() throws Exception {
+        assumeTrue(ripgrepAvailable(), "ripgrep not installed");
+        Files.createDirectories(tempDir.resolve("repo/migrations"));
+        Files.writeString(tempDir.resolve("repo/migrations/001.js"), "createTable('users')\n");
+        Files.writeString(tempDir.resolve("repo/app.js"), "createTable('nope')\n");
+
+        var result = run(new GrepTool(), Map.of("pattern", "createTable", "glob", "migrations/*.js", "path",
+                                        tempDir.resolve("repo").toString()), tempDir.toString());
+
+        assertEquals("migrations/001.js:1: createTable('users')", result.content());
+    }
+
+    @Test
+    void theRepositorysOwnGitDirectoryIsNotSearched() throws Exception {
+        assumeTrue(ripgrepAvailable(), "ripgrep not installed");
+        Files.createDirectories(tempDir.resolve(".git"));
+        Files.writeString(tempDir.resolve(".git/config"), "[branch \"needle\"]\n");
+        Files.writeString(tempDir.resolve(".env"), "NEEDLE=needle\n");
+
+        var result = run(new GrepTool(), Map.of("pattern", "needle", "path", tempDir.toString()), tempDir.toString());
+
+        assertTrue(result.content().contains(".env"), "dotfiles are still searched: " + result.content());
+        assertFalse(result.content().contains(".git/"), result.content());
+    }
+
+    /** Context comes from rg itself: no re-reading the file, so a file that is not UTF-8 no longer fails the search. */
+    @Test
+    void contextWorksOnAFileThatIsNotUtf8() throws Exception {
+        assumeTrue(ripgrepAvailable(), "ripgrep not installed");
+        Files.write(tempDir.resolve("latin1.txt"),
+                                        "caf\u00e9 before\nneedle\nafter\n".getBytes(StandardCharsets.ISO_8859_1));
+
+        var result = run(new GrepTool(), Map.of("pattern", "needle", "path", tempDir.toString(), "context", 1),
+                                        tempDir.toString());
+
+        assertFalse(result.isError(), result.content());
+        assertTrue(result.content().contains("latin1.txt-1- caf"), result.content());
+        assertTrue(result.content().contains("latin1.txt:2: needle"), result.content());
+        assertTrue(result.content().contains("latin1.txt-3- after"), result.content());
+    }
+
+    /** A hit deep in a minified file is shown with what surrounds it, not cut off before it begins. */
+    @Test
+    void aLongLineIsCutAroundTheMatch() {
+        String line = "x".repeat(5000) + "NEEDLE" + "y".repeat(5000);
+        var json = String.format("{\"type\":\"match\",\"data\":{\"path\":{\"text\":\"min.js\"},\"line_number\":1,"
+                                        + "\"lines\":{\"text\":\"%s\"},\"submatches\":[{\"start\":5000,\"end\":5006}]}}",
+                                        line);
+
+        var match = GrepTool.parseMatch(json);
+
+        assertTrue(match.text().contains("NEEDLE"), match.text().length() + " chars, no needle");
+        assertTrue(match.text().length() <= 500);
+        assertTrue(match.text().startsWith("…") && match.text().endsWith("…"));
+    }
+
+    /** Past the limit rg is stopped; the matches before it are all there, and the answer says there were more. */
+    @Test
+    void aLargeResultStopsAtTheLimit() throws Exception {
+        assumeTrue(ripgrepAvailable(), "ripgrep not installed");
+        Files.writeString(tempDir.resolve("many.txt"), "needle\n".repeat(5000));
+
+        var result = run(new GrepTool(), Map.of("pattern", "needle", "path", tempDir.toString(), "limit", 10),
+                                        tempDir.toString());
+
+        assertEquals(10, result.details().get("matchCount"));
+        assertTrue(result.content().contains("limit reached"), result.content());
     }
 }

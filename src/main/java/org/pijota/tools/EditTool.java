@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 
 /**
  * Replaces exact text in a file. Each match must be unique, so an ambiguous edit fails instead of changing the wrong
@@ -80,10 +81,8 @@ public final class EditTool implements Tool {
         if (edits.isEmpty())
             return ToolResult.error("Edit tool input is invalid. " + "edits must contain at least one replacement.");
 
-        String original = Files.readString(path);
-        String rawContent = stripBom(original);
-        String lineEnding = Util.detectLineEnding(original);
-        String content = Util.normalizeToLF(rawContent);
+        var file = TextFile.read(path);
+        String content = file.content();
 
         var matches = new ArrayList<Match>();
         var errors = new ArrayList<String>();
@@ -137,7 +136,7 @@ public final class EditTool implements Tool {
             return ToolResult.error("No changes made to " + path + ". The replacements produced identical content.");
         }
 
-        Files.writeString(path, Util.restoreLineEndings(result, lineEnding), StandardOpenOption.TRUNCATE_EXISTING);
+        Files.writeString(path, file.encode(result), StandardOpenOption.TRUNCATE_EXISTING);
 
         var details = Map.<String, Object>of("diff", displayDiff(content, result), "patch",
                                         unifiedPatch(path.toString(), content, result), "firstChangedLine",
@@ -248,7 +247,41 @@ public final class EditTool implements Tool {
             return null;
         int start = contentLines.get(foundLine).start();
         int end = contentLines.get(foundLine + patternKey.length - 1).end();
-        return new Match(idx, newLF, start, end - start, "whitespace/indentation");
+        return new Match(idx, reindent(newLF, commonIndent(oldLF), commonIndent(content.substring(start, end))), start,
+                                        end - start, "whitespace/indentation");
+    }
+
+    /**
+     * {@code newText} moved from the indentation the model wrote to the one the file has. Only when the model was
+     * consistent with itself -- {@code oldText} and {@code newText} at the same indent, just not the file's -- which is
+     * a block copied dedented. Written back as-is, it landed at the wrong depth: in Python, a different program. When
+     * the two disagree the model already wrote {@code newText} for the file, and it is left alone.
+     */
+    private static String reindent(String newText, String modelIndent, String fileIndent) {
+        if (modelIndent.equals(fileIndent) || !commonIndent(newText).equals(modelIndent))
+            return newText;
+        return Arrays.stream(newText.split("\n", -1))
+                                        .map(l -> l.isBlank() ? l : fileIndent + l.substring(modelIndent.length()))
+                                        .collect(Collectors.joining("\n"));
+    }
+
+    /** The leading whitespace every non-blank line of {@code text} shares. */
+    private static String commonIndent(String text) {
+        String common = null;
+        for (String line : text.split("\n", -1)) {
+            if (line.isBlank())
+                continue;
+            String indent = line.substring(0, line.length() - line.stripLeading().length());
+            if (common == null) {
+                common = indent;
+            } else {
+                int n = 0;
+                while (n < common.length() && n < indent.length() && common.charAt(n) == indent.charAt(n))
+                    n++;
+                common = common.substring(0, n);
+            }
+        }
+        return common == null ? "" : common;
     }
 
     private static String unifiedPatch(String path, String oldText, String newText) {
@@ -297,10 +330,6 @@ public final class EditTool implements Tool {
         return DiffAlgorithm.diff(oldText, newText).stream().filter(r -> r.kind() != DiffAlgorithm.Kind.CONTEXT)
                                         .mapToInt(r -> r.newLine() > 0 ? r.newLine() : Math.max(1, r.oldLine()))
                                         .findFirst().orElse(1);
-    }
-
-    private static String stripBom(String s) {
-        return s.startsWith("\uFEFF") ? s.substring(1) : s;
     }
 
     @Override

@@ -7,13 +7,16 @@ import org.pijota.util.Util;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
 /** Searches file contents for a pattern, answering with the matching lines and where they are. */
@@ -24,23 +27,25 @@ public final class GrepTool implements Tool {
     private static final long DEFAULT_TIMEOUT_SECONDS = 30;
     private static final int MAX_LINE_LENGTH = 500;
     private static final int MAX_OUTPUT_CHARS = 100_000;
-    private static final int MAX_CAPTURE_BYTES = 1_000_000;
     private volatile Process currentProcess;
     private final SearchBackend searchBackend;
 
-    @FunctionalInterface
-    interface SearchBackend {
-        SearchResult search(String pattern, Path searchPath, boolean ignoreCase, boolean literal, String glob,
-                                        int limit, long timeoutSeconds) throws IOException;
+    /** What to look for and where; {@code limit} is how many matches the backend may stop after. */
+    record Query(String pattern, Path searchPath, boolean ignoreCase, boolean literal, String glob, int context,
+                                    int limit, long timeoutSeconds) {
     }
 
-    record SearchResult(String stdout, String stderr, int exitCode, boolean timedOut) {
-        static SearchResult of(String stdout) {
-            return new SearchResult(stdout, "", 0, false);
-        }
+    @FunctionalInterface
+    interface SearchBackend {
+        SearchResult search(Query query) throws IOException;
+    }
 
-        static SearchResult error(int code, String stderr) {
-            return new SearchResult("", stderr, code, false);
+    /** The lines rg reported (matches, and the context around them), in its order. */
+    record SearchResult(List<Match> lines, String stderr, int exitCode, boolean timedOut) {
+        /** From rg's raw {@code --json} output, one event per line. */
+        SearchResult(String stdout, String stderr, int exitCode, boolean timedOut) {
+            this(stdout.lines().map(GrepTool::parseMatch).filter(Objects::nonNull).toList(), stderr, exitCode,
+                                            timedOut);
         }
     }
 
@@ -112,50 +117,54 @@ public final class GrepTool implements Tool {
                 int limit = Math.max(1, args.getInt("limit", DEFAULT_LIMIT));
                 long timeoutSeconds = Math.max(1, args.getLong("timeout", DEFAULT_TIMEOUT_SECONDS));
 
-                SearchResult result = searchBackend.search(pattern, searchPath, ignoreCase, literal, glob, limit,
-                                                timeoutSeconds);
+                // One match past the limit, so "limit reached" means there was more.
+                SearchResult result = searchBackend.search(new Query(pattern, searchPath, ignoreCase, literal, glob,
+                                                context, limit + 1, timeoutSeconds));
 
                 if (result.timedOut())
                     return ToolResult.error("ripgrep timed out after " + timeoutSeconds + " seconds");
-                if (result.exitCode() != 0 && result.exitCode() != 1) {
+                // Exit 2 with matches is a search that mostly worked (an unreadable file among many): show them.
+                if (result.exitCode() > 1 && result.lines().isEmpty()) {
                     String err = result.stderr().strip();
                     return ToolResult.error(err.isBlank() ? "ripgrep exited with code " + result.exitCode() : err);
                 }
 
-                var matches = new ArrayList<Match>();
+                var lines = new ArrayList<Match>();
+                int matchCount = 0;
                 boolean limitReached = false;
-                for (String line : result.stdout().split("\\R")) {
-                    Match match = parseMatch(line);
-                    if (match == null)
-                        continue;
-                    if (matches.size() >= limit) {
+                for (var line : result.lines()) {
+                    if (line.isMatch() && matchCount == limit) {
                         limitReached = true;
                         break;
                     }
-                    matches.add(match);
+                    if (line.isMatch())
+                        matchCount++;
+                    lines.add(line);
                 }
-                if (matches.isEmpty())
+                // Context lines rg sent ahead of the match past the limit belong to it, not to the last one shown.
+                while (limitReached && !lines.isEmpty() && !lines.getLast().isMatch()
+                                                && !withinContext(lines, lines.getLast(), context))
+                    lines.removeLast();
+                if (matchCount == 0)
                     return ToolResult.success("No matches found");
 
                 var output = new ArrayList<String>();
                 boolean linesTruncated = false;
-                for (var match : matches) {
-                    if (context == 0) {
-                        var truncated = truncateLine(match.text());
-                        linesTruncated |= truncated.truncated();
-                        output.add(formatPath(searchPath, match.path(), isDirectory) + ":" + match.line() + ": "
-                                                        + truncated.text());
-                    } else {
-                        var block = contextBlock(searchPath, match, isDirectory, context);
-                        linesTruncated |= block.truncated();
-                        output.addAll(block.lines());
-                    }
+                Match previous = null;
+                for (var line : lines) {
+                    if (context > 0 && previous != null && !adjacent(previous, line))
+                        output.add("--");
+                    String sep = line.isMatch() ? ":" : "-";
+                    output.add(formatPath(searchPath, line.path(), isDirectory) + sep + line.line() + sep + " "
+                                                    + line.text());
+                    linesTruncated |= line.truncated();
+                    previous = line;
                 }
 
                 var sb = new StringBuilder(String.join("\n", output));
                 var notices = new ArrayList<String>();
                 var details = new LinkedHashMap<String, Object>();
-                details.put("matchCount", matches.size());
+                details.put("matchCount", matchCount);
                 if (limitReached)
                     notices.add(limit + " matches limit reached. Use limit=" + (limit * 2)
                                                     + " for more, or refine pattern");
@@ -196,66 +205,95 @@ public final class GrepTool implements Tool {
         ProcessRunner.abortIfAlive(currentProcess);
     }
 
-    private SearchResult processSearch(String pattern, Path searchPath, boolean ignoreCase, boolean literal,
-                                    String glob, int limit, long timeoutSeconds) throws IOException {
-        var command = new ArrayList<String>();
-        command.add("rg");
-        command.add("--json");
-        command.add("--line-number");
-        command.add("--color=never");
-        command.add("--hidden");
-        if (ignoreCase)
+    /**
+     * Runs rg from inside the directory searched, so a glob's directories are read from there ({@code src/*.ts} used to
+     * be anchored to pijota's own working directory and match nothing). Its JSON is read as it streams, each event
+     * reduced to the line it reports as soon as it arrives, and rg is stopped once the limit is reached: one match on a
+     * minified multi-megabyte line used to overflow the captured output and take every later match with it.
+     */
+    private SearchResult processSearch(Query q) throws IOException {
+        var command = new ArrayList<>(List.of("rg", "--json", "--line-number", "--color=never", "--hidden"));
+        if (q.ignoreCase())
             command.add("--ignore-case");
-        if (literal)
+        if (q.literal())
             command.add("--fixed-strings");
-        if (glob != null && !glob.isBlank()) {
-            command.add("--glob");
-            command.add(glob);
-        }
-        command.add("--");
-        command.add(pattern);
-        command.add(searchPath.toString());
+        if (q.context() > 0)
+            command.addAll(List.of("--context", Integer.toString(q.context())));
+        if (q.glob() != null && !q.glob().isBlank())
+            command.addAll(List.of("--glob", GlobTool.anchoredPattern(q.glob())));
+        // --hidden searches dotfiles, and with them the repository's own .git internals. Last: rg's last glob wins.
+        command.addAll(List.of("--glob", "!.git", "--", q.pattern()));
+        boolean isFile = Files.isRegularFile(q.searchPath());
+        if (isFile)
+            command.add(q.searchPath().getFileName().toString());
+        Path dir = isFile ? q.searchPath().toAbsolutePath().getParent() : q.searchPath();
 
-        var result = ProcessRunner.command(command).timeout(Duration.ofSeconds(timeoutSeconds))
-                                        .maxOutputBytes(MAX_CAPTURE_BYTES).onStart(p -> currentProcess = p).run();
-
-        return new SearchResult(result.stdout(), result.stderr(), result.exitCode(), result.timedOut());
+        var lines = new ArrayList<Match>();
+        var matches = new int[1];
+        var result = ProcessRunner.command(command).workDir(dir).timeout(Duration.ofSeconds(q.timeoutSeconds()))
+                                        .consumeStdoutLines(raw -> {
+                                            if (matches[0] >= q.limit())
+                                                return; // stopping: what is still buffered goes unread
+                                            Match line = parseMatch(raw);
+                                            if (line == null)
+                                                return;
+                                            lines.add(line);
+                                            if (line.isMatch() && ++matches[0] >= q.limit())
+                                                ProcessRunner.abortIfAlive(currentProcess);
+                                        }).onStart(p -> currentProcess = p).run();
+        boolean stopped = matches[0] >= q.limit(); // killed on purpose, which is not a failure
+        return new SearchResult(List.copyOf(lines), result.stderr(), stopped ? 0 : result.exitCode(),
+                                        result.timedOut());
     }
 
+    /**
+     * One line of rg's {@code --json} output as the line it reports: a match, or (with context) a line beside one. Long
+     * lines are cut to a window around the match, so a hit deep in a minified file is still seen. A line that is not
+     * UTF-8 arrives as base64 {@code bytes} instead of {@code text}, and is decoded leniently rather than dropped.
+     */
     static Match parseMatch(String raw) {
         try {
             JsonNode root = Util.MAPPER.readTree(raw);
-            if (!"match".equals(root.path("type").asText()))
+            String type = root.path("type").asText();
+            if (!"match".equals(type) && !"context".equals(type))
                 return null;
             JsonNode data = root.path("data");
             String path = data.path("path").path("text").asText(null);
             int line = data.path("line_number").asInt(-1);
-            String text = data.path("lines").path("text").asText("").replace("\r\n", "\n").replace("\r", "")
+            if (path == null || line < 1)
+                return null;
+            JsonNode lines = data.path("lines");
+            byte[] bytes = lines.has("text")
+                                            ? lines.path("text").asText("").getBytes(StandardCharsets.UTF_8)
+                                            : Base64.getDecoder().decode(lines.path("bytes").asText(""));
+            // rg reports the match's position in bytes; the window is cut in characters
+            int startByte = Math.min(bytes.length, Math.max(0, data.path("submatches").path(0).path("start").asInt(0)));
+            int focus = new String(bytes, 0, startByte, StandardCharsets.UTF_8).length();
+            String text = new String(bytes, StandardCharsets.UTF_8).replace("\r\n", "\n").replace("\r", "")
                                             .replaceAll("\n$", "");
-            return path == null || line < 1 ? null : new Match(Path.of(path), line, text);
+            var cut = truncateLine(text, focus);
+            return new Match(Path.of(path), line, cut.text(), "match".equals(type), cut.truncated());
         } catch (Exception ignored) {
             return null;
         }
     }
 
-    private static ContextBlock contextBlock(Path searchPath, Match match, boolean isDirectory, int context)
-                                    throws IOException {
-        var fileLines = Files.readAllLines(match.path());
-        var out = new ArrayList<String>();
-        boolean truncated = false;
-        int start = Math.max(1, match.line() - context);
-        int end = Math.min(fileLines.size(), match.line() + context);
-        String displayPath = formatPath(searchPath, match.path(), isDirectory);
-        for (int line = start; line <= end; line++) {
-            var text = truncateLine(fileLines.get(line - 1).replace("\r", ""));
-            truncated |= text.truncated();
-            String sep = line == match.line() ? ":" : "-";
-            out.add(displayPath + sep + line + sep + " " + text.text());
-        }
-        return new ContextBlock(out, truncated);
+    private static boolean adjacent(Match a, Match b) {
+        return a.path().equals(b.path()) && b.line() == a.line() + 1;
+    }
+
+    /** Whether a context line follows the last match shown closely enough to be its trailing context. */
+    private static boolean withinContext(List<Match> lines, Match contextLine, int context) {
+        for (int i = lines.size() - 1; i >= 0; i--)
+            if (lines.get(i).isMatch())
+                return lines.get(i).path().equals(contextLine.path())
+                                                && contextLine.line() <= lines.get(i).line() + context;
+        return false;
     }
 
     private static String formatPath(Path searchPath, Path file, boolean isDirectory) {
+        if (!file.isAbsolute()) // as rg reports it from inside the search directory
+            return file.normalize().toString().replace('\\', '/');
         if (isDirectory) {
             try {
                 Path relative = searchPath.relativize(file);
@@ -268,9 +306,17 @@ public final class GrepTool implements Tool {
     }
 
     static TruncatedLine truncateLine(String line) {
+        return truncateLine(line, 0);
+    }
+
+    /** At most {@link #MAX_LINE_LENGTH} characters of {@code line}, taken around {@code focus} (the match). */
+    static TruncatedLine truncateLine(String line, int focus) {
         if (line.length() <= MAX_LINE_LENGTH)
             return new TruncatedLine(line, false);
-        return new TruncatedLine(line.substring(0, MAX_LINE_LENGTH - 1) + "…", true);
+        int start = Math.max(0, Math.min(focus - MAX_LINE_LENGTH / 4, line.length() - MAX_LINE_LENGTH + 1));
+        String lead = start > 0 ? "…" : "";
+        int end = start + MAX_LINE_LENGTH - 1 - lead.length();
+        return new TruncatedLine(lead + Util.cut(line, start, end) + (end < line.length() ? "…" : ""), true);
     }
 
     @Override
@@ -284,9 +330,8 @@ public final class GrepTool implements Tool {
         return ToolResultView.of(result.content());
     }
 
-    record Match(Path path, int line, String text) {
-    }
-    private record ContextBlock(List<String> lines, boolean truncated) {
+    /** One reported line: a match, or context beside one, already cut to its display window. */
+    record Match(Path path, int line, String text, boolean isMatch, boolean truncated) {
     }
     record TruncatedLine(String text, boolean truncated) {
     }

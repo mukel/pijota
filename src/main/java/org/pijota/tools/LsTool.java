@@ -57,16 +57,24 @@ public final class LsTool implements Tool {
                     return Tool.ToolResult.error("Not a directory: " + path);
                 }
 
+                // Sorted before the cut, and one past the limit: the first N in name order, and a word when there are
+                // more. Cut first, it was an arbitrary N in directory order, sorted, offered as the whole listing.
                 List<Path> entries;
                 try (var stream = Files.list(path)) {
-                    entries = stream.limit(limit).sorted().toList();
+                    entries = stream.sorted().limit(limit + 1L).toList();
                 }
                 if (entries.isEmpty())
                     return Tool.ToolResult.success("(empty directory)", Map.of("count", 0));
+                boolean more = entries.size() > limit;
+                if (more)
+                    entries = entries.subList(0, limit);
 
                 var sb = new StringBuilder();
                 for (Path entry : entries)
                     sb.append(entry.getFileName()).append(Files.isDirectory(entry) ? "/" : "").append('\n');
+                if (more)
+                    sb.append("\n[").append(limit).append(" entries limit reached. Use limit=").append(limit * 2)
+                                                    .append(" for more]");
                 // count goes in details so the TUI summary reads a field, like grep/glob, with no text re-parsing.
                 return Tool.ToolResult.success(sb.toString().stripTrailing(), Map.of("count", entries.size()));
             } catch (IOException e) {

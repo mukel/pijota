@@ -169,4 +169,28 @@ class ReadToolTest {
         var view = tool.renderResult(new Tool.Args(Map.of()), result, "/tmp");
         assertEquals("1 line", view.summary());
     }
+
+    /** A Latin-1 source file is still text: its odd bytes are shown as U+FFFD, not "Input length = 1". */
+    @Test
+    void readsAFileThatIsNotUtf8() throws Exception {
+        var file = tempDir.resolve("legacy.txt");
+        Files.write(file, "caf\u00e9 au lait\nsecond line\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+
+        var result = run(new ReadTool(), Map.of("path", file.toString()), tempDir.toString());
+
+        assertFalse(result.isError(), result.content());
+        assertTrue(result.content().contains("caf\uFFFD au lait"), result.content());
+        assertTrue(result.content().contains("second line"));
+    }
+
+    @Test
+    void refusesABinaryFileByName() throws Exception {
+        var file = tempDir.resolve("image.png");
+        Files.write(file, new byte[] {(byte) 0x89, 'P', 'N', 'G', 0, 0, 0, 13});
+
+        var result = run(new ReadTool(), Map.of("path", file.toString()), tempDir.toString());
+
+        assertTrue(result.isError());
+        assertTrue(result.content().startsWith("Cannot read binary file: "), result.content());
+    }
 }

@@ -217,4 +217,46 @@ class ApplyPatchToolTest {
         assertTrue(view.body().size() <= 21, "a large patch cannot flood the transcript: " + view.body().size());
         assertTrue(view.body().getLast().startsWith("⋯"), "the cut is announced: " + view.body().getLast());
     }
+
+    /** The BOM used to stay glued to line 1, so a hunk anchored there never matched. */
+    @Test
+    void patchesTheFirstLineOfAFileWithAByteOrderMark() throws Exception {
+        var path = tempDir.resolve("bom.txt");
+        Files.writeString(path, "\uFEFFfirst\nsecond\n");
+
+        var p = patch("--- a/bom.txt", "+++ b/bom.txt", "@@ -1,2 +1,2 @@", "-first", "+FIRST", " second");
+        var result = run(new ApplyPatchTool(), Map.of("patch", p), tempDir);
+
+        assertFalse(result.isError(), result.content());
+        assertEquals("\uFEFFFIRST\nsecond\n", Files.readString(path));
+    }
+
+    /**
+     * Models drop the leading space of a blank context line. That line used to end the hunk, so the changes after it
+     * were silently skipped while the tool reported success.
+     */
+    @Test
+    void aBlankContextLineWithoutItsSpaceDoesNotEndTheHunk() throws Exception {
+        var path = tempDir.resolve("gap.txt");
+        Files.writeString(path, "one\n\ntwo\n");
+
+        var p = patch("--- a/gap.txt", "+++ b/gap.txt", "@@ -1,3 +1,3 @@", "-one", "+ONE", "", "-two", "+TWO", "");
+        var result = run(new ApplyPatchTool(), Map.of("patch", p), tempDir);
+
+        assertFalse(result.isError(), result.content());
+        assertEquals("ONE\n\nTWO\n", Files.readString(path), "both changes, not just the first");
+    }
+
+    @Test
+    void aRenameWritesTheNewNameAndRemovesTheOld() throws Exception {
+        Files.writeString(tempDir.resolve("old.txt"), "keep\nchange\n");
+
+        var p = patch("--- a/old.txt", "+++ b/new.txt", "@@ -1,2 +1,2 @@", " keep", "-change", "+changed");
+        var result = run(new ApplyPatchTool(), Map.of("patch", p), tempDir);
+
+        assertFalse(result.isError(), result.content());
+        assertFalse(Files.exists(tempDir.resolve("old.txt")));
+        assertEquals("keep\nchanged\n", Files.readString(tempDir.resolve("new.txt")));
+        assertTrue(result.content().contains("renamed"), result.content());
+    }
 }

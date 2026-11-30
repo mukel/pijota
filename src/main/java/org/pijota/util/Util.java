@@ -1,7 +1,5 @@
 package org.pijota.util;
 
-import org.pijota.tools.ToolOutputStore;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -68,16 +66,28 @@ public final class Util {
         }
     }
 
-    public static final int DEFAULT_MAX_CHARS = 100_000;
-
     private Util() {}
+
+    /**
+     * {@code s.substring(start, end)}, clamped to the string and never splitting a surrogate pair: half an emoji is not
+     * a character, and JSON encoders write it as {@code ?}. A boundary inside a pair moves to leave the pair out.
+     */
+    public static String cut(String s, int start, int end) {
+        start = Math.clamp(start, 0, s.length());
+        end = Math.clamp(end, start, s.length());
+        if (start > 0 && start < s.length() && Character.isLowSurrogate(s.charAt(start)))
+            start++;
+        if (end > start && end < s.length() && Character.isLowSurrogate(s.charAt(end)))
+            end--;
+        return s.substring(start, Math.max(start, end));
+    }
 
     public static String truncate(String s, int maxLen) {
         if (s == null)
             return "";
         if (s.length() <= maxLen)
             return s;
-        return s.substring(0, maxLen) + "...";
+        return cut(s, 0, maxLen) + "...";
     }
 
     /**
@@ -89,7 +99,7 @@ public final class Util {
     public static String ellipsize(String s, int max) {
         if (s == null || s.isBlank())
             return "";
-        return s.length() <= max ? s : s.substring(0, Math.max(0, max - 1)) + "…";
+        return s.length() <= max ? s : cut(s, 0, max - 1) + "…";
     }
 
     public static String truncateWords(String s, int maxLen) {
@@ -97,11 +107,11 @@ public final class Util {
             return truncate(s, maxLen);
         int cut = maxLen - 3;
         if (cut <= 0)
-            return s.substring(0, maxLen) + "...";
+            return cut(s, 0, maxLen) + "...";
         int lastSpace = s.lastIndexOf(' ', cut);
         if (lastSpace > cut / 2)
             return s.substring(0, lastSpace) + "...";
-        return s.substring(0, cut) + "...";
+        return cut(s, 0, cut) + "...";
     }
 
     public static String escapeJson(String s) {
@@ -278,18 +288,6 @@ public final class Util {
         return cwd != null ? Path.of(cwd) : Path.of(System.getProperty("user.dir"));
     }
 
-    public record TruncatedResult(String text, Map<String, Object> details) {
-    }
-
-    public static TruncatedResult truncateToFile(String text, int maxChars, String tempPrefix) throws IOException {
-        if (text == null)
-            text = "";
-        if (text.length() <= maxChars)
-            return new TruncatedResult(text, Map.of());
-        var stored = ToolOutputStore.bound(text, maxChars, tempPrefix);
-        return new TruncatedResult(stored.text(), stored.details());
-    }
-
     public static String truncateHeadTail(String text, int maxChars, String fullOutputPath) {
         if (text == null || text.isBlank())
             return "";
@@ -299,8 +297,8 @@ public final class Util {
         int tailChars = maxChars - headChars;
         int skipped = text.length() - maxChars;
         String fullClause = fullOutputPath != null ? ". Full output: " + fullOutputPath : "";
-        return text.substring(0, headChars) + "\n\n[...truncated " + formatSize(skipped) + fullClause + "...]\n\n"
-                                        + text.substring(text.length() - tailChars);
+        return cut(text, 0, headChars) + "\n\n[...truncated " + formatSize(skipped) + fullClause + "...]\n\n"
+                                        + cut(text, text.length() - tailChars, text.length());
     }
 
     public static String truncateHeadTail(String text, int maxChars) {
@@ -562,7 +560,13 @@ public final class Util {
     /**
      * Wrap {@code text} in an OSC 8 terminal hyperlink to {@code url} (terminals without support just show the text).
      */
+    /**
+     * {@code text} as a terminal hyperlink to {@code url}. Not past 8KB of URL: the wrapper re-opens the link on every
+     * row it spans, so a multi-megabyte {@code data:} link printed rows times its size, and no terminal follows one.
+     */
     public static String osc8Link(String url, String text) {
+        if (url.length() > 8192)
+            return text;
         return "\033]8;;" + url + "\033\\" + text + "\033]8;;\033\\";
     }
 

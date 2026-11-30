@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -165,5 +166,54 @@ class GlobToolTest {
     @Test
     void abortIsSafeWhenNothingIsRunning() {
         assertDoesNotThrow(new GlobTool()::abort);
+    }
+
+    /** Globs name directories under the search path; started elsewhere, the finder matched them against its own cwd. */
+    @Test
+    void aPatternWithDirectoriesIsAnchoredToTheSearchPath() throws Exception {
+        Files.createDirectories(tempDir.resolve("repo/migrations"));
+        Files.createFile(tempDir.resolve("repo/migrations/001.js"));
+        Files.createFile(tempDir.resolve("repo/app.js"));
+
+        for (String pattern : List.of("migrations/*.js", "./migrations/*.js")) {
+            var result = run(new GlobTool(), Map.of("pattern", pattern, "path", tempDir.resolve("repo").toString()),
+                                            tempDir.toString());
+            assertEquals("migrations/001.js", result.content(), pattern);
+        }
+    }
+
+    @Test
+    void theRepositorysOwnGitDirectoryIsNotListed() throws Exception {
+        Files.createDirectories(tempDir.resolve(".git/refs"));
+        Files.writeString(tempDir.resolve(".git/config"), "[core]");
+        Files.writeString(tempDir.resolve(".env.example"), "A=1");
+
+        var result = run(new GlobTool(), Map.of("pattern", "**/*", "path", tempDir.toString()), tempDir.toString());
+
+        assertTrue(result.content().contains(".env.example"), "dotfiles are still found: " + result.content());
+        assertFalse(result.content().contains(".git/"), result.content());
+    }
+
+    /** Exactly as many files as the limit is a complete answer, not "there may be more". */
+    @Test
+    void exactlyTheLimitIsNotReportedAsReachingIt() throws Exception {
+        Files.createFile(tempDir.resolve("a.java"));
+        Files.createFile(tempDir.resolve("b.java"));
+
+        var result = run(new GlobTool(), Map.of("pattern", "*.java", "path", tempDir.toString(), "limit", 2),
+                                        tempDir.toString());
+
+        assertFalse(result.content().contains("limit reached"), result.content());
+        assertNull(result.details().get("resultLimitReached"));
+    }
+
+    @Test
+    void theJavaFallbackLooksAsDeepAsThePatternNames() throws Exception {
+        Files.createDirectories(tempDir.resolve("src"));
+        Files.createFile(tempDir.resolve("src/App.java"));
+
+        var result = GlobTool.javaSearch("src/*.java", tempDir, 10);
+
+        assertEquals(List.of("src/App.java"), result.lines());
     }
 }

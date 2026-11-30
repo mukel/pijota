@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -62,8 +63,12 @@ public final class ApplyPatchTool implements Tool {
 
                 // Pass 1: compute every file's new state. Any failure aborts here, before a single write.
                 var planned = new ArrayList<Planned>();
-                for (FilePatch fp : files)
+                for (FilePatch fp : files) {
                     planned.add(plan(cwd, fp));
+                    // A rename writes the patched text under the new name; the old name has to go.
+                    if (fp.oldPath() != null && fp.newPath() != null && !fp.oldPath().equals(fp.newPath()))
+                        planned.add(new Planned(resolve(cwd, fp.oldPath()), null, null));
+                }
 
                 // Pass 2: write. Each file's mutation is serialized through the shared queue.
                 for (Planned p : planned)
@@ -79,7 +84,7 @@ public final class ApplyPatchTool implements Tool {
                         return null;
                     });
 
-                var labels = planned.stream().map(Planned::label).toList();
+                var labels = planned.stream().map(Planned::label).filter(Objects::nonNull).toList();
                 var details = new LinkedHashMap<String, Object>();
                 details.put("files", labels);
                 details.put("patch", patch); // the applied diff, so the UI can show WHAT changed, not just where
@@ -111,9 +116,8 @@ public final class ApplyPatchTool implements Tool {
             throw new PatchException("apply_patch: file not found: " + fp.oldPath());
         if (!Files.isReadable(path) || !Files.isWritable(path)) // match EditTool's read/write gate
             throw new PatchException("apply_patch: cannot read/write: " + fp.oldPath());
-        String original = Files.readString(path);
-        String lineEnding = Util.detectLineEnding(original);
-        var lines = new ArrayList<>(List.of(Util.normalizeToLF(original).split("\n", -1)));
+        var file = TextFile.read(path);
+        var lines = new ArrayList<>(List.of(file.content().split("\n", -1)));
 
         int cursor = 0;
         for (Hunk h : fp.hunks()) {
@@ -130,8 +134,11 @@ public final class ApplyPatchTool implements Tool {
             lines.addAll(idx, after);
             cursor = idx + after.size();
         }
-        return new Planned(path, Util.restoreLineEndings(String.join("\n", lines), lineEnding),
-                                        "patched " + ToolLabels.displayPath(fp.oldPath(), cwd, PathDisplay.COMPACT));
+        String label = ToolLabels.displayPath(fp.oldPath(), cwd, PathDisplay.COMPACT);
+        if (!fp.oldPath().equals(fp.newPath()))
+            return new Planned(resolve(cwd, fp.newPath()), file.encode(String.join("\n", lines)), "renamed " + label
+                                            + " → " + ToolLabels.displayPath(fp.newPath(), cwd, PathDisplay.COMPACT));
+        return new Planned(path, file.encode(String.join("\n", lines)), "patched " + label);
     }
 
     /** First index >= {@code from} where {@code sub} occurs as a contiguous block in {@code list}; -1 if absent. */
@@ -170,15 +177,20 @@ public final class ApplyPatchTool implements Tool {
                         i++;
                         continue;
                     }
-                    if (l.isEmpty())
-                        break; // a bare blank line ends the hunk (git prefixes real context with a space)
-                    char t = l.charAt(0);
+                    // A bare blank line is a blank context line whose leading space was lost, as models (and some
+                    // editors) write them. It used to end the hunk, and everything after it in the patch was dropped
+                    // while the tool reported success.
+                    char t = l.isEmpty() ? ' ' : l.charAt(0);
                     if (t == ' ' || t == '+' || t == '-')
-                        hl.add(new Line(t, l.substring(1)));
+                        hl.add(new Line(t, l.isEmpty() ? "" : l.substring(1)));
                     else
                         break;
                     i++;
                 }
+                // Blank lines that only separate this hunk from the next file are not context: trim them (dropping
+                // trailing context only ever loosens the match).
+                while (!hl.isEmpty() && hl.getLast().type() == ' ' && hl.getLast().text().isEmpty())
+                    hl.removeLast();
                 hunks.add(new Hunk(List.copyOf(hl)));
             }
             out.add(new FilePatch(oldPath, newPath, List.copyOf(hunks)));
@@ -242,7 +254,10 @@ public final class ApplyPatchTool implements Tool {
     /** Diff lines shown before the {@code ⋯ N more lines} cue; matches the edit tool's preview budget. */
     private static final int MAX_PREVIEW_LINES = 20;
 
-    /** A computed file mutation: {@code content == null} means delete, otherwise write {@code content}. */
+    /**
+     * A computed file mutation: {@code content == null} means delete, otherwise write {@code content}. A null
+     * {@code label} is a step another entry already reports (the old name of a rename).
+     */
     private record Planned(Path path, String content, String label) {
     }
 

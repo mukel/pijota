@@ -102,7 +102,8 @@ public final class WebfetchTool implements Tool {
 
                 String format = args.getString("format", "markdown");
                 long timeoutSecs = args.getLong("timeout", DEFAULT_TIMEOUT_SECONDS);
-                timeoutSecs = Math.min(timeoutSecs, MAX_TIMEOUT_SECONDS);
+                // 0 (or a fraction read as 0) means "no particular limit", and Duration.ZERO is an exception
+                timeoutSecs = timeoutSecs <= 0 ? DEFAULT_TIMEOUT_SECONDS : Math.min(timeoutSecs, MAX_TIMEOUT_SECONDS);
 
                 HttpRequest request = HttpRequest.newBuilder(uri).header("User-Agent", WebTools.BROWSER_UA)
                                                 .header("Accept", acceptHeader(format))
@@ -152,8 +153,9 @@ public final class WebfetchTool implements Tool {
                 String content = new String(body, detectCharset(contentType, body));
                 String output = convertContent(content, mime, format);
 
-                if (output.length() > Util.DEFAULT_MAX_CHARS) {
-                    var truncated = Util.truncateToFile(output, Util.DEFAULT_MAX_CHARS, "pijota-webfetch-");
+                if (output.length() > ToolOutputStore.DEFAULT_MAX_CHARS) {
+                    var truncated = ToolOutputStore.bound(output, ToolOutputStore.DEFAULT_MAX_CHARS,
+                                                    "pijota-webfetch-");
                     return ToolResult.success(truncated.text(), truncated.details());
                 }
                 return ToolResult.success(output);

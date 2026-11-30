@@ -62,7 +62,15 @@ public final class ReadTool implements Tool {
                 if (Files.isDirectory(path))
                     return ToolResult.error("Path is a directory: " + displayPath);
 
-                var lines = Files.readAllLines(path);
+                byte[] bytes = Files.readAllBytes(path);
+                if (isBinary(bytes))
+                    return ToolResult.error("Cannot read binary file: " + displayPath + " ("
+                                                    + Util.formatSize(bytes.length)
+                                                    + "). Inspect it with a tool that understands its format.");
+                // Decoded leniently: a Latin-1 or Windows-1252 source file is still text, its odd bytes shown as
+                // U+FFFD,
+                // where the strict decoder failed the whole read with "Input length = 1".
+                var lines = new String(bytes, StandardCharsets.UTF_8).lines().toList();
                 return format(lines, args.getInt("offset", 1), args.getInt("limit", DEFAULT_READ_LIMIT));
             } catch (IOException e) {
                 return ToolResult.error("Error reading file: " + e.getMessage());
@@ -148,6 +156,14 @@ public final class ReadTool implements Tool {
     private static String truncateLine(String line) {
         if (line == null || line.length() <= MAX_LINE_LENGTH)
             return line;
-        return line.substring(0, MAX_LINE_LENGTH) + MAX_LINE_SUFFIX;
+        return Util.cut(line, 0, MAX_LINE_LENGTH) + MAX_LINE_SUFFIX;
+    }
+
+    /** A NUL byte in the first 8KB: text files do not have one, and every common binary format does. */
+    static boolean isBinary(byte[] bytes) {
+        for (int i = 0; i < Math.min(bytes.length, 8192); i++)
+            if (bytes[i] == 0)
+                return true;
+        return false;
     }
 }

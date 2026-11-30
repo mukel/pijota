@@ -97,8 +97,8 @@ public class WebsearchTool implements Tool {
         if (results.isEmpty())
             return Tool.ToolResult.success("No search results found for: " + query);
         String output = formatResults(results);
-        if (output.length() > Util.DEFAULT_MAX_CHARS) {
-            var truncated = Util.truncateToFile(output, Util.DEFAULT_MAX_CHARS, "pijota-websearch-");
+        if (output.length() > ToolOutputStore.DEFAULT_MAX_CHARS) {
+            var truncated = ToolOutputStore.bound(output, ToolOutputStore.DEFAULT_MAX_CHARS, "pijota-websearch-");
             return Tool.ToolResult.success(truncated.text(), truncated.details());
         }
         return Tool.ToolResult.success(output);

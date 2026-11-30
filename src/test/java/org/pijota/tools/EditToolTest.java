@@ -3,6 +3,7 @@ package org.pijota.tools;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -136,7 +137,7 @@ class EditToolTest {
     }
 
     @Test
-    void stripsBomBeforeMatching() throws Exception {
+    void matchesPastTheBomAndKeepsIt() throws Exception {
         var path = tempDir.resolve("bom.txt");
         Files.writeString(path, "﻿hello world");
 
@@ -144,8 +145,7 @@ class EditToolTest {
                                         List.of(Map.of("oldText", "hello", "newText", "hi"))), tempDir);
 
         assertFalse(result.isError());
-        assertFalse(Files.readString(path).startsWith("﻿"));
-        assertEquals("hi world", Files.readString(path));
+        assertEquals("﻿hi world", Files.readString(path), "matched without the BOM, written back with it");
     }
 
     @Test
@@ -292,5 +292,49 @@ class EditToolTest {
         var view = tool.renderResult(new Tool.Args(Map.of()), result, "/tmp");
         assertEquals("ok", view.summary());
         assertTrue(view.body().contains("… 5 more changed lines"));
+    }
+
+    /** C# and PowerShell files commonly start with a BOM; an edit must not silently remove it. */
+    @Test
+    void keepsTheByteOrderMark() throws Exception {
+        var path = tempDir.resolve("Program.cs");
+        Files.writeString(path, "\uFEFFclass A {}\r\n");
+
+        var result = run(new EditTool(), Map.of("path", path.toString(), "edits",
+                                        List.of(Map.of("oldText", "class A", "newText", "class B"))), tempDir);
+
+        assertFalse(result.isError(), result.content());
+        assertEquals("\uFEFFclass B {}\r\n", Files.readString(path));
+    }
+
+    /** Rewriting a Latin-1 file as UTF-8 would corrupt every accented byte; refuse, and say why. */
+    @Test
+    void refusesAFileThatIsNotUtf8() throws Exception {
+        var path = tempDir.resolve("legacy.txt");
+        byte[] latin1 = "caf\u00e9 au lait\n".getBytes(StandardCharsets.ISO_8859_1);
+        Files.write(path, latin1);
+
+        var result = run(new EditTool(), Map.of("path", path.toString(), "edits",
+                                        List.of(Map.of("oldText", "lait", "newText", "milk"))), tempDir);
+
+        assertTrue(result.isError());
+        assertTrue(result.content().contains("not UTF-8"), result.content());
+        assertArrayEquals(latin1, Files.readAllBytes(path), "and the file is left as it was");
+    }
+
+    /**
+     * The model quotes a block without its indentation and writes the replacement the same way. Matched regardless of
+     * indent, it used to be written back dedented: in Python, out of the function it belonged to.
+     */
+    @Test
+    void aDedentedReplacementLandsAtTheFilesIndent() throws Exception {
+        var path = tempDir.resolve("block.py");
+        Files.writeString(path, "def g():\n    a = 1\n    if a:\n        b = 2\n    return a\n");
+
+        var edits = List.of(Map.of("oldText", "a = 1\nif a:\n    b = 2", "newText", "a = 10\nif a:\n    b = 20"));
+        var result = run(new EditTool(), Map.of("path", path.toString(), "edits", edits), tempDir);
+
+        assertFalse(result.isError(), result.content());
+        assertEquals("def g():\n    a = 10\n    if a:\n        b = 20\n    return a\n", Files.readString(path));
     }
 }

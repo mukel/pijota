@@ -32,4 +32,25 @@ class ToolOutputStoreTest {
         assertTrue(path.startsWith(PijotaHome.dir()), path + " should sit under " + PijotaHome.dir());
         assertTrue(path.toString().contains("tool-output"));
     }
+
+    /** A full disk or a read-only home costs the saved copy, not the tool call: the excerpt still comes back. */
+    @Test
+    void boundStillAnswersWhenTheFullTextCannotBeSaved() throws Exception {
+        Path blocker = Files.createTempFile("pijota-home-", ".file"); // a file where the home directory should be
+        String previous = System.getProperty("pijota.home");
+        System.setProperty("pijota.home", blocker.toString());
+        try {
+            var stored = ToolOutputStore.bound("abcdef\n".repeat(1000), 200, "test-");
+
+            assertTrue(stored.text().contains("truncated"), stored.text());
+            assertEquals(true, stored.details().get("truncated"));
+            assertNull(stored.details().get("outputPath"));
+        } finally {
+            if (previous == null)
+                System.clearProperty("pijota.home");
+            else
+                System.setProperty("pijota.home", previous);
+            Files.deleteIfExists(blocker);
+        }
+    }
 }

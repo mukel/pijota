@@ -84,20 +84,22 @@ public final class GlobTool implements Tool {
                 int limit = Math.max(1, args.getInt("limit", DEFAULT_LIMIT));
                 long timeout = Math.max(1, args.getLong("timeout", DEFAULT_TIMEOUT_SECONDS));
 
-                SearchResult result = searchBackend.search(pattern, searchPath, limit, timeout);
+                // One past the limit, so "limit reached" means there was more, not that exactly that many exist.
+                SearchResult result = searchBackend.search(pattern, searchPath, limit + 1, timeout);
                 if (result.lines().isEmpty())
                     return ToolResult.success("No files found matching pattern: " + pattern);
 
-                boolean limitReached = result.lines().size() >= limit;
-                String output = String.join("\n", result.lines());
+                boolean limitReached = result.lines().size() > limit;
+                var shown = limitReached ? result.lines().subList(0, limit) : result.lines();
+                String output = String.join("\n", shown);
                 if (limitReached)
                     output += "\n\n[" + limit + " results limit reached. Use limit=" + (limit * 2)
                                                     + " for more, or refine pattern]";
-                var truncated = Util.truncateToFile(output, Util.DEFAULT_MAX_CHARS, "pijota-find-");
+                var truncated = ToolOutputStore.bound(output, ToolOutputStore.DEFAULT_MAX_CHARS, "pijota-find-");
 
                 var details = new LinkedHashMap<String, Object>(truncated.details());
                 details.put("backend", result.backend());
-                details.put("resultCount", result.lines().size());
+                details.put("resultCount", shown.size());
                 if (limitReached)
                     details.put("resultLimitReached", limit);
                 return ToolResult.success(truncated.text(), details);
@@ -125,35 +127,58 @@ public final class GlobTool implements Tool {
         }
     }
 
+    /**
+     * fd matches a glob against the file name alone, so a pattern naming directories ({@code src/*.ts}) is left to the
+     * next backend rather than answered with nothing.
+     */
     SearchResult fdSearch(String pattern, Path searchPath, int limit, long timeoutSeconds) {
-        var command = List.of("fd", "--hidden", "--type", "f", "--glob", "--max-results", Integer.toString(limit), "--",
-                                        pattern, searchPath.toString());
-        return runFileSearch(command, searchPath, limit, timeoutSeconds, "fd");
+        if (anchoredPattern(pattern).contains("/"))
+            return null;
+        return runFileSearch(List.of("fd", "--hidden", "--exclude", ".git", "--type", "f", "--glob", "--",
+                                        anchoredPattern(pattern)), searchPath, limit, timeoutSeconds, "fd");
     }
 
     private SearchResult rgSearch(String pattern, Path searchPath, int limit, long timeoutSeconds) {
-        var command = List.of("rg", "--files", "--hidden", "--glob", pattern, "--", searchPath.toString());
-        return runFileSearch(command, searchPath, limit, timeoutSeconds, "rg");
+        // --hidden finds dotfiles, and with them the repository's own .git internals: never what was asked for. Last,
+        // because rg lets the last matching glob win, and a pattern like **/* matches the .git directory too.
+        return runFileSearch(List.of("rg", "--files", "--hidden", "--glob", anchoredPattern(pattern), "--glob",
+                                        "!.git"), searchPath, limit, timeoutSeconds, "rg");
     }
 
     /**
-     * Runs an external file-finder ({@code fd}/{@code rg}), returning its relativized matches, a timeout marker, or
-     * null on non-zero exit / failure so the caller can fall back to the next backend.
+     * The pattern as the finders read it from inside the search directory, where a leading {@code ./} names nothing.
+     */
+    static String anchoredPattern(String pattern) {
+        return pattern.startsWith("./") ? pattern.substring(2) : pattern;
+    }
+
+    /**
+     * Runs an external file-finder ({@code fd}/{@code rg}) from inside the search directory, returning up to
+     * {@code limit} paths relative to it, a timeout marker, or null on failure so the caller can fall back.
+     *
+     * <p>
+     * From inside, because both finders anchor a glob's directories to their working directory: started elsewhere with
+     * the directory as an argument, {@code migrations/*.js} matched nothing. Read as it streams and stopped at the
+     * limit, because a listing of a large tree is not worth holding to throw away.
      */
     private SearchResult runFileSearch(List<String> command, Path searchPath, int limit, long timeoutSeconds,
                                     String backend) {
+        var lines = new ArrayList<String>();
         try {
-            var result = ProcessRunner.command(command).timeout(Duration.ofSeconds(timeoutSeconds))
-                                            .maxOutputBytes(Util.DEFAULT_MAX_CHARS).onStart(p -> currentProcess = p)
-                                            .run();
+            var result = ProcessRunner.command(command).workDir(searchPath).timeout(Duration.ofSeconds(timeoutSeconds))
+                                            .consumeStdoutLines(line -> {
+                                                if (lines.size() >= limit)
+                                                    ProcessRunner.abortIfAlive(currentProcess);
+                                                else if (!line.isBlank())
+                                                    lines.add(relativize(searchPath, searchPath.resolve(line)));
+                                            }).onStart(p -> currentProcess = p).run();
             if (result.timedOut())
                 return new SearchResult(List.of("[" + backend + " timed out after " + timeoutSeconds + " seconds]"),
                                                 backend);
-            if (result.exitCode() != 0)
-                return null;
-            var lines = result.stdout().lines().filter(s -> !s.isBlank()).map(s -> relativize(searchPath, Path.of(s)))
-                                            .limit(limit).toList();
-            return new SearchResult(lines, backend);
+            // rg answers "nothing matched" with exit 1: an answer, not a failure to fall back from
+            boolean answered = result.exitCode() == 0 || lines.size() >= limit
+                                            || (result.exitCode() == 1 && "rg".equals(backend));
+            return answered ? new SearchResult(List.copyOf(lines), backend) : null;
         } catch (Exception ignored) {
             return null;
         } finally {
@@ -162,8 +187,10 @@ public final class GlobTool implements Tool {
     }
 
     static SearchResult javaSearch(String pattern, Path searchPath, int limit) throws IOException {
-        var matcher = FileSystems.getDefault().getPathMatcher("glob:" + pattern);
-        int maxDepth = pattern.contains("**") ? 64 : 1;
+        String anchored = anchoredPattern(pattern);
+        var matcher = FileSystems.getDefault().getPathMatcher("glob:" + anchored);
+        // As deep as the pattern names directories (src/*.ts is two levels), or all the way down for **.
+        int maxDepth = anchored.contains("**") ? 64 : anchored.split("/", -1).length;
         var results = new ArrayList<String>();
         try (Stream<Path> stream = Files.walk(searchPath, maxDepth)) {
             stream.filter(Files::isRegularFile).filter(p -> matcher.matches(searchPath.relativize(p))).limit(limit)
