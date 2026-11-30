@@ -129,6 +129,29 @@ final class MessageHistory {
         }
     }
 
+    /**
+     * Whether the newest prompt is still unanswered: after it, the model has said nothing and called nothing (thinking
+     * alone is not an answer), and nothing else has run in its place -- a compaction or an extension's message.
+     */
+    boolean lastPromptUnanswered() {
+        synchronized (messages) {
+            for (int i = messages.size() - 1; i >= 0; i--) {
+                switch (messages.get(i)) {
+                    case Message.User ignored -> {
+                        return true;
+                    }
+                    case Message.Assistant a when (a.content() == null || a.content().isBlank())
+                                                    && a.toolCalls().isEmpty() ->
+                        {}
+                    default -> {
+                        return false;
+                    }
+                }
+            }
+            return false;
+        }
+    }
+
     Optional<String> undoLastUserTurn() {
         synchronized (messages) {
             for (int i = messages.size() - 1; i >= 0; i--) {

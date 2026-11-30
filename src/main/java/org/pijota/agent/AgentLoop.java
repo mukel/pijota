@@ -62,6 +62,7 @@ public final class AgentLoop implements AgentContext {
     private final AtomicInteger overflowRecoveries = new AtomicInteger();
     /** Replies in a row cut off by the output limit and asked to continue; see continueOrFinish. */
     private final AtomicInteger lengthContinuations = new AtomicInteger();
+    private volatile boolean continueAfterLength; // the next request asks the model to go on; see continueOrFinish
     private static final int MAX_LENGTH_CONTINUATIONS = 2;
     private static final String CONTINUE_AFTER_LENGTH = "<system-reminder>Your reply was cut off by the output token "
                                     + "limit. Continue exactly where it stopped, without repeating what you already "
@@ -270,6 +271,10 @@ public final class AgentLoop implements AgentContext {
         return history.undoLastUserTurn();
     }
 
+    public boolean lastPromptUnanswered() {
+        return history.lastPromptUnanswered();
+    }
+
     public void stripSystemRemindersFromContext() {
         history.stripSystemReminders();
     }
@@ -414,8 +419,8 @@ public final class AgentLoop implements AgentContext {
         CompactionManager.CompactionResult result;
         try {
             result = strategy.apply(messages, compacted -> {
-                resetContextAnchor(); // the message set the overhead was anchored to is gone; re-anchor on the next
-                                      // turn
+                // The message set the overhead was anchored to is gone; re-anchor on the next turn.
+                resetContextAnchor();
                 endStream.run();
                 fireEvent(new AgentEvent.Compaction(compacted, sizeBefore, estimatedChars, estimatedTokens,
                                                 compactionSummary(compacted), reason));
@@ -555,6 +560,7 @@ public final class AgentLoop implements AgentContext {
         aborted.set(false);
         overflowRecoveries.set(0);
         lengthContinuations.set(0);
+        continueAfterLength = false; // an abort may have left it set for a request that never went out
         addUserMessage(userMessage);
         return runLoop();
     }
@@ -619,7 +625,7 @@ public final class AgentLoop implements AgentContext {
         if (!streamResult.hasToolCalls() && streamResult.lengthLimited()
                                         && lengthContinuations.incrementAndGet() <= MAX_LENGTH_CONTINUATIONS) {
             fireEvent(new AgentEvent.TurnEnd(turn));
-            addUserMessage(new Message.User(CONTINUE_AFTER_LENGTH));
+            continueAfterLength = true; // asked in the next request only: nobody typed it, so it is not history
             runLoopRecursive(result, turn + 1);
             return;
         }
@@ -700,7 +706,11 @@ public final class AgentLoop implements AgentContext {
         // compaction is the one deliberate exception. Follow-ups are consumed only when the model would stop.
         processSteeringMessages();
 
-        var requestMessages = history.snapshot();
+        var requestMessages = new ArrayList<>(history.snapshot());
+        if (continueAfterLength) {
+            continueAfterLength = false;
+            requestMessages.add(new Message.User(CONTINUE_AFTER_LENGTH));
+        }
         String requestProvider = llm.provider();
         String requestModel = llm.model();
         var toolSpecs = toolRegistry.activeTools();

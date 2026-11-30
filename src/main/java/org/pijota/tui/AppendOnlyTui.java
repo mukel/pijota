@@ -1269,6 +1269,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             appendPlain(List.of(theme.styled("statusText", "■ interrupted")));
             shellCommands.interruptProcess();
             restoreQueuedFollowUpsAfterAbort();
+            // A draft (or a restored queue) means the user has moved on; otherwise an unanswered prompt comes back.
+            if (promptEditor.isEmpty())
+                session.takeBackUnansweredPrompt().ifPresent(prompt -> takeBack(prompt,
+                                                "interrupted before an answer: your prompt is back"));
         } else {
             setTransientStatus("Press Esc again to interrupt", 2500);
         }
@@ -2311,7 +2315,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     /** Puts a withdrawn message back in the editor and says which one it was. */
     private void takeBack(String message, String note) {
-        promptEditor.setText(message);
+        // As typed: an input handler may have appended a reminder (plan mode does), which is not the user's text.
+        promptEditor.setText(Util.stripSystemReminders(message).strip());
         appendPlain(List.of(theme.styled("statusText", note)));
         redrawPrompt();
     }

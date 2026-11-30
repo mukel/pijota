@@ -829,7 +829,11 @@ class AgentLoopTest {
         var messages = agent.prompt("write it").get(2, TimeUnit.SECONDS);
 
         assertEquals(2, llm.requests().size(), "the model was asked to go on");
+        assertTrue(llm.requests().get(1).messages().getLast() instanceof Message.User u
+                                        && u.content().contains("cut off"), "by a note in that request");
         assertEquals(" and the second half.", ((Message.Assistant) messages.getLast()).content());
+        assertTrue(messages.stream().noneMatch(m -> m instanceof Message.User u && u.content().contains("cut off")),
+                                        "which is not history: nobody typed it");
     }
 
     /** A model that cannot finish inside its limit is not asked forever. */

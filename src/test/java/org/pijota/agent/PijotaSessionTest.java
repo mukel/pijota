@@ -3,6 +3,7 @@ package org.pijota.agent;
 import org.pijota.config.AppConfig;
 import org.pijota.llm.ThinkingLevel;
 import org.pijota.messages.Message;
+import org.pijota.messages.ToolCall;
 import org.pijota.testkit.Await;
 import org.pijota.testkit.FauxLlm;
 
@@ -11,6 +12,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -377,5 +380,30 @@ class PijotaSessionTest {
 
         assertEquals("model-b", session.latestModelSelection().model(), "the model in use, not the branch's old one");
         assertEquals(ThinkingLevel.HIGH, session.latestThinkingLevel());
+    }
+
+    /** An interrupt before the model said or called anything hands the prompt back, and takes it out of the history. */
+    @Test
+    void anUnansweredPromptIsTakenBackAfterAnInterrupt() throws Exception {
+        var session = createSession(true);
+        session.agentLoop().restoreMessages(List.of(new Message.User("fix teh bug"),
+                                        new Message.Assistant("", List.of(), "thinking about it")));
+
+        assertEquals(Optional.of("fix teh bug"), session.takeBackUnansweredPrompt());
+        assertTrue(session.messages().stream().noneMatch(m -> m instanceof Message.User), "and it left the history");
+    }
+
+    /** Once the model has answered, with text or a tool call, the prompt stays: the interrupt stopped real work. */
+    @Test
+    void anAnsweredPromptStays() throws Exception {
+        var session = createSession(true);
+        session.agentLoop().restoreMessages(List.of(new Message.User("fix the bug"),
+                                        new Message.Assistant("", List.of(new ToolCall("t1", "read", "{}")), null)));
+        assertTrue(session.takeBackUnansweredPrompt().isEmpty());
+
+        session.agentLoop().clearMessages();
+        session.agentLoop().restoreMessages(List.of(new Message.User("explain"),
+                                        new Message.Assistant("It is", List.of(), null)));
+        assertTrue(session.takeBackUnansweredPrompt().isEmpty());
     }
 }

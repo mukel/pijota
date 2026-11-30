@@ -170,6 +170,15 @@ public final class PijotaSession implements AutoCloseable {
     }
 
     /**
+     * After an interrupt: the prompt back, undone, if the model had not yet answered it (after opencode). Stopping that
+     * early is most likely about the prompt itself -- a typo, a second thought -- and the answer it would have got is
+     * gone either way, so the prompt goes back to be reworded rather than staying in the history unanswered.
+     */
+    public Optional<String> takeBackUnansweredPrompt() {
+        return agentLoop.lastPromptUnanswered() ? undoLastUserTurn() : Optional.empty();
+    }
+
+    /**
      * Stops the turn, and releases whatever its tools are blocked on.
      *
      * <p>
