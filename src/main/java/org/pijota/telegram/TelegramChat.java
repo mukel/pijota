@@ -28,6 +28,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -269,8 +270,15 @@ public final class TelegramChat implements ChatHandler {
             tg.sendMessage(chatId, "Nothing is running.");
             return;
         }
-        session.abort();
-        tg.sendMessage(chatId, "⏹ Stopped.");
+        tg.sendMessage(chatId, "⏹ Stopped." + notSentNotice(session.abort()));
+    }
+
+    /**
+     * What a stop left unsent, quoted: messages queued behind the stopped turn are dropped, not run after the next one.
+     * Shortened past Telegram's message size; the user's own messages above still hold the full text.
+     */
+    static String notSentNotice(Optional<String> notSent) {
+        return notSent.map(text -> "\nNot sent (queued behind it): «" + Util.ellipsize(text, 3500) + "»").orElse("");
     }
 
     private void undoLastTurn() {
@@ -488,10 +496,11 @@ public final class TelegramChat implements ChatHandler {
         tg.answerCallback(callback.id());
         long messageId = callback.message() != null ? callback.message().messageId() : 0;
         if (ABORT_DATA.equals(callback.data())) {
-            if (session.isBusy())
-                session.abort();
+            String notSent = session.isBusy() ? notSentNotice(session.abort()) : "";
             if (messageId != 0) // strip the Stop button so the interrupted message reads as finished
                 editHtmlOrPlain(messageId, lastSentText.isEmpty() ? "⏹ Stopped." : lastSentText, null);
+            if (!notSent.isEmpty())
+                tg.sendMessage(chatId, notSent.strip());
             streamMessageId = null;
             return;
         }

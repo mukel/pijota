@@ -269,6 +269,32 @@ class WebServerTest {
         });
     }
 
+    /** Stop drops what was typed behind the turn, and says so: left queued it ran after the next answer instead. */
+    @Test
+    void interruptReportsWhatWasQueuedAndNotSent() throws Exception {
+        withServer((ts, client, base) -> {
+            ts.llm().blockUntilAborted();
+            var events = client.send(HttpRequest.newBuilder(URI.create(base + "/events")).build(),
+                                            HttpResponse.BodyHandlers.ofInputStream());
+            readUntil(events.body(), "event: history", Duration.ofSeconds(5));
+            for (String text : new String[] {"start something long", "and also this"}) {
+                client.send(HttpRequest.newBuilder(URI.create(base + "/prompt"))
+                                                .POST(HttpRequest.BodyPublishers.ofString(
+                                                                                "{\"text\":\"" + text + "\"}"))
+                                                .build(), HttpResponse.BodyHandlers.ofString());
+                org.pijota.testkit.Await.until(ts.session()::isBusy);
+            }
+
+            client.send(HttpRequest.newBuilder(URI.create(base + "/interrupt"))
+                                            .POST(HttpRequest.BodyPublishers.noBody()).build(),
+                                            HttpResponse.BodyHandlers.ofString());
+
+            String live = readUntil(events.body(), "Not sent", Duration.ofSeconds(5));
+            assertTrue(live.contains("Stopped. Not sent: and also this"), live);
+            assertTrue(ts.session().queuedFollowUps().isEmpty());
+        });
+    }
+
     @Test
     void interruptPostedWhenIdleIsAcceptedAsANoOp() throws Exception {
         withServer((ts, client, base) -> {

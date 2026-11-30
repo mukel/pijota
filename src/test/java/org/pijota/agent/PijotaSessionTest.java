@@ -406,4 +406,28 @@ class PijotaSessionTest {
                                         new Message.Assistant("It is", List.of(), null)));
         assertTrue(session.takeBackUnansweredPrompt().isEmpty());
     }
+
+    /**
+     * Stopping does not send what was typed while the turn ran. Left in the queue it ran after the next prompt's
+     * answer, out of order; abort hands it back for the frontend to say so.
+     */
+    @Test
+    void abortHandsBackWhatWasQueuedAndNeverSendsIt() throws Exception {
+        var ts = TestSession.in(tempDir).build();
+        var session = ts.session();
+        ts.llm().blockUntilAborted();
+        var running = session.prompt("first");
+        org.pijota.testkit.Await.until(session::isBusy);
+        session.followUp("typed while busy");
+
+        assertEquals(Optional.of("typed while busy"), session.abort());
+        running.get(2, TimeUnit.SECONDS);
+        assertTrue(session.queuedFollowUps().isEmpty());
+
+        ts.llm().enqueue(contentWithUsage("answer"));
+        session.prompt("next").get(2, TimeUnit.SECONDS);
+        assertTrue(ts.llm().requests().stream().flatMap(r -> r.messages().stream()).noneMatch(
+                                        m -> m instanceof Message.User u && u.content().contains("typed while busy")),
+                                        "the dropped message never reaches the model");
+    }
 }

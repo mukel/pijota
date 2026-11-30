@@ -186,12 +186,21 @@ public final class PijotaSession implements AutoCloseable {
      * releasing it left the request behind: the asker was gone, nothing could answer it, and the loop stayed parked on
      * an input request forever. Doing it here rather than at each caller means the web Stop button, Telegram's /stop,
      * the TUI's Esc and an extension's abort() all get it, and a new one cannot forget.
+     *
+     * <p>
+     * The same goes for what was typed while the turn ran. Stopping does not send it -- the turn it was queued behind
+     * is gone -- and left in the queue it ran after the next prompt's answer instead, out of order and unasked. It is
+     * taken out here and handed back, so each frontend can say what was not sent: the TUI puts it back in the editor,
+     * web and Telegram quote it in their notice.
+     *
+     * @return what was queued and is now not sent, joined as one message; empty when nothing was
      */
-    public void abort() {
+    public Optional<String> abort() {
         var ui = extensionRegistry.ui();
         if (ui != null)
             ui.cancelPending();
         agentLoop.abort();
+        return takeQueuedFollowUps();
     }
 
     /** What is queued to run after the current turn; the frontends' preview and "queued N" hint read this. */

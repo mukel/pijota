@@ -451,7 +451,12 @@ public final class WebServer implements AutoCloseable {
     private void handleInterrupt(HttpExchange ex) throws IOException {
         if (requirePost(ex) || crossOriginBlocked(ex)) // auth is handled by the secured() wrapper
             return;
-        session.abort();
+        // What was queued behind the stopped turn is not sent: say so, quoting it, and redraw the transcript so its
+        // bubbles (shown when it was queued) do not read as sent.
+        session.abort().ifPresent(notSent -> {
+            broadcast("history", history());
+            broadcast("status", Map.of("message", "Stopped. Not sent: " + notSent, "alert", true));
+        });
         send(ex, 204, "text/plain", new byte[0]);
     }
 

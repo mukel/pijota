@@ -1261,14 +1261,18 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         if (forceInterrupt || interruptGate.tryFire()) {
             interruptGate.disarm();
             setStatusOverride("Interrupted");
-            session.abort(); // releases whatever dialog the turn's tools were blocked on, see PijotaSession.abort
+            // Releases whatever dialog the turn's tools were blocked on, and hands back what was queued behind it.
+            var notSent = session.abort();
             streamRenderer.flush();
             streamRenderer.reset();
             // A visible cut mark: without it the transcript just stops mid-sentence, and on a later re-read there is
             // no way to tell an interrupt from a crash or a model that trailed off.
             appendPlain(List.of(theme.styled("statusText", "■ interrupted")));
             shellCommands.interruptProcess();
-            restoreQueuedFollowUpsAfterAbort();
+            notSent.ifPresent(restored -> {
+                promptEditor.setText(promptEditor.isEmpty() ? restored : promptEditor.text() + "\n\n" + restored);
+                setStatusOverride("Interrupted; restored queued messages to editor");
+            });
             // A draft (or a restored queue) means the user has moved on; otherwise an unanswered prompt comes back.
             if (promptEditor.isEmpty())
                 session.takeBackUnansweredPrompt().ifPresent(prompt -> takeBack(prompt,
@@ -1277,13 +1281,6 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             setTransientStatus("Press Esc again to interrupt", 2500);
         }
         redrawPrompt();
-    }
-
-    private void restoreQueuedFollowUpsAfterAbort() {
-        session.takeQueuedFollowUps().ifPresent(restored -> {
-            promptEditor.setText(promptEditor.isEmpty() ? restored : promptEditor.text() + "\n\n" + restored);
-            setStatusOverride("Interrupted; restored queued messages to editor");
-        });
     }
 
     private void handleCtrlC() {
