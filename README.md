@@ -104,7 +104,7 @@ pj                                        # interactive TUI
 pj -p "summarize the diff"                # print mode
 cat error.log | pj -p "what broke?"       # stdin becomes the prompt
 
-pj -m anthropic/claude-sonnet-4-5-20250929
+pj -m anthropic/claude-sonnet-5-5
 pj --thinking high
 
 pj -c                                     # continue last session

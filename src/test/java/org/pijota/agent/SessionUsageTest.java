@@ -13,13 +13,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class SessionUsageTest {
     @Test
     void groupsAssistantUsageBySourceModel() {
-        var a = new Message.Assistant("one", List.of(), null).withSource("anthropic", "claude-opus-4-5-20251101")
+        var a = new Message.Assistant("one", List.of(), null).withSource("anthropic", "claude-opus-5-5")
                                         .withUsage(new Usage(1_000_000, 1_000_000));
 
         var breakdown = SessionUsage.breakdown(List.of(a), "openai", "gpt-4");
 
         assertEquals(1, breakdown.size());
-        assertEquals("anthropic/claude-opus-4-5-20251101", breakdown.getFirst().key());
+        assertEquals("anthropic/claude-opus-5-5", breakdown.getFirst().key());
         assertEquals(2_000_000, breakdown.getFirst().tokens());
         assertTrue(breakdown.getFirst().cost() > 0);
     }

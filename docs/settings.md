@@ -8,7 +8,7 @@
 ```json
 {
   "default_provider": "anthropic",
-  "default_model": "claude-sonnet-4-5-20250929",
+  "default_model": "claude-sonnet-5-5",
   "thinking_level": "medium",
   "theme": "gruvbox-dark"
 }

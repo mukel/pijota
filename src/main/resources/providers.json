@@ -22,7 +22,7 @@
       "apiType": "google",
       "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
       "env": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-      "defaultModel": "gemini-3.1-pro-preview"
+      "defaultModel": "gemini-4-argon"
     },
     {
       "id": "openai",
@@ -30,7 +30,7 @@
       "apiType": "openai",
       "baseUrl": "https://api.openai.com/v1",
       "env": ["OPENAI_API_KEY"],
-      "defaultModel": "gpt-5.5"
+      "defaultModel": "gpt-6.2-sol"
     },
     {
       "id": "groq",
@@ -38,7 +38,7 @@
       "apiType": "openai",
       "baseUrl": "https://api.groq.com/openai/v1",
       "env": ["GROQ_API_KEY"],
-      "defaultModel": "llama-3.3-70b-versatile"
+      "defaultModel": "openai/gpt-oss-120b"
     },
     {
       "id": "xai",
@@ -46,7 +46,7 @@
       "apiType": "openai",
       "baseUrl": "https://api.x.ai/v1",
       "env": ["XAI_API_KEY"],
-      "defaultModel": "grok-4.3"
+      "defaultModel": "grok-4.7"
     },
     {
       "id": "mistral",
@@ -62,7 +62,7 @@
       "apiType": "openai",
       "baseUrl": "https://api.together.xyz/v1",
       "env": ["TOGETHER_API_KEY"],
-      "defaultModel": "Qwen/Qwen3.7-Max"
+      "defaultModel": "moonshotai/Kimi-K3"
     },
     {
       "id": "openrouter",
@@ -86,7 +86,7 @@
       "apiType": "openai",
       "baseUrl": "https://api.fireworks.ai/inference/v1",
       "env": ["FIREWORKS_API_KEY"],
-      "defaultModel": "accounts/fireworks/models/deepseek-v4-pro"
+      "defaultModel": "accounts/fireworks/models/kimi-k3"
     },
     {
       "id": "baseten",
@@ -94,7 +94,7 @@
       "apiType": "openai",
       "baseUrl": "https://inference.baseten.co/v1",
       "env": ["BASETEN_API_KEY"],
-      "defaultModel": "deepseek-ai/DeepSeek-V4-Pro"
+      "defaultModel": "zai-org/GLM-5.3"
     },
     {
       "id": "openai-codex",
@@ -116,7 +116,7 @@
       "apiType": "anthropic",
       "baseUrl": "https://api.kimi.com/coding/v1",
       "env": ["KIMI_API_KEY"],
-      "defaultModel": "k3-256k",
+      "defaultModel": "kimi-for-coding",
       "headers": {
         "User-Agent": "KimiCLI/1.5"
       }
@@ -127,7 +127,7 @@
       "apiType": "openai",
       "baseUrl": "https://api.moonshot.ai/v1",
       "env": ["MOONSHOT_API_KEY"],
-      "defaultModel": "kimi-k2.7-code"
+      "defaultModel": "kimi-k3.1-pro"
     },
     {
       "id": "moonshotai-cn",
@@ -135,7 +135,7 @@
       "apiType": "openai",
       "baseUrl": "https://api.moonshot.cn/v1",
       "env": ["MOONSHOT_API_KEY"],
-      "defaultModel": "kimi-k2.7-code"
+      "defaultModel": "kimi-k3.1-pro"
     },
     {
       "id": "xiaomi-token-plan-cn",
@@ -143,7 +143,7 @@
       "apiType": "openai",
       "baseUrl": "https://token-plan-cn.xiaomimimo.com/v1",
       "env": ["XIAOMI_TOKEN_PLAN_CN_API_KEY"],
-      "defaultModel": "mimo-v2.5-pro"
+      "defaultModel": "mimo-v2.6-pro"
     },
     {
       "id": "xiaomi-token-plan-ams",
@@ -151,7 +151,7 @@
       "apiType": "openai",
       "baseUrl": "https://token-plan-ams.xiaomimimo.com/v1",
       "env": ["XIAOMI_TOKEN_PLAN_AMS_API_KEY"],
-      "defaultModel": "mimo-v2.5-pro"
+      "defaultModel": "mimo-v2.6-pro"
     },
     {
       "id": "xiaomi-token-plan-sgp",
@@ -159,7 +159,7 @@
       "apiType": "openai",
       "baseUrl": "https://token-plan-sgp.xiaomimimo.com/v1",
       "env": ["XIAOMI_TOKEN_PLAN_SGP_API_KEY"],
-      "defaultModel": "mimo-v2.5-pro"
+      "defaultModel": "mimo-v2.6-pro"
     },
     {
       "id": "zai",
@@ -167,7 +167,7 @@
       "apiType": "openai",
       "baseUrl": "https://api.z.ai/api/coding/paas/v4",
       "env": ["ZAI_API_KEY"],
-      "defaultModel": "glm-4.7"
+      "defaultModel": "glm-5.3"
     },
     {
       "id": "huggingface",
@@ -175,7 +175,7 @@
       "apiType": "openai",
       "baseUrl": "https://router.huggingface.co/v1",
       "env": ["HF_TOKEN"],
-      "defaultModel": "Qwen/Qwen3-Coder-30B-A3B-Instruct"
+      "defaultModel": "moonshotai/Kimi-K2.7-Code"
     },
     {
       "id": "nvidia",
@@ -183,7 +183,7 @@
       "apiType": "openai",
       "baseUrl": "https://integrate.api.nvidia.com/v1",
       "env": ["NVIDIA_API_KEY"],
-      "defaultModel": "qwen/qwen3-coder-480b-a35b-instruct"
+      "defaultModel": "nvidia/nemotron-3.5-super-vl-120b-a12b"
     },
     {
       "id": "minimax",
@@ -191,7 +191,7 @@
       "apiType": "anthropic",
       "baseUrl": "https://api.minimax.io/anthropic",
       "env": ["MINIMAX_API_KEY"],
-      "defaultModel": "MiniMax-M2.5"
+      "defaultModel": "MiniMax-M3"
     }
   ]
 }

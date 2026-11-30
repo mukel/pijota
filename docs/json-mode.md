@@ -58,7 +58,7 @@ batch run concurrently, so the results do not necessarily arrive in call order.
 is the sum over the whole run, which is what you want for budgeting:
 
 ```json
-{"type":"result","provider":"deepseek","model":"deepseek-v4-flash",
+{"type":"result","provider":"deepseek","model":"deepseek-flash",
  "messages":[{"role":"assistant","content":"It prints `hi`."}],
  "usage":{"inputTokens":861,"outputTokens":184,"cacheReadTokens":2688,
           "cacheWriteTokens":0,"reasoningTokens":37}}

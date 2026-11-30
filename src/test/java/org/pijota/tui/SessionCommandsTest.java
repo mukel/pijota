@@ -161,9 +161,9 @@ class SessionCommandsTest {
 
     @Test
     void rateLineShowsCatalogRatesForKnownModel() {
-        String line = SessionCommands.rateLine("anthropic", "claude-opus-4-5-20251101", false);
-        assertTrue(line.contains("$5.00 in / $25.00 out per MTok"), line); // the unit the model picker prints too
-        assertTrue(line.contains("anthropic/claude-opus-4-5-20251101"), line);
+        String line = SessionCommands.rateLine("anthropic", "claude-opus-5-5", false);
+        assertTrue(line.contains("$4.00 in / $20.00 out per MTok"), line); // the unit the model picker prints too
+        assertTrue(line.contains("anthropic/claude-opus-5-5"), line);
     }
 
     /**
@@ -172,12 +172,11 @@ class SessionCommandsTest {
      */
     @Test
     void everyModelNameInUsageIsTheIdYouCanPasteBack() {
-        assertTrue(SessionCommands.rateLine("deepseek", "deepseek-v4-flash", false)
-                                        .contains("deepseek/deepseek-v4-flash"),
-                                        SessionCommands.rateLine("deepseek", "deepseek-v4-flash", false));
+        assertTrue(SessionCommands.rateLine("deepseek", "deepseek-flash", false).contains("deepseek/deepseek-flash"),
+                                        SessionCommands.rateLine("deepseek", "deepseek-flash", false));
         var report = new Report((slot, text) -> text, "usage breakdown");
-        report.cells("deepseek/deepseek-v4-flash", "4K", "tokens");
-        assertTrue(String.join("\n", report.render()).contains("deepseek/deepseek-v4-flash"),
+        report.cells("deepseek/deepseek-flash", "4K", "tokens");
+        assertTrue(String.join("\n", report.render()).contains("deepseek/deepseek-flash"),
                                         "the breakdown key is already provider/model and is shown as-is");
     }
 

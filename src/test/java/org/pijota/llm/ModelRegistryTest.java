@@ -16,8 +16,8 @@ class ModelRegistryTest {
 
     @Test
     void closestModelSuggestsTheNearestCatalogueEntryForATypo() {
-        // the reported bug: `-m deepseek/deepseek-v4-fast` → should nudge toward the real `deepseek-v4-flash`
-        assertEquals("deepseek-v4-flash", ModelRegistry.closestModel("deepseek", "deepseek-v4-fast").orElseThrow());
+        // the reported bug: `-m deepseek/deepseek-v4-fast` → should nudge toward a real entry, not give up
+        assertEquals("deepseek-flash", ModelRegistry.closestModel("deepseek", "deepseek-fast").orElseThrow());
     }
 
     @Test
@@ -195,7 +195,7 @@ class ModelRegistryTest {
 
     @Test
     void providerForModelFindsProvider() {
-        assertEquals("openai", ModelRegistry.providerForModel("gpt-5.5"));
+        assertEquals("openai", ModelRegistry.providerForModel("gpt-6.2-astra"));
     }
 
     @Test
@@ -294,7 +294,7 @@ class ModelRegistryTest {
 
     @Test
     void isKnownProviderModelRecognizesKnown() {
-        assertTrue(ModelRegistry.isKnownProviderModel("openai", "gpt-5.5"));
+        assertTrue(ModelRegistry.isKnownProviderModel("openai", "gpt-6.2-sol"));
     }
 
     @Test
@@ -318,10 +318,10 @@ class ModelRegistryTest {
 
     @Test
     void pricingForReturnsCatalogRatesForKnownModel() {
-        var pricing = ModelRegistry.pricingFor("anthropic", "claude-opus-4-5-20251101");
+        var pricing = ModelRegistry.pricingFor("anthropic", "claude-opus-5-5");
         assertNotNull(pricing);
-        assertEquals(5.0, pricing.inputPerMTok());
-        assertEquals(25.0, pricing.outputPerMTok());
+        assertEquals(4.0, pricing.inputPerMTok());
+        assertEquals(20.0, pricing.outputPerMTok());
     }
 
     @Test

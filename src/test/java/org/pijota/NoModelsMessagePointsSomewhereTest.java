@@ -3,7 +3,11 @@ package org.pijota;
 import org.pijota.config.ProviderCatalog;
 import org.pijota.llm.ModelRegistry;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -14,10 +18,21 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class NoModelsMessagePointsSomewhereTest {
 
-    /** A provider pijota knows but has no models catalogued for. Baseten is one; the test finds one either way. */
+    /**
+     * A provider pijota knows but has no models catalogued for: one defined in settings, as a local server is. Every
+     * bundled provider ships models, so the test brings its own rather than depend on the catalog leaving one bare.
+     */
     private static ProviderCatalog.Provider providerWithoutModels() {
-        return ProviderCatalog.providers().stream().filter(p -> ModelRegistry.forProvider(p.id()).isEmpty()).findFirst()
-                                        .orElseThrow(() -> new AssertionError("every provider has bundled models"));
+        var p = new ProviderCatalog.Provider("bare-local", "Bare Local", "openai", "http://127.0.0.1:1/v1",
+                                        List.of("BARE_LOCAL_KEY"), "some-model", Map.of(), null, null);
+        ProviderCatalog.registerUserProviders(List.of(p));
+        assertTrue(ModelRegistry.forProvider(p.id()).isEmpty(), "nothing catalogued for it");
+        return p;
+    }
+
+    @AfterEach
+    void forgetTheUserProvider() {
+        ProviderCatalog.registerUserProviders(List.of());
     }
 
     private static ProviderCatalog.Provider providerWithModels() {

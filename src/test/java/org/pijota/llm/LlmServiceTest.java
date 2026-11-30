@@ -289,7 +289,7 @@ class LlmServiceTest {
         service.streamMessages(List.of(new Message.User("hi")), List.of(), (ignoredChunk, ignoredType) -> {}).join();
         // Now set a tiny budget that is already exceeded. Use a priced catalog model so cost actually accrues
         // (cost is computed from the model's per-million rates; unpriced models contribute $0).
-        var limited = new LlmService("anthropic", "claude-opus-4-5-20251101", ignored -> "test-key", null,
+        var limited = new LlmService("anthropic", "claude-opus-5-5", ignored -> "test-key", null,
                                         List.of(new FakeProviderFactory(fake)), 0.0001);
         limited.streamMessages(List.of(new Message.User("hi")), List.of(), (ignoredChunk, ignoredType) -> {}).join();
 
@@ -430,10 +430,10 @@ class LlmServiceTest {
         for (int i = 0; i < 200; i++)
             history.add(new Message.User("message " + i + " " + "x".repeat(3900)));
 
-        service.summarizeWithUsage(history, null, null, null, "xai/grok-code-fast-1", null); // a 32k window
+        service.summarizeWithUsage(history, null, null, null, "cerebras/gpt-oss-120b", null); // a 131k window
 
         String sent = fake.requests().getLast().messages().toString();
-        assertTrue(sent.length() < 60_000, "sized to the 32k summarizer, not the main model: " + sent.length());
+        assertTrue(sent.length() < 300_000, "sized to the 131k summarizer, not the main model: " + sent.length());
         assertTrue(sent.contains("message 199 "), "the newest messages stay");
     }
 

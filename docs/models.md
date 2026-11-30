@@ -1,6 +1,6 @@
 # Models
 
-69 models in the catalog, with context window and price. Any other id is sent verbatim.
+74 models in the catalog, with context window and price. Any other id is sent verbatim.
 
 ## Choosing
 
@@ -54,8 +54,8 @@ Name a role, not a model.
 {
   "aliases": {
     "fast": "anthropic/claude-haiku-5-5",
-    "deep": "openai/gpt-5.5",
-    "print": "deepseek/deepseek-v4-flash"
+    "deep": "openai/gpt-6.2-sol",
+    "print": "deepseek/deepseek-flash"
   }
 }
 ```
@@ -70,7 +70,7 @@ named `print`, if one exists.
 ## Narrowing the picker
 
 ```json
-{ "enabled_models": ["anthropic/claude-sonnet-5-5", "deepseek/deepseek-v4-flash"] }
+{ "enabled_models": ["anthropic/claude-sonnet-5-5", "deepseek/deepseek-flash"] }
 ```
 
 Empty means all.

@@ -425,7 +425,7 @@ public final class ModelRegistry {
     public static ProviderModel resolveProviderModel(String explicitProvider, String explicitModel,
                                     SettingsManager settings) {
         // Model aliases: "alias/<name>" resolves to a provider/model configured under settings "aliases"
-        // (e.g. alias/fast -> anthropic/claude-haiku-4-5). Lets agents/sub-agents declare a role, not a concrete model.
+        // (e.g. alias/fast -> anthropic/claude-haiku-5-5). Lets agents/sub-agents declare a role, not a concrete model.
         // Returned verbatim. An explicit alias target is honored as-is (supports custom/local models not in the
         // catalog, and avoids silently substituting the provider default for an off-catalog id).
         if (ALIAS_PROVIDER.equalsIgnoreCase(explicitProvider) && explicitModel != null && settings != null) {

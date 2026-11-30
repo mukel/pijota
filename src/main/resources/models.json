@@ -1,12 +1,12 @@
 {
   "models": [
     {
-      "id": "gpt-5.6-sol",
+      "id": "gpt-6.2-sol",
       "provider": "openai",
-      "displayName": "GPT-5.6 Sol",
-      "contextWindow": 272000,
-      "inputCostPerMTok": 5.0,
-      "outputCostPerMTok": 30.0,
+      "displayName": "GPT-6.2 Sol",
+      "contextWindow": 1050000,
+      "inputCostPerMTok": 2.0,
+      "outputCostPerMTok": 10.0,
       "input": [
         "text",
         "image",
@@ -15,18 +15,18 @@
       "pricingTiers": [
         {
           "inputTokensAbove": 272000,
-          "inputCostPerMTok": 10.0,
-          "outputCostPerMTok": 45.0
+          "inputCostPerMTok": 4.0,
+          "outputCostPerMTok": 15.0
         }
       ]
     },
     {
-      "id": "gpt-5.6-terra",
+      "id": "gpt-6.2-astra",
       "provider": "openai",
-      "displayName": "GPT-5.6 Terra",
-      "contextWindow": 272000,
-      "inputCostPerMTok": 2.5,
-      "outputCostPerMTok": 15.0,
+      "displayName": "GPT-6.2 Astra",
+      "contextWindow": 1050000,
+      "inputCostPerMTok": 8.0,
+      "outputCostPerMTok": 40.0,
       "input": [
         "text",
         "image",
@@ -35,18 +35,18 @@
       "pricingTiers": [
         {
           "inputTokensAbove": 272000,
-          "inputCostPerMTok": 5.0,
-          "outputCostPerMTok": 22.5
+          "inputCostPerMTok": 16.0,
+          "outputCostPerMTok": 60.0
         }
       ]
     },
     {
-      "id": "gpt-5.6-luna",
+      "id": "gpt-6.1-terra",
       "provider": "openai",
-      "displayName": "GPT-5.6 Luna",
-      "contextWindow": 272000,
+      "displayName": "GPT-6.1 Terra",
+      "contextWindow": 1050000,
       "inputCostPerMTok": 1.0,
-      "outputCostPerMTok": 6.0,
+      "outputCostPerMTok": 5.0,
       "input": [
         "text",
         "image",
@@ -56,32 +56,28 @@
         {
           "inputTokensAbove": 272000,
           "inputCostPerMTok": 2.0,
-          "outputCostPerMTok": 9.0
+          "outputCostPerMTok": 7.5
         }
       ]
     },
     {
-      "id": "gpt-5.5",
+      "id": "gpt-6-luna",
       "provider": "openai",
-      "displayName": "GPT-5.5",
-      "contextWindow": 272000,
-      "inputCostPerMTok": 5.0,
-      "outputCostPerMTok": 30.0,
+      "displayName": "GPT-6 Luna",
+      "contextWindow": 1050000,
+      "inputCostPerMTok": 0.1,
+      "outputCostPerMTok": 0.5,
       "input": [
         "text",
-        "image"
-      ]
-    },
-    {
-      "id": "gpt-5-mini",
-      "provider": "openai",
-      "displayName": "GPT-5 mini",
-      "contextWindow": 400000,
-      "inputCostPerMTok": 0.25,
-      "outputCostPerMTok": 2.0,
-      "input": [
-        "text",
-        "image"
+        "image",
+        "pdf"
+      ],
+      "pricingTiers": [
+        {
+          "inputTokensAbove": 272000,
+          "inputCostPerMTok": 0.2,
+          "outputCostPerMTok": 0.75
+        }
       ]
     },
     {
@@ -247,12 +243,12 @@
       ]
     },
     {
-      "id": "claude-opus-4-5-20251101",
-      "provider": "anthropic",
-      "displayName": "Claude Opus 4.5",
-      "contextWindow": 200000,
-      "inputCostPerMTok": 5.0,
-      "outputCostPerMTok": 25.0,
+      "id": "gemini-4-argon",
+      "provider": "google",
+      "displayName": "Gemini 4 Argon",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 2.0,
+      "outputCostPerMTok": 10.0,
       "input": [
         "text",
         "image",
@@ -260,10 +256,10 @@
       ]
     },
     {
-      "id": "claude-sonnet-4-5-20250929",
-      "provider": "anthropic",
-      "displayName": "Claude Sonnet 4.5",
-      "contextWindow": 200000,
+      "id": "gemini-4-neon",
+      "provider": "google",
+      "displayName": "Gemini 4 Neon",
+      "contextWindow": 1048576,
       "inputCostPerMTok": 3.0,
       "outputCostPerMTok": 15.0,
       "input": [
@@ -273,12 +269,12 @@
       ]
     },
     {
-      "id": "claude-haiku-4-5-20251001",
-      "provider": "anthropic",
-      "displayName": "Claude Haiku 4.5",
-      "contextWindow": 200000,
-      "inputCostPerMTok": 1.0,
-      "outputCostPerMTok": 5.0,
+      "id": "gemini-4-hydrogen",
+      "provider": "google",
+      "displayName": "Gemini 4 Hydrogen",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 1.5,
+      "outputCostPerMTok": 7.5,
       "input": [
         "text",
         "image",
@@ -286,55 +282,59 @@
       ]
     },
     {
-      "id": "gemini-3.1-pro-preview",
+      "id": "gemini-3.8-flash",
       "provider": "google",
-      "displayName": "Gemini 3.1 Pro",
+      "displayName": "Gemini 3.8 Flash",
       "contextWindow": 1048576,
-      "inputCostPerMTok": 2.0,
-      "outputCostPerMTok": 12.0,
+      "inputCostPerMTok": 0.75,
+      "outputCostPerMTok": 3.75,
       "input": [
         "text",
         "image",
-        "pdf",
-        "audio",
-        "video"
-      ]
-    },
-    {
-      "id": "gemini-3.1-flash-lite-preview",
-      "provider": "google",
-      "displayName": "Gemini 3.1 Flash Lite",
-      "contextWindow": 1048576,
-      "inputCostPerMTok": 0.25,
-      "outputCostPerMTok": 1.5,
-      "input": [
-        "text",
-        "image",
-        "pdf",
-        "audio",
-        "video"
+        "pdf"
       ]
     },
     {
       "id": "deepseek-v4-pro",
       "provider": "deepseek",
       "displayName": "DeepSeek V4 Pro",
-      "contextWindow": 1000000,
-      "inputCostPerMTok": 0.435,
-      "outputCostPerMTok": 0.87,
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.66,
+      "outputCostPerMTok": 1.98,
       "input": [
         "text"
       ]
     },
     {
-      "id": "deepseek-v4-flash",
+      "id": "deepseek-flash",
       "provider": "deepseek",
-      "displayName": "DeepSeek V4 Flash",
-      "contextWindow": 1000000,
-      "inputCostPerMTok": 0.14,
-      "outputCostPerMTok": 0.28,
+      "displayName": "DeepSeek V4.1 Flash 1017",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.15,
+      "outputCostPerMTok": 0.6,
       "input": [
-        "text"
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "grok-4.7",
+      "provider": "xai",
+      "displayName": "Grok 4.7",
+      "contextWindow": 500000,
+      "inputCostPerMTok": 2.0,
+      "outputCostPerMTok": 6.0,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ],
+      "pricingTiers": [
+        {
+          "inputTokensAbove": 200000,
+          "inputCostPerMTok": 4.0,
+          "outputCostPerMTok": 12.0
+        }
       ]
     },
     {
@@ -346,7 +346,8 @@
       "outputCostPerMTok": 2.5,
       "input": [
         "text",
-        "image"
+        "image",
+        "pdf"
       ],
       "pricingTiers": [
         {
@@ -357,54 +358,35 @@
       ]
     },
     {
-      "id": "grok-code-fast-1",
-      "provider": "xai",
-      "displayName": "Grok Code Fast 1",
-      "contextWindow": 32768,
-      "inputCostPerMTok": 0.2,
-      "outputCostPerMTok": 1.5,
-      "input": [
-        "text"
-      ]
-    },
-    {
       "id": "mistral-large-latest",
       "provider": "mistral",
-      "displayName": "Mistral Large",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 0.5,
-      "outputCostPerMTok": 1.5,
+      "displayName": "Mistral Large (latest)",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.7,
+      "outputCostPerMTok": 2.1,
       "input": [
         "text",
-        "image"
+        "image",
+        "pdf"
       ]
     },
     {
-      "id": "devstral-medium-latest",
+      "id": "mistral-small-latest",
       "provider": "mistral",
-      "displayName": "Devstral Medium",
+      "displayName": "Mistral Small (latest)",
       "contextWindow": 262144,
-      "inputCostPerMTok": 0.4,
-      "outputCostPerMTok": 2.0,
+      "inputCostPerMTok": 0.15,
+      "outputCostPerMTok": 0.6,
       "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "llama-3.3-70b-versatile",
-      "provider": "groq",
-      "displayName": "Llama 3.3 70B",
-      "contextWindow": 131072,
-      "inputCostPerMTok": 0.59,
-      "outputCostPerMTok": 0.79,
-      "input": [
-        "text"
+        "text",
+        "image",
+        "pdf"
       ]
     },
     {
       "id": "openai/gpt-oss-120b",
       "provider": "groq",
-      "displayName": "GPT-OSS 120B",
+      "displayName": "GPT OSS 120B",
       "contextWindow": 131072,
       "inputCostPerMTok": 0.15,
       "outputCostPerMTok": 0.6,
@@ -413,121 +395,19 @@
       ]
     },
     {
-      "id": "Qwen/Qwen3.7-Max",
-      "provider": "together",
-      "displayName": "Qwen3.7 Max",
-      "contextWindow": 1000000,
-      "inputCostPerMTok": 1.25,
-      "outputCostPerMTok": 3.75,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "deepseek-ai/DeepSeek-V4-Pro",
-      "provider": "together",
-      "displayName": "DeepSeek V4 Pro",
-      "contextWindow": 1000000,
-      "inputCostPerMTok": 1.74,
-      "outputCostPerMTok": 3.48,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "deepseek/deepseek-v4-pro",
-      "provider": "openrouter",
-      "displayName": "DeepSeek V4 Pro",
-      "contextWindow": 1000000,
-      "inputCostPerMTok": 0.435,
-      "outputCostPerMTok": 0.87,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "anthropic/claude-fable-5",
-      "provider": "openrouter",
-      "displayName": "Claude Fable 5",
-      "contextWindow": 1000000,
-      "inputCostPerMTok": 10.0,
-      "outputCostPerMTok": 50.0,
-      "input": [
-        "text",
-        "image",
-        "pdf"
-      ]
-    },
-    {
-      "id": "gpt-oss-120b",
-      "provider": "cerebras",
-      "displayName": "GPT-OSS 120B",
+      "id": "openai/gpt-oss-20b",
+      "provider": "groq",
+      "displayName": "GPT OSS 20B",
       "contextWindow": 131072,
-      "inputCostPerMTok": 0.35,
-      "outputCostPerMTok": 0.75,
+      "inputCostPerMTok": 0.075,
+      "outputCostPerMTok": 0.3,
       "input": [
         "text"
       ]
     },
     {
-      "id": "zai-glm-4.7",
-      "provider": "cerebras",
-      "displayName": "Z.AI GLM-4.7",
-      "contextWindow": 131072,
-      "inputCostPerMTok": 2.25,
-      "outputCostPerMTok": 2.75,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "accounts/fireworks/models/deepseek-v4-pro",
-      "provider": "fireworks",
-      "displayName": "DeepSeek V4 Pro",
-      "contextWindow": 1000000,
-      "inputCostPerMTok": 1.74,
-      "outputCostPerMTok": 3.48,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "accounts/fireworks/models/glm-5p2",
-      "provider": "fireworks",
-      "displayName": "GLM 5.2",
-      "contextWindow": 200000,
-      "inputCostPerMTok": 1.4,
-      "outputCostPerMTok": 4.4,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "accounts/fireworks/models/glm-5p3",
-      "provider": "fireworks",
-      "displayName": "GLM 5.3",
-      "contextWindow": 1048576,
-      "inputCostPerMTok": 1.4,
-      "outputCostPerMTok": 4.4,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "accounts/fireworks/models/glm-5p3-flash",
-      "provider": "fireworks",
-      "displayName": "GLM 5.3 Flash",
-      "contextWindow": 1048576,
-      "inputCostPerMTok": 0.15,
-      "outputCostPerMTok": 0.5,
-      "input": [
-        "text",
-        "image"
-      ]
-    },
-    {
-      "id": "k3",
-      "provider": "kimi-coding",
+      "id": "moonshotai/Kimi-K3",
+      "provider": "together",
       "displayName": "Kimi K3",
       "contextWindow": 1048576,
       "inputCostPerMTok": 3.0,
@@ -538,24 +418,139 @@
       ]
     },
     {
-      "id": "k3-256k",
-      "provider": "kimi-coding",
-      "displayName": "Kimi K3 256K",
-      "contextWindow": 262144,
+      "id": "Qwen/Qwen4-Max",
+      "provider": "together",
+      "displayName": "Qwen4 Max",
+      "contextWindow": 1000000,
       "inputCostPerMTok": 1.5,
-      "outputCostPerMTok": 7.5,
+      "outputCostPerMTok": 4.5,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ]
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "provider": "together",
+      "displayName": "DeepSeek V4.1 Flash 1017",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.3,
+      "outputCostPerMTok": 1.2,
       "input": [
         "text",
         "image"
       ]
     },
     {
-      "id": "kimi-k2.7-code",
-      "provider": "kimi-coding",
-      "displayName": "Kimi K2.7 Code",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 0.95,
-      "outputCostPerMTok": 4.0,
+      "id": "deepseek/deepseek-v4-pro",
+      "provider": "openrouter",
+      "displayName": "DeepSeek V4 Pro",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.888188,
+      "outputCostPerMTok": 1.5069,
+      "input": [
+        "text"
+      ]
+    },
+    {
+      "id": "anthropic/claude-fable-5.2",
+      "provider": "openrouter",
+      "displayName": "Claude Fable 5.2",
+      "contextWindow": 1000000,
+      "inputCostPerMTok": 8.0,
+      "outputCostPerMTok": 40.0,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ]
+    },
+    {
+      "id": "openai/gpt-6.2-sol",
+      "provider": "openrouter",
+      "displayName": "GPT-6.2 Sol",
+      "contextWindow": 1050000,
+      "inputCostPerMTok": 2.0,
+      "outputCostPerMTok": 10.0,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ],
+      "pricingTiers": [
+        {
+          "inputTokensAbove": 272000,
+          "inputCostPerMTok": 4.0,
+          "outputCostPerMTok": 15.0
+        }
+      ]
+    },
+    {
+      "id": "gpt-oss-120b",
+      "provider": "cerebras",
+      "displayName": "GPT OSS 120B",
+      "contextWindow": 131072,
+      "inputCostPerMTok": 0.35,
+      "outputCostPerMTok": 0.75,
+      "input": [
+        "text"
+      ]
+    },
+    {
+      "id": "qwen-3.8-27b",
+      "provider": "cerebras",
+      "displayName": "Qwen3.8 27B",
+      "contextWindow": 131072,
+      "inputCostPerMTok": 0.99,
+      "outputCostPerMTok": 1.49,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "accounts/fireworks/models/kimi-k3",
+      "provider": "fireworks",
+      "displayName": "Kimi K3",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 3.0,
+      "outputCostPerMTok": 15.0,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "accounts/fireworks/models/glm-5p3",
+      "provider": "fireworks",
+      "displayName": "GLM 5.3",
+      "contextWindow": 1048573,
+      "inputCostPerMTok": 1.4,
+      "outputCostPerMTok": 4.4,
+      "input": [
+        "text"
+      ]
+    },
+    {
+      "id": "accounts/fireworks/models/glm-5p3-flash",
+      "provider": "fireworks",
+      "displayName": "GLM 5.3 Flash",
+      "contextWindow": 1048573,
+      "inputCostPerMTok": 0.15,
+      "outputCostPerMTok": 0.5,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+      "provider": "fireworks",
+      "displayName": "DeepSeek V4.1 Flash 1017",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.3,
+      "outputCostPerMTok": 1.2,
       "input": [
         "text",
         "image"
@@ -564,8 +559,8 @@
     {
       "id": "kimi-for-coding",
       "provider": "kimi-coding",
-      "displayName": "Kimi For Coding",
-      "contextWindow": 262144,
+      "displayName": "kimi-for-coding",
+      "contextWindow": 1048576,
       "inputCostPerMTok": 0.95,
       "outputCostPerMTok": 4.0,
       "input": [
@@ -586,12 +581,75 @@
       ]
     },
     {
-      "id": "kimi-k2-thinking",
+      "id": "k3.1-pro",
       "provider": "kimi-coding",
-      "displayName": "Kimi K2 Thinking",
-      "contextWindow": 262144,
+      "displayName": "Kimi K3.1 Pro",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 2.0,
+      "outputCostPerMTok": 10.0,
       "input": [
-        "text"
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "k3.1-pro-highspeed",
+      "provider": "kimi-coding",
+      "displayName": "Kimi K3.1 Pro Highspeed",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 4.0,
+      "outputCostPerMTok": 20.0,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "k3",
+      "provider": "kimi-coding",
+      "displayName": "Kimi K3",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 3.0,
+      "outputCostPerMTok": 15.0,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "k3-256k",
+      "provider": "kimi-coding",
+      "displayName": "Kimi K3-256K",
+      "contextWindow": 262144,
+      "inputCostPerMTok": 3.0,
+      "outputCostPerMTok": 15.0,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "kimi-k3.1-pro",
+      "provider": "moonshotai",
+      "displayName": "Kimi K3.1 Pro",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 2.0,
+      "outputCostPerMTok": 10.0,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "kimi-k3.1-pro-highspeed",
+      "provider": "moonshotai",
+      "displayName": "Kimi K3.1 Pro Highspeed",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 4.0,
+      "outputCostPerMTok": 20.0,
+      "input": [
+        "text",
+        "image"
       ]
     },
     {
@@ -607,50 +665,27 @@
       ]
     },
     {
-      "id": "kimi-k2.7-code",
-      "provider": "moonshotai",
-      "displayName": "Kimi K2.7 Code",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 0.95,
-      "outputCostPerMTok": 4.0,
+      "id": "kimi-k3.1-pro",
+      "provider": "moonshotai-cn",
+      "displayName": "Kimi K3.1 Pro",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 1.9437,
+      "outputCostPerMTok": 10.1671,
       "input": [
         "text",
         "image"
       ]
     },
     {
-      "id": "kimi-k2.7-code-highspeed",
-      "provider": "moonshotai",
-      "displayName": "Kimi K2.7 Code HighSpeed",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 1.9,
-      "outputCostPerMTok": 8.0,
+      "id": "kimi-k3.1-pro-highspeed",
+      "provider": "moonshotai-cn",
+      "displayName": "Kimi K3.1 Pro Highspeed",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 3.8874,
+      "outputCostPerMTok": 20.3342,
       "input": [
         "text",
         "image"
-      ]
-    },
-    {
-      "id": "kimi-k2.6",
-      "provider": "moonshotai",
-      "displayName": "Kimi K2.6",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 0.95,
-      "outputCostPerMTok": 4.0,
-      "input": [
-        "text",
-        "image"
-      ]
-    },
-    {
-      "id": "kimi-k2-thinking",
-      "provider": "moonshotai",
-      "displayName": "Kimi K2 Thinking",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 0.6,
-      "outputCostPerMTok": 2.5,
-      "input": [
-        "text"
       ]
     },
     {
@@ -658,175 +693,251 @@
       "provider": "moonshotai-cn",
       "displayName": "Kimi K3",
       "contextWindow": 1048576,
-      "inputCostPerMTok": 3.0,
-      "outputCostPerMTok": 15.0,
+      "inputCostPerMTok": 2.9879,
+      "outputCostPerMTok": 14.9395,
       "input": [
         "text",
         "image"
       ]
     },
     {
-      "id": "kimi-k2.7-code",
-      "provider": "moonshotai-cn",
-      "displayName": "Kimi K2.7 Code",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 0.95,
-      "outputCostPerMTok": 4.0,
-      "input": [
-        "text",
-        "image"
-      ]
-    },
-    {
-      "id": "kimi-k2.7-code-highspeed",
-      "provider": "moonshotai-cn",
-      "displayName": "Kimi K2.7 Code HighSpeed",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 1.9,
-      "outputCostPerMTok": 8.0,
-      "input": [
-        "text",
-        "image"
-      ]
-    },
-    {
-      "id": "kimi-k2-thinking",
-      "provider": "moonshotai-cn",
-      "displayName": "Kimi K2 Thinking",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 0.6,
-      "outputCostPerMTok": 2.5,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "mimo-v2.5-pro",
+      "id": "mimo-v2.6-pro",
       "provider": "xiaomi-token-plan-cn",
-      "displayName": "MiMo v2.5 Pro",
+      "displayName": "MiMo-V2.6-Pro",
       "contextWindow": 1048576,
-      "inputCostPerMTok": 1.0,
-      "outputCostPerMTok": 3.0,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "mimo-v2.5",
-      "provider": "xiaomi-token-plan-cn",
-      "displayName": "MiMo v2.5",
-      "contextWindow": 1048576,
-      "inputCostPerMTok": 0.4,
-      "outputCostPerMTok": 2.0,
+      "inputCostPerMTok": 0.435,
+      "outputCostPerMTok": 0.87,
       "input": [
         "text",
         "image"
       ]
     },
     {
-      "id": "mimo-v2.5-pro",
+      "id": "mimo-v2.6-flash",
+      "provider": "xiaomi-token-plan-cn",
+      "displayName": "MiMo-V2.6-Flash",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.14,
+      "outputCostPerMTok": 0.28,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "mimo-v2.6-pro",
       "provider": "xiaomi-token-plan-ams",
-      "displayName": "MiMo v2.5 Pro",
+      "displayName": "MiMo-V2.6-Pro",
       "contextWindow": 1048576,
-      "inputCostPerMTok": 1.0,
-      "outputCostPerMTok": 3.0,
+      "inputCostPerMTok": 0.435,
+      "outputCostPerMTok": 0.87,
       "input": [
-        "text"
+        "text",
+        "image"
       ]
     },
     {
-      "id": "mimo-v2.5-pro",
+      "id": "mimo-v2.6-flash",
+      "provider": "xiaomi-token-plan-ams",
+      "displayName": "MiMo-V2.6-Flash",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.14,
+      "outputCostPerMTok": 0.28,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "mimo-v2.6-pro",
       "provider": "xiaomi-token-plan-sgp",
-      "displayName": "MiMo v2.5 Pro",
+      "displayName": "MiMo-V2.6-Pro",
       "contextWindow": 1048576,
-      "inputCostPerMTok": 1.0,
+      "inputCostPerMTok": 0.435,
+      "outputCostPerMTok": 0.87,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "mimo-v2.6-flash",
+      "provider": "xiaomi-token-plan-sgp",
+      "displayName": "MiMo-V2.6-Flash",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.14,
+      "outputCostPerMTok": 0.28,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "glm-5.4",
+      "provider": "zai",
+      "displayName": "GLM-5.4",
+      "contextWindow": 1000000,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ]
+    },
+    {
+      "id": "glm-5.3",
+      "provider": "zai",
+      "displayName": "GLM-5.3",
+      "contextWindow": 1000000,
+      "inputCostPerMTok": 1.4,
+      "outputCostPerMTok": 4.4,
+      "input": [
+        "text"
+      ]
+    },
+    {
+      "id": "glm-5.3-flash",
+      "provider": "zai",
+      "displayName": "GLM-5.3-Flash",
+      "contextWindow": 1000000,
+      "inputCostPerMTok": 0.15,
+      "outputCostPerMTok": 0.5,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ]
+    },
+    {
+      "id": "moonshotai/Kimi-K2.7-Code",
+      "provider": "huggingface",
+      "displayName": "Kimi K2.7 Code",
+      "contextWindow": 262144,
+      "inputCostPerMTok": 0.6,
       "outputCostPerMTok": 3.0,
       "input": [
-        "text"
+        "text",
+        "image"
       ]
     },
     {
-      "id": "glm-4.7",
-      "provider": "zai",
-      "displayName": "GLM-4.7",
-      "contextWindow": 204800,
-      "inputCostPerMTok": 0.6,
-      "outputCostPerMTok": 2.2,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "glm-5-turbo",
-      "provider": "zai",
-      "displayName": "GLM-5-Turbo",
-      "contextWindow": 200000,
-      "inputCostPerMTok": 1.2,
-      "outputCostPerMTok": 4.0,
-      "input": [
-        "text"
-      ]
-    },
-    {
-      "id": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "id": "moonshotai/Kimi-K3.1-Pro",
       "provider": "huggingface",
-      "displayName": "Qwen3-Coder 30B-A3B Instruct",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 0.07,
-      "outputCostPerMTok": 0.26,
+      "displayName": "Kimi K3.1 Pro",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 1.24,
+      "outputCostPerMTok": 6.2,
       "input": [
-        "text"
+        "text",
+        "image"
       ]
     },
     {
-      "id": "Qwen/Qwen3-Next-80B-A3B-Thinking",
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
       "provider": "huggingface",
-      "displayName": "Qwen3-Next 80B-A3B Thinking",
-      "contextWindow": 262144,
-      "inputCostPerMTok": 0.3,
-      "outputCostPerMTok": 2.0,
+      "displayName": "DeepSeek V4.1 Flash 1017",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 0.04,
+      "outputCostPerMTok": 0.1,
       "input": [
-        "text"
+        "text",
+        "image"
       ]
     },
     {
-      "id": "qwen/qwen3-coder-480b-a35b-instruct",
+      "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
       "provider": "nvidia",
-      "displayName": "Qwen3 Coder 480B A35B Instruct",
-      "contextWindow": 262144,
+      "displayName": "Nemotron 3.5 Super VL 120B A12B",
+      "contextWindow": 1048576,
       "input": [
-        "text"
+        "text",
+        "image"
       ]
     },
     {
-      "id": "moonshotai/kimi-k2-instruct-0905",
+      "id": "moonshotai/kimi-k3.1-pro",
       "provider": "nvidia",
-      "displayName": "Kimi K2 0905",
-      "contextWindow": 262144,
+      "displayName": "Kimi K3.1 Pro",
+      "contextWindow": 1048576,
       "input": [
-        "text"
+        "text",
+        "image"
       ]
     },
     {
-      "id": "MiniMax-M2.5",
+      "id": "z-ai/glm-5.3-flash",
+      "provider": "nvidia",
+      "displayName": "GLM-5.3-Flash",
+      "contextWindow": 1000000,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "MiniMax-M3",
       "provider": "minimax",
-      "displayName": "MiniMax-M2.5",
-      "contextWindow": 204800,
+      "displayName": "MiniMax-M3",
+      "contextWindow": 1000000,
       "inputCostPerMTok": 0.3,
       "outputCostPerMTok": 1.2,
       "input": [
-        "text"
+        "text",
+        "image"
+      ],
+      "pricingTiers": [
+        {
+          "inputTokensAbove": 512000,
+          "inputCostPerMTok": 0.6,
+          "outputCostPerMTok": 2.4
+        }
       ]
     },
     {
-      "id": "MiniMax-M2.7",
+      "id": "MiniMax-M3.1-Flash",
       "provider": "minimax",
-      "displayName": "MiniMax-M2.7",
-      "contextWindow": 204800,
+      "displayName": "MiniMax-M3.1-Flash",
+      "contextWindow": 1000000,
+      "inputCostPerMTok": 0.15,
+      "outputCostPerMTok": 0.6,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "zai-org/GLM-5.3",
+      "provider": "baseten",
+      "displayName": "GLM 5.3",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 1.4,
+      "outputCostPerMTok": 4.4,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "moonshotai/Kimi-K3.1-Pro",
+      "provider": "baseten",
+      "displayName": "Kimi K3.1 Pro",
+      "contextWindow": 1048576,
+      "inputCostPerMTok": 2.0,
+      "outputCostPerMTok": 10.0,
+      "input": [
+        "text",
+        "image"
+      ]
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "provider": "baseten",
+      "displayName": "DeepSeek V4.1 Flash 1017",
+      "contextWindow": 1048576,
       "inputCostPerMTok": 0.3,
       "outputCostPerMTok": 1.2,
       "input": [
-        "text"
+        "text",
+        "image"
       ]
     }
   ]
