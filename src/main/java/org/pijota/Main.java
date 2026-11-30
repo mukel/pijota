@@ -20,6 +20,7 @@ import org.pijota.llm.ModelInfo;
 import org.pijota.llm.ModelRefresher;
 import org.pijota.llm.ModelRegistry;
 import org.pijota.llm.SetupRequiredException;
+import org.pijota.messages.Message;
 import org.pijota.modes.PrintMode;
 import org.pijota.modes.RpcMode;
 import org.pijota.telegram.TelegramChat;
@@ -252,8 +253,24 @@ public final class Main {
         } finally {
             b.extensions().cleanup();
             tui.close();
+            // Read before close; printed after it, once the terminal is the shell's again. A self-rebuild comes back on
+            // its own, so it is not told how to come back.
+            String hint = SelfRespawn.isPending() ? null : resumeHint(session.sessionFile(), session.messages());
             session.close();
+            if (hint != null)
+                System.out.println(hint);
         }
+    }
+
+    /**
+     * How to come back to the conversation just left, or null when there is none to come back to: no session file
+     * ({@code --no-session}), or one nothing was said in. The id is whole, so it can never be ambiguous.
+     */
+    static String resumeHint(Path sessionFile, List<Message> messages) {
+        if (sessionFile == null || messages.stream().noneMatch(m -> m instanceof Message.User))
+            return null;
+        String id = sessionFile.getFileName().toString().replaceFirst("\\.jsonl$", "");
+        return "Resume this session with: pj --session " + id;
     }
 
     private static int runTelegram(AppBootstrap.Result b) {

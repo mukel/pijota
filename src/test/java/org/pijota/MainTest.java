@@ -6,6 +6,9 @@ import org.pijota.util.Cli;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import java.nio.file.Path;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -148,5 +151,20 @@ class MainTest {
         assertTrue(rows.stream().filter(l -> !l.contains("context ")).allMatch(l -> l.contains("deepseek-v4-flash")),
                                         stdio.out());
         assertFalse(stdio.out().contains("openai/gpt-4o"), stdio.out());
+    }
+
+    /**
+     * Leaving says how to come back, by the session's whole id (a prefix could become ambiguous), and only when there
+     * is a conversation to come back to.
+     */
+    @Test
+    void resumeHintNamesTheSessionOnlyWhenSomethingWasSaid() {
+        var file = Path.of("/s/home_me_proj/75e45a37-a8b0-4aa3-a16b-a39b3789e58a.jsonl");
+        var said = List.<org.pijota.messages.Message>of(new org.pijota.messages.Message.User("hi"));
+
+        assertEquals("Resume this session with: pj --session 75e45a37-a8b0-4aa3-a16b-a39b3789e58a",
+                                        Main.resumeHint(file, said));
+        assertNull(Main.resumeHint(file, List.of()), "nothing was said");
+        assertNull(Main.resumeHint(null, said), "--no-session keeps no file to resume");
     }
 }

@@ -913,9 +913,17 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             // Ask for unambiguous modifiers before anything reads a key. Terminals without the protocol ignore it.
             assertTerminalModes(); // first call also snapshots the pre-TUI attributes into originalAttributes
             installSigcontHandler();
+            // Started on a conversation (--session, -c): say where it left off, as /load does, instead of offering
+            // other sessions to resume. It opened on a blank screen that read as a fresh start.
+            boolean resuming = !session.userMessages().isEmpty();
             appendPlain(StartupBanner.lines(theme, version, provider, model,
                                             settings != null && settings.config().quietStartup(),
-                                            Math.max(20, terminal.getWidth()), session::resumableSessions));
+                                            Math.max(20, terminal.getWidth()),
+                                            resuming ? List::of : session::resumableSessions));
+            if (resuming) {
+                appendPlain(List.of(theme.styled("statusText", "resumed " + session.messages().size() + " messages")));
+                appendLoadRecap();
+            }
             if (showSessionPickerOnStart) {
                 showSessionPicker();
                 showSessionPickerOnStart = false;

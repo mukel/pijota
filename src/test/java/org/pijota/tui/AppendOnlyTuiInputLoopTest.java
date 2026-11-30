@@ -108,6 +108,23 @@ class AppendOnlyTuiInputLoopTest {
         assertTrue(out.contains("pijota"), "the startup greeting is rendered");
     }
 
+    /**
+     * Started on a conversation (pj --session, -c), the screen says where it left off, as /load does. It opened blank
+     * and offered other sessions to resume, which read as a fresh start.
+     */
+    @Test
+    void startingOnAConversationRecapsItInsteadOfOfferingOthers() throws Exception {
+        var ts = TestSession.in(tempDir).build();
+        ts.llm().enqueue(FauxLlm.Response.contentWithUsage("papaya noted"));
+        ts.session().prompt("remember the word papaya", List.of()).get(5, TimeUnit.SECONDS);
+
+        String out = driveSession(ts, new byte[0]);
+
+        assertTrue(out.contains("resumed "), out);
+        assertTrue(out.contains("remember the word papaya") && out.contains("papaya noted"), "the recap: " + out);
+        assertFalse(out.contains("recent sessions"), "not the fresh-start offer: " + out);
+    }
+
     @Test
     void openOverlaySuppressesGlobalShortcutsSoSelectorsDoNotStack() throws Exception {
         // Seed a resumable session so /sessions has an entry to open a picker over.
