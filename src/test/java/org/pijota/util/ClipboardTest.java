@@ -2,9 +2,13 @@ package org.pijota.util;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClipboardTest {
 
@@ -54,5 +58,39 @@ class ClipboardTest {
         } finally {
             process.destroyForcibly();
         }
+    }
+
+    /**
+     * Over SSH the native command fills the remote machine's clipboard, which the user cannot paste from: the copy goes
+     * to the terminal instead, as OSC 52 carrying the text in base64, and the native command is never tried.
+     */
+    @Test
+    void aRemoteCopyGoesToTheTerminal() {
+        var sent = new ArrayList<String>();
+
+        assertEquals(Clipboard.Copied.TERMINAL, Clipboard.copy("héllo\nworld", true, sent::add));
+
+        assertEquals(1, sent.size());
+        String seq = sent.getFirst();
+        assertTrue(seq.startsWith("\033]52;c;") && seq.endsWith("\007"), seq);
+        String payload = seq.substring("\033]52;c;".length(), seq.length() - 1);
+        assertEquals("héllo\nworld", new String(Base64.getDecoder().decode(payload), StandardCharsets.UTF_8));
+    }
+
+    /** A terminal drops an oversized OSC 52 without a word, so it is not sent, and the caller can say so. */
+    @Test
+    void tooLargeForTheTerminalIsSaidRatherThanSent() {
+        var sent = new ArrayList<String>();
+        assertEquals(Clipboard.Copied.TOO_LARGE, Clipboard.copy("x".repeat(Clipboard.OSC52_MAX), true, sent::add));
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test
+    void sshOrMoshMeansRemote() {
+        assertFalse(Clipboard.remote(name -> null));
+        assertTrue(Clipboard.remote(Map.of("SSH_CONNECTION", "10.0.0.2 50022 10.0.0.1 22")::get));
+        assertTrue(Clipboard.remote(Map.of("SSH_CLIENT", "10.0.0.2 50022 22")::get));
+        assertTrue(Clipboard.remote(Map.of("MOSH_CONNECTION", "1")::get));
+        assertFalse(Clipboard.remote(Map.of("SSH_CONNECTION", " ")::get));
     }
 }

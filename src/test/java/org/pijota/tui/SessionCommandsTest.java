@@ -393,5 +393,12 @@ class SessionCommandsTest {
             this.confirmQuestion = question;
             return CompletableFuture.completedFuture(confirmAnswer);
         }
+
+        final List<String> sentToTerminal = new ArrayList<>();
+
+        @Override
+        public void sendToTerminal(String sequence) {
+            sentToTerminal.add(sequence);
+        }
     }
 }

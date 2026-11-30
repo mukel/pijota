@@ -21,6 +21,10 @@ final class TerminalCoordinator implements AutoCloseable {
         }
         record Reset(PromptSnapshot snapshot) implements UiOp {
         }
+        /** A sequence that draws nothing (OSC 52), written after the batch's frame so it never splits one. */
+        record Control(String sequence) implements UiOp {
+        }
+
         record Stop() implements UiOp {
         }
     }
@@ -62,6 +66,11 @@ final class TerminalCoordinator implements AutoCloseable {
 
     public void resetPrompt(PromptSnapshot snapshot) {
         queue.offer(new UiOp.Reset(snapshot));
+    }
+
+    /** Writes a sequence that draws nothing (OSC 52), in order with the frames around it. */
+    public void sendControl(String sequence) {
+        queue.offer(new UiOp.Control(sequence));
     }
 
     /** Requests an in-place repaint of just the live streaming-tail row (falls back to a full frame when needed). */
@@ -128,6 +137,7 @@ final class TerminalCoordinator implements AutoCloseable {
         var lines = new ArrayList<StyledLine>();
         String tailUpdate = null; // a Tail op always carries a non-null string (updateStreamTail coerces null to "")
         boolean reset = false;
+        var controls = new StringBuilder();
         for (var op : ops) {
             switch (op) {
                 case UiOp.Append append -> {
@@ -145,6 +155,7 @@ final class TerminalCoordinator implements AutoCloseable {
                     reset = true;
                 }
                 case UiOp.Tail t -> tailUpdate = t.tail();
+                case UiOp.Control c -> controls.append(c.sequence());
                 default -> {}
             }
         }
@@ -156,6 +167,10 @@ final class TerminalCoordinator implements AutoCloseable {
             terminal.writer().flush();
         } else {
             emitFrame(width, height, finalSnapshot, lines, true, true);
+        }
+        if (!controls.isEmpty()) {
+            terminal.writer().print(controls);
+            terminal.writer().flush();
         }
     }
 

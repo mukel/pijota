@@ -271,4 +271,18 @@ class TerminalCoordinatorTest {
             n++;
         return n;
     }
+
+    /** A control sequence (OSC 52) reaches the terminal whole, after the frame drawn in its batch, never inside one. */
+    @Test
+    void aControlSequenceIsWrittenWholeAfterTheFrame() throws Exception {
+        try (Rig rig = rig()) {
+            rig.coordinator().start(new PromptSnapshot(List.of(""), 0, 0, List.of()));
+            rig.coordinator().appendLines(lines("before"));
+            rig.coordinator().sendControl("\033]52;c;aGk=\007");
+            settleRaw(rig, "aGk=\007");
+
+            String raw = rig.raw();
+            assertTrue(raw.indexOf("before") < raw.indexOf("\033]52;c;aGk=\007"), "after the frame's lines");
+        }
+    }
 }

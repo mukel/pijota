@@ -1,8 +1,11 @@
 package org.pijota.util;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Copies text to the OS clipboard by piping it to the platform's native clipboard command: {@code pbcopy} (macOS),
@@ -28,6 +31,53 @@ public final class Clipboard {
     private static final long SETTLE_MS = 500;
 
     private Clipboard() {}
+
+    /** Where a copy went. */
+    public enum Copied {
+        /** The OS clipboard, through its command. */
+        NATIVE,
+        /** Handed to the terminal (OSC 52), which puts it on the clipboard of the machine it runs on, if it allows. */
+        TERMINAL,
+        /** Too large for a terminal to accept, and no native clipboard took it. */
+        TOO_LARGE
+    }
+
+    /**
+     * Encoded size past which a terminal is likely to drop an OSC 52 copy without a word; xterm's default is about
+     * 100k, as pi uses.
+     */
+    static final int OSC52_MAX = 100_000;
+
+    /**
+     * Copies {@code text} where the user will paste it. Over SSH or mosh the native command would fill the remote
+     * machine's clipboard, which the user cannot reach, so only the terminal is asked; locally the native clipboard is
+     * tried first and the terminal is the fallback (no clipboard tool installed, a headless box).
+     */
+    public static Copied copy(String text, boolean remote, Consumer<String> terminal) {
+        if (!remote && copy(text))
+            return Copied.NATIVE;
+        String sequence = osc52(text);
+        if (sequence == null)
+            return Copied.TOO_LARGE;
+        terminal.accept(sequence);
+        return Copied.TERMINAL;
+    }
+
+    /** True in a session the user reaches over the network, whose clipboard is not theirs. */
+    public static boolean remote(Function<String, String> env) {
+        for (String name : new String[] {"SSH_CONNECTION", "SSH_CLIENT", "MOSH_CONNECTION"}) {
+            String value = env.apply(name);
+            if (value != null && !value.isBlank())
+                return true;
+        }
+        return false;
+    }
+
+    /** The OSC 52 sequence that asks the terminal to put {@code text} on its clipboard, or null when too large. */
+    static String osc52(String text) {
+        String encoded = Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+        return encoded.length() > OSC52_MAX ? null : "\033]52;c;" + encoded + "\007";
+    }
 
     /** Copies {@code text} to the clipboard, returning {@code true} on success. Never throws. */
     public static boolean copy(String text) {

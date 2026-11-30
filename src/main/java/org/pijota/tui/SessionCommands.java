@@ -49,6 +49,9 @@ final class SessionCommands {
 
         /** Asks the user a yes/no question; completes with the answer when they respond (false on cancel). */
         CompletableFuture<Boolean> confirm(String question);
+
+        /** Writes a control sequence that draws nothing (OSC 52) to the terminal, in order with what it draws. */
+        void sendToTerminal(String sequence);
     }
 
     private final Host host;
@@ -262,12 +265,14 @@ final class SessionCommands {
             host.appendPlain(List.of(host.styled("statusWarn", "no assistant response to copy")));
             return;
         }
-        if (Clipboard.copy(last))
-            host.appendPlain(List.of(host.styled("statusText", "copied last response to clipboard")));
-        else
-            host.appendPlain(List.of(host.styled("toolError",
-                                            "clipboard unavailable (needs pbcopy on macOS, clip on Windows, or "
-                                                                            + "wl-copy/xclip/xsel on Linux)")));
+        // The terminal cannot say whether it took an OSC 52 copy, so that line says what was sent, not what happened.
+        var said = switch (Clipboard.copy(last, Clipboard.remote(System::getenv), host::sendToTerminal)) {
+            case NATIVE -> host.styled("statusText", "copied last response to clipboard");
+            case TERMINAL -> host.styled("statusText", "sent last response to your terminal's clipboard (OSC 52; "
+                                            + "inside tmux it needs set -g set-clipboard on)");
+            case TOO_LARGE -> host.styled("toolError", "the last response is too large to copy through the terminal");
+        };
+        host.appendPlain(List.of(said));
     }
 
     void exportSession(String input) {

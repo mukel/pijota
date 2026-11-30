@@ -604,6 +604,11 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         }
 
         @Override
+        public void sendToTerminal(String sequence) {
+            terminalUi.sendControl(sequence);
+        }
+
+        @Override
         public String sessionName() {
             return sessionName;
         }
