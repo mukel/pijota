@@ -214,4 +214,29 @@ class OAuthTokenStoreTest {
         assertEquals("a", reloaded.getAccessToken("openai-codex"));
         assertEquals("b", reloaded.getAccessToken("anthropic"));
     }
+
+    /**
+     * Stores are created freely, one per key lookup. Two updating at once inside one JVM used to throw
+     * OverlappingFileLockException from the file lock, which no caller expects.
+     */
+    @Test
+    void storesInOneProcessUpdateConcurrently(@TempDir Path tmp) throws Exception {
+        var authFile = tmp.resolve("auth.json");
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+        try {
+            var saves = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int i = 0; i < 40; i++) {
+                int n = i;
+                saves.add(pool.submit(() -> new OAuthTokenStore(authFile).save("p" + (n % 4), "a" + n, "r", 0, null,
+                                                null, null)));
+            }
+            for (var save : saves)
+                save.get(10, java.util.concurrent.TimeUnit.SECONDS); // rethrows what the save threw
+        } finally {
+            pool.shutdownNow();
+        }
+        var reloaded = new OAuthTokenStore(authFile);
+        for (int p = 0; p < 4; p++)
+            assertNotNull(reloaded.getAccessToken("p" + p), "no save was lost");
+    }
 }

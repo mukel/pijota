@@ -22,6 +22,7 @@ import java.util.function.Function;
 public final class OAuthTokenStore {
     private static final Logger logger = LoggerFactory.getLogger(OAuthTokenStore.class);
 
+    private static final Object UPDATES = new Object();
     private final Path authFile;
     private final Map<String, Entry> tokens;
 
@@ -112,21 +113,28 @@ public final class OAuthTokenStore {
      * Applies a change to the stored logins as they are on disk now, not as this process last read them, under a lock
      * every pijota on the machine takes: writing back a stale snapshot would erase what another process saved since.
      */
-    private synchronized <T> T update(Function<Map<String, Entry>, T> change) {
-        try {
-            Files.createDirectories(authFile.getParent());
-            try (var channel = FileChannel.open(authFile.resolveSibling(authFile.getFileName() + ".lock"),
-                                            StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                                            var ignored = channel.lock()) {
-                tokens.clear();
-                tokens.putAll(loadAll(authFile));
-                T result = change.apply(tokens);
-                persist();
-                return result;
+    private <T> T update(Function<Map<String, Entry>, T> change) {
+        // One JVM-wide monitor as well as the file lock: stores are created freely (one per key lookup), and a second
+        // FileChannel lock on the same file inside one JVM does not wait, it throws OverlappingFileLockException.
+        // This store's own monitor first, always: getAccessToken already holds it when a refresh lands here.
+        synchronized (this) {
+            synchronized (UPDATES) {
+                try {
+                    Files.createDirectories(authFile.getParent());
+                    try (var channel = FileChannel.open(authFile.resolveSibling(authFile.getFileName() + ".lock"),
+                                                    StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                                                    var ignored = channel.lock()) {
+                        tokens.clear();
+                        tokens.putAll(loadAll(authFile));
+                        T result = change.apply(tokens);
+                        persist();
+                        return result;
+                    }
+                } catch (IOException e) {
+                    logger.warn("Failed to update auth tokens: {}", ErrorUtil.message(e));
+                    return null;
+                }
             }
-        } catch (IOException e) {
-            logger.warn("Failed to update auth tokens: {}", ErrorUtil.message(e));
-            return null;
         }
     }
 
