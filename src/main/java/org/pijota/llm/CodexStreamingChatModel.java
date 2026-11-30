@@ -149,8 +149,7 @@ final class CodexStreamingChatModel implements StreamingChatModel {
         body.put("parallel_tool_calls", true);
         // Off is sent as effort "none": left out, the model reasons at its default effort and "off" still thinks.
         if (level != null && level != ThinkingLevel.OFF)
-            body.set("reasoning", Util.MAPPER.createObjectNode().put("effort", codexThinkingLevel(level)).put("summary",
-                                            "auto"));
+            body.set("reasoning", Util.MAPPER.createObjectNode().put("effort", level.effort()).put("summary", "auto"));
         else if (!NO_NONE_EFFORT.contains(model))
             body.set("reasoning", Util.MAPPER.createObjectNode().put("effort", "none"));
         if (request.toolSpecifications() != null && !request.toolSpecifications().isEmpty()) {
@@ -414,20 +413,6 @@ final class CodexStreamingChatModel implements StreamingChatModel {
         if (normalized.endsWith("/codex"))
             return normalized + "/responses";
         return normalized + "/codex/responses";
-    }
-
-    static String codexThinkingLevel(ThinkingLevel thinkingLevel) {
-        if (thinkingLevel == null)
-            return "none";
-        return switch (thinkingLevel) {
-            case MINIMAL -> "low";
-            case LOW -> "low";
-            case MEDIUM -> "medium";
-            case HIGH -> "high";
-            case XHIGH -> "xhigh";
-            case MAX -> "max";
-            case OFF -> "none";
-        };
     }
 
     static String userAgent() {

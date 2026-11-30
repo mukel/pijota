@@ -428,11 +428,12 @@ class AnthropicWireReplayTest {
     /**
      * Claude 4.6 and later take adaptive thinking: a budget is a 400 there, so the level goes out as an effort,
      * thinking is shown summarized (not as empty text), and a block replayed into a changed history is dropped, not a
-     * 400.
+     * 400. Off asks for nothing, as everywhere.
      */
     @Test
     void newerClaudeModelsGetAdaptiveThinkingAndAnEffort() throws Exception {
         for (var level : new ThinkingLevel[] {ThinkingLevel.XHIGH, ThinkingLevel.OFF}) {
+            boolean off = level == ThinkingLevel.OFF;
             wire.replaySse(WireFixture.sseNamed("message_start",
                                             "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"content\":[],"
                                                                             + "\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}",
@@ -444,12 +445,18 @@ class AnthropicWireReplayTest {
             llm.streamMessages(List.of(user("hello")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
 
             var sent = Util.MAPPER.readTree(wire.lastRequest().body());
+            assertEquals(64_000, sent.at("/max_tokens").asInt(), "no budget to clear: room to think and write a file");
+            if (off) {
+                // Off (and unset, which arrives as off) asks for nothing: the model's own default effort, not "low".
+                assertTrue(sent.at("/thinking").isMissingNode(), sent.toString());
+                assertTrue(sent.at("/output_config").isMissingNode(), sent.toString());
+                continue;
+            }
             assertEquals("adaptive", sent.at("/thinking/type").asText(), sent.toString());
             assertEquals("summarized", sent.at("/thinking/display").asText());
             assertEquals("drop_block", sent.at("/thinking/block_binding/prefix_mismatch_behavior").asText());
             assertTrue(sent.at("/thinking/budget_tokens").isMissingNode(), "a budget is a 400 on these models");
-            assertEquals(64_000, sent.at("/max_tokens").asInt(), "no budget to clear: room to think and write a file");
-            assertEquals(level == ThinkingLevel.OFF ? "low" : "xhigh", sent.at("/output_config/effort").asText());
+            assertEquals("xhigh", sent.at("/output_config/effort").asText());
             assertTrue(wire.lastRequest().header("anthropic-beta").contains("thinking-binding-controls-2026-08-01"),
                                             "block_binding is a 400 without its beta header");
         }

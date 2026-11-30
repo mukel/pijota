@@ -80,4 +80,14 @@ class ThinkingLevelTest {
         assertTrue(ThinkingLevel.isKnown("  max  "));
     }
 
+    /** The effort Claude and Codex are sent: the label, but "minimal" has none of its own and asks for "low". */
+    @Test
+    void effortIsTheLabelWithMinimalAsLow() {
+        assertEquals("low", ThinkingLevel.MINIMAL.effort());
+        assertEquals("low", ThinkingLevel.LOW.effort());
+        assertEquals("medium", ThinkingLevel.MEDIUM.effort());
+        assertEquals("high", ThinkingLevel.HIGH.effort());
+        assertEquals("xhigh", ThinkingLevel.XHIGH.effort());
+        assertEquals("max", ThinkingLevel.MAX.effort());
+    }
 }

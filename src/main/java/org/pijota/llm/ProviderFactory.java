@@ -257,19 +257,19 @@ public interface ProviderFactory {
                                             .customHeaders(ProviderCatalog.headers(providerName))
                                             .cacheSystemMessages(true).cacheTools(true).cacheTtl(cacheTtl);
             builder.httpClientBuilder(anthropicClientBuilder());
-            if (adaptive) {
-                // Thinking is always requested: the newest models cannot turn it off at all, so every level, off
-                // included, is an effort, and off is the lowest one.
-                builder.returnThinking(true).sendThinking(true).beta("thinking-binding-controls-2026-08-01")
+            // Off asks for nothing, as on every provider: the model's default, which on the newest models is to think
+            // anyway (they cannot turn it off). That thinking is not returned, so none is replayed into a history it
+            // was not written for. Unset arrives as off, so a run nobody configured gets the model's own default.
+            if (thinkingLevel == null || thinkingLevel == ThinkingLevel.OFF)
+                return builder.build();
+            // returnThinking defaults to false, so without it the turn is billed for reasoning tokens and the thinking
+            // is discarded before it reaches the handler: no thinking block in the TUI, while /usage counts the tokens.
+            builder.returnThinking(true);
+            if (adaptive)
+                builder.sendThinking(true).beta("thinking-binding-controls-2026-08-01")
                                                 .customParameters(adaptiveThinkingParameters(thinkingLevel));
-            } else if (thinkingLevel != null && thinkingLevel != ThinkingLevel.OFF) {
-                builder.thinkingType("enabled");
-                builder.thinkingBudgetTokens(thinkingLevel.budgetTokens());
-                // returnThinking defaults to false, so without this the turn is billed for reasoning tokens and the
-                // thinking is discarded before it reaches the handler: no thinking block in the TUI, while /usage
-                // still counts the tokens. The OpenAI-compatible provider above already sets it.
-                builder.returnThinking(true);
-            }
+            else
+                builder.thinkingType("enabled").thinkingBudgetTokens(thinkingLevel.budgetTokens());
             return builder.build();
         }
 
@@ -292,16 +292,9 @@ public interface ProviderFactory {
          * the request with a 400 that repeats on every retry: the model answers that turn without the old reasoning.
          */
         static Map<String, Object> adaptiveThinkingParameters(ThinkingLevel level) {
-            String effort = switch (level == null ? ThinkingLevel.OFF : level) {
-                case OFF, MINIMAL, LOW -> "low";
-                case MEDIUM -> "medium";
-                case HIGH -> "high";
-                case XHIGH -> "xhigh";
-                case MAX -> "max";
-            };
             return Map.of("thinking", Map.of("type", "adaptive", "display", "summarized", "block_binding",
                                             Map.of("prefix_mismatch_behavior", "drop_block")), "output_config",
-                                            Map.of("effort", effort));
+                                            Map.of("effort", level.effort()));
         }
 
         @Override

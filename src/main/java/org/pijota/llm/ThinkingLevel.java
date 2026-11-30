@@ -38,6 +38,14 @@ public enum ThinkingLevel {
         return budgetTokens;
     }
 
+    /**
+     * The level as a reasoning effort, for the APIs that take one (Claude, Codex): the label, except that "minimal" has
+     * no effort of its own and asks for "low". Off is no effort at all; each provider says what it sends for that.
+     */
+    public String effort() {
+        return this == MINIMAL ? "low" : label;
+    }
+
     public ThinkingLevel next() {
         return switch (this) {
             case OFF -> MINIMAL;

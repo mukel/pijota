@@ -89,9 +89,9 @@ Empty means all.
 | `xhigh` | 32768 |
 | `max` | 65536 |
 
-Claude 4.6 and later take no budget: the level is sent as an effort (`off`, `minimal` and `low`
-are `low`; the rest by name), with adaptive thinking shown summarized. These models cannot turn
-thinking off, so `off` is their lowest effort.
+Claude 4.6 and later take no budget: the level is sent as an effort (`minimal` is `low`; the
+rest by name), with adaptive thinking shown summarized. `off` asks for nothing, as on every
+provider, so the model uses its own default; the newest Claude models think at it anyway.
 
 The budget is what pijota asks for; a provider with no
 [`thinkingFormat`](providers.md#thinkingformat) is told nothing and reasons when it likes.

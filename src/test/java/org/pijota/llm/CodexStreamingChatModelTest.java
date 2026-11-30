@@ -288,22 +288,6 @@ class CodexStreamingChatModelTest {
         assertNull(CodexStreamingChatModel.extractAccountId(token));
     }
 
-    @Test
-    void codexThinkingLevelMapsAllLevels() {
-        assertEquals("none", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.OFF));
-        assertEquals("low", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.MINIMAL));
-        assertEquals("low", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.LOW));
-        assertEquals("medium", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.MEDIUM));
-        assertEquals("high", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.HIGH));
-        assertEquals("xhigh", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.XHIGH));
-        assertEquals("max", CodexStreamingChatModel.codexThinkingLevel(ThinkingLevel.MAX));
-    }
-
-    @Test
-    void codexThinkingLevelDefaultsToNoneWhenNull() {
-        assertEquals("none", CodexStreamingChatModel.codexThinkingLevel(null));
-    }
-
     /** Every system message reaches the model, in place, as Codex sends them: not just the first, and not last. */
     @Test
     void systemMessagesTravelAsLeadingDeveloperItems() {
