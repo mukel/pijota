@@ -145,13 +145,19 @@ public interface ProviderFactory {
      * templates), selected by the provider's declared {@code thinkingFormat}. Standard OpenAI providers declare none
      * and get an empty map.
      */
-    static Map<String, Object> thinkingParameters(String thinkingFormat, boolean enabled) {
+    static Map<String, Object> thinkingParameters(String thinkingFormat, ThinkingLevel level) {
         if (thinkingFormat == null)
             return Map.of();
+        boolean enabled = level != null && level != ThinkingLevel.OFF;
         return switch (thinkingFormat) {
             case "qwen" -> Map.of("enable_thinking", enabled);
             case "qwen-chat-template" ->
                 Map.of("enable_thinking", enabled, "chat_template_kwargs", Map.of("enable_thinking", enabled));
+            // DeepSeek V4: a switch, and an effort while on. Its API lists low/high/max and accepts every level.
+            case "deepseek" -> enabled
+                                            ? Map.of("thinking", Map.of("type", "enabled"), "reasoning_effort",
+                                                                            level.effort())
+                                            : Map.of("thinking", Map.of("type", "disabled"));
             default -> Map.of();
         };
     }
@@ -169,7 +175,7 @@ public interface ProviderFactory {
             applyProxy(builder::httpClientBuilder);
             if (thinkingOn)
                 builder.returnThinking(true);
-            var thinkingParams = thinkingParameters(ProviderCatalog.thinkingFormat(providerName), thinkingOn);
+            var thinkingParams = thinkingParameters(ProviderCatalog.thinkingFormat(providerName), thinkingLevel);
             if (!thinkingParams.isEmpty())
                 builder.customParameters(thinkingParams);
             return builder.build();
@@ -288,6 +294,9 @@ public interface ProviderFactory {
             if (adaptive)
                 builder.sendThinking(true).beta("thinking-binding-controls-2026-08-01")
                                                 .customParameters(adaptiveThinkingParameters(thinkingLevel));
+            // Kimi Coding: always thinks, and takes how hard as an effort; a budget is not something it reads.
+            else if ("effort".equals(ProviderCatalog.thinkingFormat(providerName)))
+                builder.customParameters(Map.of("output_config", Map.of("effort", thinkingLevel.effort())));
             else
                 builder.thinkingType("enabled").thinkingBudgetTokens(thinkingLevel.budgetTokens());
             return builder.build();

@@ -3,6 +3,7 @@ package org.pijota.llm;
 import org.pijota.messages.Message;
 import org.pijota.testkit.WireFixture;
 import org.pijota.tools.Tool;
+import org.pijota.util.Util;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -182,5 +183,30 @@ class OpenAiWireReplayTest {
         assertNotNull(result);
         assertTrue(result.content() == null || result.content().isEmpty(), "no content, no crash");
         assertFalse(result.hasToolCalls());
+    }
+
+    /**
+     * DeepSeek ignored the thinking level: nothing was sent, so every level, off included, got its default. It takes a
+     * switch and an effort; checked against the live API, which accepts thinking disabled and every effort pijota
+     * sends.
+     */
+    @Test
+    void deepSeekIsSentTheThinkingLevel() throws Exception {
+        for (var level : new ThinkingLevel[] {ThinkingLevel.LOW, ThinkingLevel.OFF}) {
+            wire.replaySse(WireFixture.sse("{\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}",
+                                            "[DONE]"));
+            var llm = service();
+            llm.setThinkingLevel(level);
+            llm.streamMessages(List.of(new Message.User("hi")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
+
+            var sent = Util.MAPPER.readTree(wire.lastRequest().body());
+            if (level == ThinkingLevel.OFF) {
+                assertEquals("disabled", sent.at("/thinking/type").asText(), sent.toString());
+                assertTrue(sent.at("/reasoning_effort").isMissingNode(), sent.toString());
+            } else {
+                assertEquals("enabled", sent.at("/thinking/type").asText(), sent.toString());
+                assertEquals("low", sent.at("/reasoning_effort").asText(), sent.toString());
+            }
+        }
     }
 }

@@ -94,6 +94,8 @@ Under `providers` in [settings](settings.md). Bad entries warn at startup.
 | unset | nothing |
 | `qwen` | `enable_thinking` |
 | `qwen-chat-template` | `enable_thinking` plus `chat_template_kwargs.enable_thinking` |
+| `deepseek` | `thinking.type` (`disabled` when off) and `reasoning_effort` |
+| `effort` | `output_config.effort` instead of a thinking budget (Anthropic wire format); off sends nothing |
 
 Unset means `--thinking off` cannot stop the model reasoning: nothing is sent and the model
 decides.

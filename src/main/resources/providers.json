@@ -6,6 +6,7 @@
       "apiType": "openai",
       "baseUrl": "https://api.deepseek.com/v1",
       "env": ["DEEPSEEK_API_KEY"],
+      "thinkingFormat": "deepseek",
       "defaultModel": "deepseek-v4-pro"
     },
     {
@@ -116,6 +117,7 @@
       "apiType": "anthropic",
       "baseUrl": "https://api.kimi.com/coding/v1",
       "env": ["KIMI_API_KEY"],
+      "thinkingFormat": "effort",
       "defaultModel": "kimi-for-coding",
       "headers": {
         "User-Agent": "KimiCLI/1.5"

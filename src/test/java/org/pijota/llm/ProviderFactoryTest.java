@@ -64,12 +64,19 @@ class ProviderFactoryTest {
 
     @Test
     void thinkingParametersMapByFormat() {
-        assertEquals(Map.of(), ProviderFactory.thinkingParameters(null, true), "standard OpenAI sends no extra params");
-        assertEquals(Map.of("enable_thinking", true), ProviderFactory.thinkingParameters("qwen", true));
-        assertEquals(Map.of("enable_thinking", false), ProviderFactory.thinkingParameters("qwen", false));
+        var on = ThinkingLevel.HIGH;
+        var off = ThinkingLevel.OFF;
+        assertEquals(Map.of(), ProviderFactory.thinkingParameters(null, on), "standard OpenAI sends no extra params");
+        assertEquals(Map.of("enable_thinking", true), ProviderFactory.thinkingParameters("qwen", on));
+        assertEquals(Map.of("enable_thinking", false), ProviderFactory.thinkingParameters("qwen", off));
         assertEquals(Map.of("enable_thinking", true, "chat_template_kwargs", Map.of("enable_thinking", true)),
-                                        ProviderFactory.thinkingParameters("qwen-chat-template", true));
-        assertEquals(Map.of(), ProviderFactory.thinkingParameters("unknown-format", true), "unknown format → none");
+                                        ProviderFactory.thinkingParameters("qwen-chat-template", on));
+        assertEquals(Map.of(), ProviderFactory.thinkingParameters("unknown-format", on), "unknown format → none");
+        // DeepSeek V4 can switch thinking off, and takes the level as an effort while on.
+        assertEquals(Map.of("thinking", Map.of("type", "enabled"), "reasoning_effort", "max"),
+                                        ProviderFactory.thinkingParameters("deepseek", ThinkingLevel.MAX));
+        assertEquals(Map.of("thinking", Map.of("type", "disabled")),
+                                        ProviderFactory.thinkingParameters("deepseek", off));
     }
 
     @Test

@@ -526,4 +526,23 @@ class AnthropicWireReplayTest {
             ProviderFactory.AnthropicProvider.configureCacheTtl(null);
         }
     }
+
+    /**
+     * Kimi Coding always thinks and reads how hard as an effort; it was sent a budget, which changed nothing. Its
+     * endpoint accepts output_config.effort (checked live: low gives a shorter think than max).
+     */
+    @Test
+    void kimiCodingIsSentAnEffortNotABudget() throws Exception {
+        wire.replaySse(WireFixture.sseNamed("message_start",
+                                        "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"content\":[],"
+                                                                        + "\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}",
+                                        "message_stop", "{\"type\":\"message_stop\"}"));
+        var llm = new LlmService("kimi-coding", "k3.1-pro", p -> "test-key", wire.baseUrl(), List.of(), null);
+        llm.setThinkingLevel(ThinkingLevel.MAX);
+        llm.streamMessages(List.of(user("hello")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
+
+        var sent = Util.MAPPER.readTree(wire.lastRequest().body());
+        assertEquals("max", sent.at("/output_config/effort").asText(), sent.toString());
+        assertTrue(sent.at("/thinking").isMissingNode(), "no budget: " + sent);
+    }
 }
