@@ -32,8 +32,9 @@ class PromptLayoutTest {
         var viewer = new LogViewerRegion(new LogViewer());
         var layout = new PromptLayout(List.of(new PromptRegion.Editor(), new FixedRegion(4), viewer));
 
-        // Editor is 2 rows (empty input line + bottom rule) + FixedRegion 4 + the 1-row separator = 7. Viewer excluded.
-        assertEquals(2 + 1 + 4, layout.measuredHeightExcluding(LogViewerRegion.class, 80, AnsiTheme.dark(),
+        // Editor is 2 rows (empty input line + bottom rule) + FixedRegion 4 + the separator and the gap above it = 8.
+        // Viewer excluded.
+        assertEquals(2 + 2 + 4, layout.measuredHeightExcluding(LogViewerRegion.class, 80, AnsiTheme.dark(),
                                         snapshot()));
     }
 
@@ -93,8 +94,8 @@ class PromptLayoutTest {
         var viewer = new LogViewerRegion(lv);
         var layout = new PromptLayout(List.of(new FixedRegion(2), viewer));
 
-        // Only the FixedRegion (2) + separator (1) are counted; the active viewer is skipped entirely.
-        assertEquals(3, layout.measuredHeightExcluding(LogViewerRegion.class, 80, AnsiTheme.dark(), snapshot()));
+        // Only the FixedRegion (2) + separator and gap (2) are counted; the active viewer is skipped entirely.
+        assertEquals(4, layout.measuredHeightExcluding(LogViewerRegion.class, 80, AnsiTheme.dark(), snapshot()));
     }
 
     private static final Pattern CURSOR_UP = Pattern.compile("\\u001B\\[(\\d+)A");
@@ -160,14 +161,14 @@ class PromptLayoutTest {
     void longStreamTailCappedToAvailableScreenRowsKeepingNewest() {
         var layout = new PromptLayout(List.of(new PromptRegion.Editor()));
 
-        // height 10: separator (1) + editor (2: input + bottom rule) + one spare row leaves a 6-row budget for the
-        // tail.
+        // height 10: gap and separator (2) + editor (2: input + bottom rule) + one spare row leaves a 5-row budget for
+        // the tail.
         render(layout, 40, 10, snapshot());
         int plainRows = eraseUpRows(layout);
         render(layout, 40, 10, snapshot().withStreamTail("x".repeat(500)));
         int longRows = eraseUpRows(layout);
-        // 13 wrapped rows can't fit; capped to the newest 6 so it never pushes the prompt off the bottom.
-        assertEquals(plainRows + 6, longRows, "a tail taller than the screen is capped to the newest rows");
+        // 13 wrapped rows can't fit; capped to the newest 5 so it never pushes the prompt off the bottom.
+        assertEquals(plainRows + 5, longRows, "a tail taller than the screen is capped to the newest rows");
     }
 
     @Test
@@ -196,10 +197,11 @@ class PromptLayoutTest {
 
         render(layout, 80, snap);
 
-        // Frame rows: top rule, editor input, editor bottom rule, cwd, status, and the cursor parks on the editor
-        // input (row 1). Erase must walk up exactly that far: walking the whole frame height instead would climb past
+        // Frame rows: the gap, top rule, editor input, editor bottom rule, cwd, status, and the cursor parks on the
+        // editor input (row 2). Erase must walk up exactly that far: walking the whole frame height instead would climb
+        // past
         // the frame top into committed scrollback and overwrite it on EVERY redraw (the eaten-lines regression).
-        assertEquals(1, eraseUpRows(layout));
+        assertEquals(2, eraseUpRows(layout));
     }
 
     @Test

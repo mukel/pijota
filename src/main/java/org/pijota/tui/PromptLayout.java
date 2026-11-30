@@ -52,7 +52,7 @@ public final class PromptLayout {
      */
     public int measuredHeightExcluding(Class<? extends PromptRegion> excluded, int width, AnsiTheme theme,
                                     PromptSnapshot snapshot) {
-        int height = topDivider ? 1 : 0; // top separator (optional)
+        int height = topDivider ? 2 : 0; // top separator (optional), and the blank row above it
         for (var region : regions) {
             if (excluded.isInstance(region))
                 continue;
@@ -121,15 +121,17 @@ public final class PromptLayout {
         // dimmed); inline markdown styling and syntax highlighting are deferred to commit.
         String tail = snapshot.streamTail();
         if (tail != null) {
-            int tailBudget = Math.max(1, terminalHeight - regionsTotal - 2); // less separator + one spare row
+            int tailBudget = Math.max(1, terminalHeight - regionsTotal - 3); // less gap, separator, one spare row
             var tailRows = AnsiWidth.wrapPreservingAnsi(tail, width);
             rows.addAll(tailRows.subList(Math.max(0, tailRows.size() - tailBudget), tailRows.size()));
         }
 
         // Top rule of the prompt frame (the Editor draws the matching bottom rule): a clean frame without a box; the
         // in-box caret carries state, so the rule stays plain. Tinted by state (red on error). Optional (top_divider).
-        if (topDivider)
+        if (topDivider) {
+            rows.add(""); // the answer above ends before the frame begins, not against its rule
             rows.add(theme.styled(PromptRegion.ruleSlot(snapshot), PromptRegion.rule(width)));
+        }
 
         for (var body : bodies) {
             if (body.cursorRow() >= 0) {
