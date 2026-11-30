@@ -28,6 +28,13 @@ public final class OAuthLogin {
     public record TokenResult(String accessToken, String refreshToken, long expiresAt, String accountId) {
     }
 
+    /** The token endpoint answered and said no (revoked, expired, already used): retrying the same token won't help. */
+    static final class RefreshRejectedException extends IOException {
+        RefreshRejectedException(String message) {
+            super(message);
+        }
+    }
+
     private OAuthLogin() {}
 
     public static TokenResult login(String deviceEndpoint, String tokenEndpoint, String clientId, String scope,
@@ -201,9 +208,11 @@ public final class OAuthLogin {
                                         .header("Content-Type", "application/x-www-form-urlencoded")
                                         .POST(HttpRequest.BodyPublishers.ofString(body)).timeout(HTTP_TIMEOUT).build();
         var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200) {
+        if (response.statusCode() == 400 || response.statusCode() == 401 || response.statusCode() == 403)
+            throw new RefreshRejectedException("Token refresh rejected: HTTP " + response.statusCode() + " - "
+                                            + response.body());
+        if (response.statusCode() != 200)
             throw new IOException("Token refresh failed: HTTP " + response.statusCode() + " - " + response.body());
-        }
         var node = Util.MAPPER.readTree(response.body());
         if (!node.has("access_token")) {
             throw new IOException("Token refresh missing access_token: " + response.body());

@@ -1,10 +1,16 @@
 package org.pijota.config;
 
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -96,5 +102,116 @@ class OAuthTokenStoreTest {
         var corrupt = tmp.resolve("corrupt.json");
         Files.writeString(corrupt, "{ this is not valid json");
         assertDoesNotThrow(() -> new OAuthTokenStore(corrupt).getAccessToken("openai"));
+    }
+
+    // ---- refresh: a token endpoint that rotates single-use refresh tokens, like OpenAI's ----
+
+    private static final long EXPIRED = 1; // epoch + 1ms: long past
+
+    /** Serves the refresh grant; {@code answer} maps the posted refresh token to (status, body). */
+    private static HttpServer tokenEndpoint(Function<String, Object[]> answer) throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/token", ex -> {
+            String form = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String token = form.replaceAll(".*refresh_token=([^&]*).*", "$1");
+            Object[] reply = answer.apply(token);
+            byte[] body = ((String) reply[1]).getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders((Integer) reply[0], body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        server.start();
+        return server;
+    }
+
+    private static String url(HttpServer server) {
+        return "http://127.0.0.1:" + server.getAddress().getPort() + "/token";
+    }
+
+    /**
+     * Two pijotas holding the same expired login (a parent and its sub-agent): the first refresh rotates the token, so
+     * the second one's is spent. It used to be rejected, and answered by deleting the login the first had just saved.
+     */
+    @Test
+    void aSecondProcessTakesTheRotatedTokenInsteadOfLoggingEveryoneOut(@TempDir Path tmp) throws Exception {
+        Set<String> spent = new HashSet<>();
+        var server = tokenEndpoint(token -> spent.add(token)
+                                        ? new Object[] {200,
+                                                "{\"access_token\":\"access-2\",\"refresh_token\":\"refresh-2\"}"}
+                                        : new Object[] {400, "{\"error\":\"invalid_grant\"}"});
+        try {
+            var authFile = tmp.resolve("auth.json");
+            new OAuthTokenStore(authFile).save("openai-codex", "access-1", "refresh-1", EXPIRED, null, url(server),
+                                            "cid");
+            var parent = new OAuthTokenStore(authFile);
+            var subAgent = new OAuthTokenStore(authFile); // both read the expired login before either refreshed
+
+            assertEquals("access-2", parent.getAccessToken("openai-codex"));
+            assertEquals("access-2", subAgent.getAccessToken("openai-codex"), "takes the rotated login, no refresh");
+            assertEquals("refresh-2", new OAuthTokenStore(authFile).getRefreshToken("openai-codex"),
+                                            "and the file still holds it");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aRejectedRefreshClearsTheLogin(@TempDir Path tmp) throws Exception {
+        var server = tokenEndpoint(token -> new Object[] {401, "{\"error\":\"invalid_grant\"}"});
+        try {
+            var authFile = tmp.resolve("auth.json");
+            var store = new OAuthTokenStore(authFile);
+            store.save("openai-codex", "access-1", "refresh-1", EXPIRED, null, url(server), "cid");
+
+            assertNull(store.getAccessToken("openai-codex"));
+            assertNull(new OAuthTokenStore(authFile).getRefreshToken("openai-codex"), "so the user is asked to log in");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** A 500 whose body happens to say "400" is still an outage, not a revoked login. */
+    @Test
+    void aTransientRefreshFailureKeepsTheLogin(@TempDir Path tmp) throws Exception {
+        var server = tokenEndpoint(token -> new Object[] {500, "upstream returned 400 bytes of nonsense"});
+        try {
+            var authFile = tmp.resolve("auth.json");
+            var store = new OAuthTokenStore(authFile);
+            store.save("openai-codex", "access-1", "refresh-1", EXPIRED, null, url(server), "cid");
+
+            assertNull(store.getAccessToken("openai-codex"));
+            assertEquals("refresh-1", new OAuthTokenStore(authFile).getRefreshToken("openai-codex"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aRefreshThatReturnsNoNewRefreshTokenKeepsTheOldOne(@TempDir Path tmp) throws Exception {
+        var server = tokenEndpoint(token -> new Object[] {200, "{\"access_token\":\"access-2\"}"});
+        try {
+            var store = new OAuthTokenStore(tmp.resolve("auth.json"));
+            store.save("openai-codex", "access-1", "refresh-1", EXPIRED, null, url(server), "cid");
+
+            assertEquals("access-2", store.getAccessToken("openai-codex"));
+            assertEquals("refresh-1", store.getRefreshToken("openai-codex"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** Each process writes back the file as it is now, not the snapshot it read at startup. */
+    @Test
+    void aSaveDoesNotEraseWhatAnotherProcessSavedSince(@TempDir Path tmp) {
+        var authFile = tmp.resolve("auth.json");
+        var first = new OAuthTokenStore(authFile);
+        var second = new OAuthTokenStore(authFile);
+
+        first.save("openai-codex", "a", "r", 0, null, null, null);
+        second.save("anthropic", "b", "r", 0, null, null, null);
+
+        var reloaded = new OAuthTokenStore(authFile);
+        assertEquals("a", reloaded.getAccessToken("openai-codex"));
+        assertEquals("b", reloaded.getAccessToken("anthropic"));
     }
 }
