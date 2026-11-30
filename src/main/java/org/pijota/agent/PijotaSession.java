@@ -379,6 +379,7 @@ public final class PijotaSession implements AutoCloseable {
         agentLoop.clearMessages();
         agentLoop.restoreMessages(msgs);
         agentLoop.replaceSystemPrompt(sessionSystemPrompt);
+        recordModelStateOnBranch();
         agentLoop.notifyHistoryChanged("tree");
         return msgs.size();
     }
@@ -390,6 +391,7 @@ public final class PijotaSession implements AutoCloseable {
             sessionManager.branchToRoot(sessionFile);
             agentLoop.clearMessages();
             agentLoop.replaceSystemPrompt(sessionSystemPrompt);
+            recordModelStateOnBranch();
             agentLoop.notifyHistoryChanged("tree");
             return 0;
         }
@@ -501,6 +503,25 @@ public final class PijotaSession implements AutoCloseable {
         save("initial model state save", f -> {
             sessionManager.appendModelChange(f, llm.provider(), llm.model(), initialContextWindow);
             if (llm.thinkingLevel() != null)
+                sessionManager.appendThinkingLevelChange(f, llm.thinkingLevel().name());
+        });
+    }
+
+    /**
+     * The live model and thinking level, written onto the branch a {@code /tree} jump just made current, where they
+     * differ from what it records. Resume reads both from the current branch, so a jump that left them unrecorded
+     * resumed with whatever that branch last used, or the settings defaults after a jump to the root.
+     */
+    private void recordModelStateOnBranch() {
+        var llm = agentLoop.llm();
+        save("model state save", f -> {
+            var recorded = sessionManager.latestModelSelection(f);
+            if (recorded == null || !recorded.provider().equals(llm.provider())
+                                            || !recorded.model().equals(llm.model()))
+                sessionManager.appendModelChange(f, llm.provider(), llm.model(),
+                                                ModelRegistry.resolveContextWindow(llm.provider(), llm.model()));
+            if (llm.thinkingLevel() != null && !llm.thinkingLevel().name()
+                                            .equals(sessionManager.latestThinkingLevel(f)))
                 sessionManager.appendThinkingLevelChange(f, llm.thinkingLevel().name());
         });
     }

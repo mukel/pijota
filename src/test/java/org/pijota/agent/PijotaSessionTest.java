@@ -356,4 +356,26 @@ class PijotaSessionTest {
                                         "the queued message must be on disk, not only in memory: " + onDisk);
         assertTrue(onDisk.contains("original question"), "and the typed one still is: " + onDisk);
     }
+
+    /**
+     * Resume restores the model and thinking level from the current branch. A /tree jump back to a point recorded under
+     * an earlier model resumed with that model, not the one in use when the jump was made.
+     */
+    @Test
+    void aTreeJumpRecordsTheLiveModelOnTheBranchItLandsOn() throws Exception {
+        var session = createSession(false);
+        var llm = (FauxLlm) session.agentLoop().llm();
+        session.switchModel("faux", "model-a", null, 100_000);
+        llm.enqueue(contentWithUsage("one")).enqueue(contentWithUsage("two"));
+        var first = session.prompt("first").get(2, TimeUnit.SECONDS);
+        session.switchModel("faux", "model-b", null, 100_000);
+        session.setThinkingLevel(ThinkingLevel.HIGH);
+        session.prompt("second").get(2, TimeUnit.SECONDS);
+
+        var firstUser = first.stream().filter(m -> m instanceof Message.User).findFirst().orElseThrow();
+        session.branchTo(firstUser.id().toString());
+
+        assertEquals("model-b", session.latestModelSelection().model(), "the model in use, not the branch's old one");
+        assertEquals(ThinkingLevel.HIGH, session.latestThinkingLevel());
+    }
 }
