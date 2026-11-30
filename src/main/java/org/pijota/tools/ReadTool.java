@@ -68,8 +68,7 @@ public final class ReadTool implements Tool {
                                                     + Util.formatSize(bytes.length)
                                                     + "). Inspect it with a tool that understands its format.");
                 // Decoded leniently: a Latin-1 or Windows-1252 source file is still text, its odd bytes shown as
-                // U+FFFD,
-                // where the strict decoder failed the whole read with "Input length = 1".
+                // U+FFFD, where the strict decoder failed the whole read with "Input length = 1".
                 var lines = new String(bytes, StandardCharsets.UTF_8).lines().toList();
                 return format(lines, args.getInt("offset", 1), args.getInt("limit", DEFAULT_READ_LIMIT));
             } catch (IOException e) {

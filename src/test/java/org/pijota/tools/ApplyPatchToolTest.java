@@ -259,4 +259,16 @@ class ApplyPatchToolTest {
         assertEquals("keep\nchanged\n", Files.readString(tempDir.resolve("new.txt")));
         assertTrue(result.content().contains("renamed"), result.content());
     }
+
+    /** One file named two ways in its headers is not a rename: the file is patched, and still there. */
+    @Test
+    void theSameFileSpelledTwoWaysIsPatchedNotDeleted() throws Exception {
+        Files.writeString(tempDir.resolve("same.txt"), "old\n");
+
+        var p = patch("--- ./same.txt", "+++ " + tempDir.resolve("same.txt"), "@@ -1 +1 @@", "-old", "+new");
+        var result = run(new ApplyPatchTool(), Map.of("patch", p), tempDir);
+
+        assertFalse(result.isError(), result.content());
+        assertEquals("new\n", Files.readString(tempDir.resolve("same.txt")));
+    }
 }

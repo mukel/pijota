@@ -12,6 +12,7 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -105,7 +106,8 @@ public final class EditTool implements Tool {
                     matches.add(fuzzy);
                 else
                     errors.add("edit[" + i + "]: oldText not found (tried exact and whitespace/indentation-insensitive"
-                                                    + " matching). Re-read the file and copy the text to replace verbatim.");
+                                                    + " matching). Re-read the file and copy the text to replace verbatim."
+                                                    + missHint(content, oldLF, newLF));
             }
         }
 
@@ -209,6 +211,66 @@ public final class EditTool implements Tool {
         }
         lines.add(new Line(start, s.length())); // trailing line (possibly empty)
         return lines;
+    }
+
+    private static final int HINT_LINES = 12;
+    private static final int HINT_LINE_LENGTH = 200;
+
+    /**
+     * What to say beside a miss so the next attempt can land without re-reading the file (after opencode): that
+     * {@code newText} is already there, the usual reason for a miss being an edit that already applied; or else the
+     * lines closest to {@code oldText}, numbered. File lines vote for where {@code oldText} starts, each one matching a
+     * line of it ignoring whitespace; at least half must agree, and only the span from the first to the last line that
+     * matched is shown, so padding {@code oldText} cannot reveal what follows. Empty when nothing is close.
+     */
+    static String missHint(String content, String oldText, String newText) {
+        if (newText.strip().length() >= 20 && normalizeForFuzzyMatch(content).contains(normalizeForFuzzyMatch(newText)))
+            return "\nnewText is already in the file, so this edit may already be applied.";
+        String[] lines = content.split("\n", -1);
+        String[] search = oldText.split("\n", -1);
+        var positions = new HashMap<String, List<Integer>>();
+        for (int i = 0; i < lines.length; i++) {
+            String key = hintKey(lines[i]);
+            if (distinct(key))
+                positions.computeIfAbsent(key, k -> new ArrayList<>()).add(i);
+        }
+        var votes = new HashMap<Integer, Integer>();
+        int wanted = 0;
+        for (int offset = 0; offset < search.length; offset++) {
+            String key = hintKey(search[offset]);
+            if (!distinct(key))
+                continue;
+            wanted++;
+            for (int at : positions.getOrDefault(key, List.of()))
+                votes.merge(at - offset, 1, Integer::sum);
+        }
+        var best = votes.entrySet().stream().max(Map.Entry.comparingByValue()).orElse(null);
+        if (best == null || best.getValue() * 2 < wanted)
+            return "";
+        int start = best.getKey();
+        var matched = new ArrayList<Integer>();
+        for (int offset = 0; offset < search.length; offset++) {
+            int at = start + offset;
+            String key = hintKey(search[offset]);
+            if (!key.isEmpty() && at >= 0 && at < lines.length && hintKey(lines[at]).equals(key))
+                matched.add(at);
+        }
+        int from = matched.getFirst();
+        int to = Math.min(matched.getLast() + 1, from + HINT_LINES);
+        var hint = new StringBuilder("\nThe closest lines in the file:");
+        for (int at = from; at < to; at++)
+            hint.append('\n').append(at + 1).append(": ").append(Util.ellipsize(lines[at], HINT_LINE_LENGTH));
+        return hint.toString();
+    }
+
+    /** A line as the hint compares it: canonical, and with every run of whitespace one space. */
+    private static String hintKey(String line) {
+        return canonLine(line).replaceAll("\\s+", " ");
+    }
+
+    /** Lines of punctuation alone (a brace, a blank) say nothing about where a block is. */
+    private static boolean distinct(String key) {
+        return key.codePoints().anyMatch(Character::isLetterOrDigit);
     }
 
     /** Canonical key for one line: indentation/whitespace-insensitive, folding Unicode quote/dash/space variants. */

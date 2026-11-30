@@ -357,4 +357,24 @@ class GrepToolTest {
         assertEquals(10, result.details().get("matchCount"));
         assertTrue(result.content().contains("limit reached"), result.content());
     }
+
+    /**
+     * Calls run in parallel on one tool instance. Stopping at the limit used to kill the shared "current" process,
+     * which could be the other call's rg: that search then came back cut short, as if complete.
+     */
+    @Test
+    void stoppingAtTheLimitStopsOnlyThisCallsSearch() throws Exception {
+        assumeTrue(ripgrepAvailable(), "ripgrep not installed");
+        Files.writeString(tempDir.resolve("many.txt"), "needle\n".repeat(20_000));
+        var tool = new GrepTool();
+        for (int round = 0; round < 10; round++) {
+            var full = java.util.concurrent.CompletableFuture.supplyAsync(() -> run(tool,
+                                            Map.of("pattern", "needle", "path", tempDir.toString(), "limit", 30_000),
+                                            tempDir.toString()));
+            for (int i = 0; i < 5; i++)
+                run(tool, Map.of("pattern", "needle", "path", tempDir.toString(), "limit", 1), tempDir.toString());
+            assertEquals(20_000, full.get(30, java.util.concurrent.TimeUnit.SECONDS).details().get("matchCount"),
+                                            "round " + round);
+        }
+    }
 }

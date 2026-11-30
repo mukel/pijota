@@ -337,4 +337,61 @@ class EditToolTest {
         assertFalse(result.isError(), result.content());
         assertEquals("def g():\n    a = 10\n    if a:\n        b = 20\n    return a\n", Files.readString(path));
     }
+
+    /** The usual reason oldText is missing: the edit already applied. Saying so saves a re-read and a retry. */
+    @Test
+    void aMissSaysWhenTheEditIsAlreadyApplied() throws Exception {
+        var path = tempDir.resolve("done.txt");
+        Files.writeString(path, "int retries = computeRetryBudget(config);\n");
+
+        var result = run(new EditTool(), Map.of("path", path.toString(), "edits",
+                                        List.of(Map.of("oldText", "int retries = 3;", "newText",
+                                                                        "int retries = computeRetryBudget(config);"))),
+                                        tempDir);
+
+        assertTrue(result.isError());
+        assertTrue(result.content().contains("may already be applied"), result.content());
+    }
+
+    /** Otherwise the closest lines, numbered, so the next attempt can copy them instead of re-reading the file. */
+    @Test
+    void aMissShowsTheClosestLines() throws Exception {
+        var path = tempDir.resolve("code.py");
+        Files.writeString(path, "import os\n\ndef load(path):\n    data = read(path)\n    return parse(data)\n\nprint(1)\n");
+
+        var result = run(new EditTool(), Map.of("path", path.toString(), "edits", List.of(Map.of("oldText",
+                                        "def load(path):\n    data = read_file(path)\n    return parse(data)",
+                                        "newText", "x"))), tempDir);
+
+        assertTrue(result.isError());
+        assertTrue(result.content().contains("The closest lines in the file:\n3: def load(path):\n"
+                                        + "4:     data = read(path)\n5:     return parse(data)"), result.content());
+        assertFalse(result.content().contains("print(1)"), "only the span that matched is shown");
+    }
+
+    @Test
+    void aMissWithNothingCloseAddsNoHint() throws Exception {
+        var path = tempDir.resolve("other.txt");
+        Files.writeString(path, "alpha\nbeta\n");
+
+        var result = run(new EditTool(), Map.of("path", path.toString(), "edits",
+                                        List.of(Map.of("oldText", "something else entirely", "newText", "x"))),
+                                        tempDir);
+
+        assertTrue(result.isError());
+        assertFalse(result.content().contains("closest lines"), result.content());
+    }
+
+    /** One line in common is coincidence, not a location: at least half of oldText has to line up. */
+    @Test
+    void oneCoincidentalLineIsNotAHint() throws Exception {
+        var path = tempDir.resolve("coincidence.py");
+        Files.writeString(path, "def other():\n    return result\n");
+
+        var result = run(new EditTool(), Map.of("path", path.toString(), "edits", List.of(Map.of("oldText",
+                                        "def mine():\n    total = sum(xs)\n    log(total)\n    return result",
+                                        "newText", "x"))), tempDir);
+
+        assertFalse(result.content().contains("closest lines"), result.content());
+    }
 }

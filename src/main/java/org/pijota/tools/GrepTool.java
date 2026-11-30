@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Searches file contents for a pattern, answering with the matching lines and where they are. */
 public final class GrepTool implements Tool {
@@ -230,6 +231,8 @@ public final class GrepTool implements Tool {
 
         var lines = new ArrayList<Match>();
         var matches = new int[1];
+        // This call's own rg: calls run in parallel on one tool instance, so the shared field may be another's.
+        var own = new AtomicReference<Process>();
         var result = ProcessRunner.command(command).workDir(dir).timeout(Duration.ofSeconds(q.timeoutSeconds()))
                                         .consumeStdoutLines(raw -> {
                                             if (matches[0] >= q.limit())
@@ -239,8 +242,11 @@ public final class GrepTool implements Tool {
                                                 return;
                                             lines.add(line);
                                             if (line.isMatch() && ++matches[0] >= q.limit())
-                                                ProcessRunner.abortIfAlive(currentProcess);
-                                        }).onStart(p -> currentProcess = p).run();
+                                                ProcessRunner.abortIfAlive(own.get());
+                                        }).onStart(p -> {
+                                            own.set(p);
+                                            currentProcess = p;
+                                        }).run();
         boolean stopped = matches[0] >= q.limit(); // killed on purpose, which is not a failure
         return new SearchResult(List.copyOf(lines), result.stderr(), stopped ? 0 : result.exitCode(),
                                         result.timedOut());

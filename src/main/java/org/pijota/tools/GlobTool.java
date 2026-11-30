@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 /** Finds files by glob pattern, answering with paths rather than contents. */
@@ -164,14 +165,19 @@ public final class GlobTool implements Tool {
     private SearchResult runFileSearch(List<String> command, Path searchPath, int limit, long timeoutSeconds,
                                     String backend) {
         var lines = new ArrayList<String>();
+        // This call's own finder: calls run in parallel on one tool instance, so the shared field may be another's.
+        var own = new AtomicReference<Process>();
         try {
             var result = ProcessRunner.command(command).workDir(searchPath).timeout(Duration.ofSeconds(timeoutSeconds))
                                             .consumeStdoutLines(line -> {
                                                 if (lines.size() >= limit)
-                                                    ProcessRunner.abortIfAlive(currentProcess);
+                                                    ProcessRunner.abortIfAlive(own.get());
                                                 else if (!line.isBlank())
                                                     lines.add(relativize(searchPath, searchPath.resolve(line)));
-                                            }).onStart(p -> currentProcess = p).run();
+                                            }).onStart(p -> {
+                                                own.set(p);
+                                                currentProcess = p;
+                                            }).run();
             if (result.timedOut())
                 return new SearchResult(List.of("[" + backend + " timed out after " + timeoutSeconds + " seconds]"),
                                                 backend);

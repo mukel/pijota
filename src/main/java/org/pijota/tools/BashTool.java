@@ -235,8 +235,8 @@ public final class BashTool implements Tool, Tool.Detachable {
                 }
                 // Head and tail, not head alone: a long build's verdict is at its end.
                 if (result.outputTruncated() || output.length() > MAX_OUTPUT_CHARS) {
-                    output = Util.truncateHeadTail(output, MAX_OUTPUT_CHARS, outputPath); // no-op if only the capture
-                                                                                          // cut
+                    // A no-op when only the capture was cut: its own head and tail already fit.
+                    output = Util.truncateHeadTail(output, MAX_OUTPUT_CHARS, outputPath);
                     details.put("truncated", true);
                     details.put("maxChars", MAX_OUTPUT_CHARS);
                 }

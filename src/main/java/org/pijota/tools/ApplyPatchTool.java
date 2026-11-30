@@ -66,7 +66,7 @@ public final class ApplyPatchTool implements Tool {
                 for (FilePatch fp : files) {
                     planned.add(plan(cwd, fp));
                     // A rename writes the patched text under the new name; the old name has to go.
-                    if (fp.oldPath() != null && fp.newPath() != null && !fp.oldPath().equals(fp.newPath()))
+                    if (renames(cwd, fp))
                         planned.add(new Planned(resolve(cwd, fp.oldPath()), null, null));
                 }
 
@@ -135,7 +135,7 @@ public final class ApplyPatchTool implements Tool {
             cursor = idx + after.size();
         }
         String label = ToolLabels.displayPath(fp.oldPath(), cwd, PathDisplay.COMPACT);
-        if (!fp.oldPath().equals(fp.newPath()))
+        if (renames(cwd, fp))
             return new Planned(resolve(cwd, fp.newPath()), file.encode(String.join("\n", lines)), "renamed " + label
                                             + " → " + ToolLabels.displayPath(fp.newPath(), cwd, PathDisplay.COMPACT));
         return new Planned(path, file.encode(String.join("\n", lines)), "patched " + label);
@@ -205,6 +205,16 @@ public final class ApplyPatchTool implements Tool {
         if (p.startsWith("a/") || p.startsWith("b/"))
             return p.substring(2);
         return p;
+    }
+
+    /**
+     * Whether the patch moves the file: the two headers name different files, not the same one spelled two ways
+     * ({@code ./a} and {@code a}, or absolute and relative). Compared as written, such a patch wrote the file and then
+     * deleted it as the rename's old name.
+     */
+    private static boolean renames(String cwd, FilePatch fp) {
+        return fp.oldPath() != null && fp.newPath() != null && !resolve(cwd, fp.oldPath()).normalize()
+                                        .equals(resolve(cwd, fp.newPath()).normalize());
     }
 
     private static Path resolve(String cwd, String rel) {
