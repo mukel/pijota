@@ -142,6 +142,17 @@ class PromptTemplateLoaderTest {
         assertArrayEquals(new String[] {"a b", "c"}, PromptTemplateLoader.parseArgs("'a b' c"));
     }
 
+    /** A value after = may be quoted, an unclosed quote is text, and \\" keeps a quote inside a quoted argument. */
+    @Test
+    void quotingFollowsTheShellWhereItMatters() {
+        assertArrayEquals(new String[] {"--focus=error handling", "x"},
+                                        PromptTemplateLoader.parseArgs("--focus=\"error handling\" x"));
+        assertArrayEquals(new String[] {"'tis", "fine"}, PromptTemplateLoader.parseArgs("'tis fine"));
+        assertArrayEquals(new String[] {"say", "\"hi"}, PromptTemplateLoader.parseArgs("say \"hi"));
+        assertArrayEquals(new String[] {"quoted \"text\""}, PromptTemplateLoader.parseArgs("\"quoted \\\"text\\\"\""));
+        assertArrayEquals(new String[] {"C:\\dir"}, PromptTemplateLoader.parseArgs("\"C:\\dir\""));
+    }
+
     /** Arguments are inserted as typed: backslashes and dollars intact, and never substituted a second time. */
     @Test
     void argumentsAreInsertedExactlyAsTyped() {

@@ -85,36 +85,46 @@ public final class PromptTemplateLoader {
         return index >= 0 && index < args.length && args[index] != null ? args[index] : "";
     }
 
-    /** Parse shell-style quoted arguments, same as Pi's parseCommandArgs. */
+    /**
+     * Shell-style arguments, as pi's parseCommandArgs reads them. A quote opens only at the start of an argument or
+     * right after {@code =} ({@code --focus="error handling"}): inside a word it is an apostrophe, and {@code doesn't}
+     * opened a quoted string that swallowed the rest of the line. A quote never closed was a character after all, and a
+     * backslash before the closing quote's character keeps it as text.
+     */
     public static String[] parseArgs(String input) {
         if (input == null || input.isBlank())
             return new String[0];
         var args = new ArrayList<String>();
-        boolean inSingle = false, inDouble = false;
         var current = new StringBuilder();
+        char quote = 0;
+        int quoteStart = -1, lengthAtQuote = 0;
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
-            if (inSingle) {
-                if (c == '\'')
-                    inSingle = false;
-                else
+            if (quote != 0) {
+                if (c == '\\' && i + 1 < input.length() && input.charAt(i + 1) == quote) {
+                    current.append(quote);
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                } else {
                     current.append(c);
-            } else if (inDouble) {
-                if (c == '"')
-                    inDouble = false;
-                else
-                    current.append(c);
-            } else if (c == '\'' && current.isEmpty()) { // a quote opens a word, it does not sit inside one:
-                inSingle = true; // "doesn't" is a word, not the start of a quoted string
-            } else if (c == '"' && current.isEmpty()) {
-                inDouble = true;
-            } else if (c == ' ' || c == '\t' || c == '\n') {
-                if (!current.isEmpty()) {
-                    args.add(current.toString());
-                    current.setLength(0);
                 }
+            } else if ((c == '\'' || c == '"') && (current.isEmpty() || current.charAt(current.length() - 1) == '=')) {
+                quote = c;
+                quoteStart = i;
+                lengthAtQuote = current.length();
+            } else if (Character.isWhitespace(c)) {
+                if (!current.isEmpty())
+                    args.add(current.toString());
+                current.setLength(0);
             } else {
                 current.append(c);
+            }
+            if (quote != 0 && i == input.length() - 1) { // never closed: re-read from the quote, as a character
+                quote = 0;
+                current.setLength(lengthAtQuote);
+                current.append(input.charAt(quoteStart));
+                i = quoteStart;
             }
         }
         if (!current.isEmpty())
