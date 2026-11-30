@@ -1,5 +1,103 @@
 # Changelog
 
+## v0.2.3
+
+98 commits since v0.2.2: 75 fixes, 12 features. The themes: every provider is current and is sent
+the thinking level you chose, a stream that is cut off is an error rather than a short answer,
+compaction never deletes what its summary did not cover, and the web, Telegram and editor
+frontends catch up with the terminal.
+
+### Features
+
+- **The model catalog is current.** Rebuilt from models.dev for every provider: GPT-6.x, Claude
+  Opus 5.5 / Fable 5.2 / Sonnet 5.5 / Haiku 5.5, Gemini 4, Grok 4.7, Kimi K3.1, DeepSeek V4.1
+  Flash, GLM 5.3/5.4, MiniMax M3, Qwen4 and more (74 models), with long-context price tiers.
+  Retired and deprecated ids are gone, and provider defaults point at live models.
+- **Claude 4.6 and later get adaptive thinking**, with the level sent as an effort, thinking
+  shown summarized, and a thinking block replayed into a changed history dropped instead of
+  failing the request.
+- **`cache_ttl: "1h"`** keeps Claude's prompt cache for an hour, so a reply after a pause does
+  not pay for the whole conversation again. Opt-in.
+- **`compaction.reserve_tokens` takes a share of the window**, such as `"10%"`.
+- **The status bar shows what the session has spent.**
+- **Every frontend reports every compaction**, automatic ones included, and editors (ACP) see
+  retries and compactions instead of a stalled turn.
+- **A stop before the answer takes the prompt back** on web and Telegram too.
+- **`/copy` works over SSH**, through the terminal (OSC 52) when there is no local clipboard.
+- **`--tools +name` adds a tool** to the defaults instead of replacing them.
+- **Leaving says how to come back** (`pj --session <id>`), and a resumed session opens on a
+  recap of where you were.
+- **A tool with no label of its own shows what it was asked**, as `key=value` pairs.
+- **langchain4j 1.24.0.**
+
+### Fixes worth naming
+
+- **The thinking level reaches every provider.** DeepSeek and Kimi Coding ignored it (checked
+  against the live APIs); Gemini 3 and later are sent a level, not a budget; off asks Claude
+  for nothing instead of a low effort.
+- **A cut-off stream is an error, at once.** Codex, Anthropic and Gemini streams that end
+  without a stop reason are retried, not taken for a finished answer, and the idle watchdog
+  bounds silence, not length.
+- **Thinking goes back signed** (#1), so tool-calling turns on Claude and Gemini are no longer
+  rejected on replay.
+- **Compaction never deletes what a summary did not cover**, retries its summary, can be
+  stopped, and fails a turn honestly when the context is full.
+- **Concurrent OAuth refreshes no longer log everyone out.**
+- **A message typed mid-turn shows when it is sent**, after the answer it waited behind, and an
+  extension's re-prompt is no longer handed to you as your own unsent text.
+- **Tools search where asked, keep long output's end, and never delete a file patched in
+  place**; edits that miss say what nearly matched.
+- **Pastes, keypads and silent stdin**: a paste is text, all of it; the keypad types what it
+  says; a silent stdin no longer hangs startup.
+- **DeepSeek and Gemini get minutes to start and to pause**, so a long think is not cut off
+  as a stalled stream.
+- **A stalled stream is always retried.** When cancelling the abandoned stream failed, the
+  turn waited forever with no retry and no error.
+- **`pj -p` prints a retried answer whole**, on a line of its own, instead of splicing it onto
+  what the failed attempt had printed.
+- **Web search uses the key you set** (Exa, Parallel) and falls through to the next backend
+  when one fails.
+- **The terminal reads better**: a wrapped list item stays under its text, a wrapped quote
+  keeps its bar, an answer starts a row below its prompt, and "press again" hints last as long
+  as a second press counts.
+- **`--model`, `--provider` and `--thinking` win over a resumed session's own**, instead of
+  being silently replaced by them.
+- **`pj -p "…"` spawned from Node or Bun no longer hangs on macOS** either: a silent socket on
+  stdin is recognised there too.
+- **Editors (ACP) can pick every thinking level**, xhigh and max included.
+- **`--whoami` works from every frontend**, and is no longer reported as an unknown flag.
+- **`rm -f x && git log -r` is no longer blocked** as a recursive delete.
+- **`--mode json` keeps its `assistant` and `result` lines in the native binary**, which
+  dropped them in silence.
+- **A switch leaves the prompt alone**: `pj --todo fix the bug` filed "fix" as the flag's value.
+  An extension flag takes a value only as `--flag=value`, as documented.
+- **`pj -p "/usage"` says where commands run** instead of sending it to the model, which made
+  one up; a prompt template still expands.
+- **Every frontend says what to do about a bad key, credit or network**, not only the
+  terminal, and a mistake on the command line is no longer reported as a crash.
+- **`/prompts` answers when there are no templates**, and says where they go.
+- **`-s <path>` uses the path named**, a new one included, and a session or `-e` extension
+  that fails to load says so on screen instead of only in the log.
+- **The terminal reads better still**: pickers use a third of the screen instead of five rows,
+  Ctrl+C on a draft clears it without arming the exit, a command is listed once, the live
+  thinking line keeps its rail, a wrapped command stays within the width, a disabled extension's
+  command says how to enable it, and `--help` keeps each description under its flag at any width.
+- **The web `/` menu floats above the composer and scrolls**, so a short or landscape phone
+  keeps both on screen, and a screen reader can follow it. A table wraps its cells instead of
+  running thousands of pixels wide.
+- **The `question` tool works in the web UI**, and in the terminal a list of questions is
+  labelled by its first, the answer shows on the result line, and Esc dismisses a waiting
+  question without stopping the turn.
+- **`--export out.html` writes HTML**, an RPC request without a prompt is answered rather than
+  rejected as unparseable, and a missing session is named in every not-found answer.
+- **The `/tree` picker offers places to go back to**, not the tool steps between them, numbered
+  as the tree numbers turns.
+- **A table too wide for the terminal shows its rows as records** instead of splitting words, a
+  multi-line command reads as written, and `/context` previews only the newest summary.
+- **An MCP server that dies during its handshake is reported at once**, not after a 15-second
+  wait for a reply that could never come.
+- **The tests pass on macOS** (#2).
+
 ## v0.2.2
 
 7 commits since v0.2.1: 4 fixes, 3 features. A small release with one theme: the messages
