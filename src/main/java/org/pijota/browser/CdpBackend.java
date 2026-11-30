@@ -256,6 +256,11 @@ public final class CdpBackend implements BrowserBackend {
     static Path findChrome(String override) {
         if (override != null && !override.isBlank())
             return Path.of(override);
+        return Executables.findAny(chromeCandidates());
+    }
+
+    /** Where Chrome (or Chromium, or Edge) is looked for on this OS: install paths first, then names on PATH. */
+    static List<String> chromeCandidates() {
         var candidates = new ArrayList<String>();
         if (Platform.isWindows()) {
             for (String env : List.of("ProgramFiles", "ProgramFiles(x86)", "LocalAppData")) {
@@ -281,6 +286,6 @@ public final class CdpBackend implements BrowserBackend {
                                             "google-chrome-stable", "google-chrome", "chromium", "chromium-browser",
                                             "chrome"));
         }
-        return Executables.findAny(candidates);
+        return candidates;
     }
 }
