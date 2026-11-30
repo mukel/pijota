@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -459,5 +460,21 @@ class AppBootstrapTest {
     void recoverWithNothingToRecoverOpensNothingAndSaysWhy() throws Exception {
         var ts = org.pijota.agent.TestSession.in(tempDir).build();
         assertFalse(AppBootstrap.openRequestedSession(ArgParser.parse(new String[] {"--recover"}), ts.session()));
+    }
+
+    /** "--tools +name" adds to the defaults; plain names stay an allowlist; with --read-only it adds to that set. */
+    @Test
+    void aPlusInToolsAddsRatherThanRestricts() {
+        var added = AppBootstrap.toolPolicy(ArgParser.parse(new String[] {"--tools", "+tmux"}));
+        assertEquals(Set.of("tmux"), added.add());
+        assertTrue(added.allow().isEmpty(), "no allowlist: the defaults stay");
+
+        var mixed = AppBootstrap.toolPolicy(ArgParser.parse(new String[] {"--tools", "read,+bash"}));
+        assertEquals(Set.of("read"), mixed.allow());
+        assertEquals(Set.of("bash"), mixed.add());
+
+        var readOnlyPlus = AppBootstrap.toolPolicy(ArgParser.parse(new String[] {"--read-only", "--tools", "+bash"}));
+        assertTrue(readOnlyPlus.allow().contains("read"), "the read-only set, not an empty allowlist");
+        assertTrue(readOnlyPlus.keep("bash", true, true));
     }
 }

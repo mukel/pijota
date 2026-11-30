@@ -65,7 +65,7 @@ Give a flag a value with `--flag=value`.
 
 | Flag | Effect |
 |---|---|
-| `--tools, -t <list>` | allowlist of tool names, comma-separated |
+| `--tools, -t <list>` | allowlist of tool names, comma-separated; `+name` adds a tool to the defaults instead |
 | `--exclude-tools, -xt <list>` | denylist of tool names, comma-separated |
 | `--no-tools, -nt` | disable all tools by default (built-in and extension) |
 | `--readonly`, `--read-only` | read-only exploration tools |

@@ -58,6 +58,7 @@ import org.slf4j.LoggerFactory;
 import java.io.Console;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -352,16 +353,22 @@ public final class AppBootstrap {
         }
     }
 
-    private static ToolPolicy toolPolicy(Args args) {
+    static ToolPolicy toolPolicy(Args args) { // package-private for tests
         var scope = args.noTools() || args.readOnly()
                                         ? ToolPolicy.Scope.NONE
                                         : args.noBuiltinTools()
                                                                         ? ToolPolicy.Scope.EXTENSION_ONLY
                                                                         : ToolPolicy.Scope.ALL;
-        Set<String> allow = args.readOnly() && args.enabledTools().isEmpty()
-                                        ? READ_ONLY_TOOLS
-                                        : Set.copyOf(args.enabledTools());
-        return new ToolPolicy(scope, allow, Set.copyOf(args.excludeTools()));
+        // "+name" adds to the defaults; a plain name is the allowlist, "only these".
+        Set<String> add = new HashSet<>(), named = new HashSet<>();
+        for (String tool : args.enabledTools()) {
+            if (tool.startsWith("+"))
+                add.add(tool.substring(1));
+            else
+                named.add(tool);
+        }
+        Set<String> allow = args.readOnly() && named.isEmpty() ? READ_ONLY_TOOLS : named;
+        return new ToolPolicy(scope, allow, Set.copyOf(args.excludeTools()), add);
     }
 
     private static void mergeTranscendWorktree(Args args) {

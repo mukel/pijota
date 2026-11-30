@@ -61,4 +61,21 @@ class ToolPolicyTest {
         allow.add("bash"); // mutating the source must not affect the policy
         assertFalse(p.keep("bash", true, true));
     }
+
+    /**
+     * "+name" adds one tool to whatever else is on, even one off by default, without the allowlist's "only these"; the
+     * denylist still wins.
+     */
+    @Test
+    void anAddedToolJoinsTheDefaultsWithoutNarrowingThem() {
+        var policy = new ToolPolicy(ToolPolicy.Scope.ALL, Set.of(), Set.of("bash"), Set.of("tmux", "bash"));
+        assertTrue(policy.keep("tmux", false, false), "added, though off by default");
+        assertTrue(policy.keep("read", true, true), "the defaults stay");
+        assertFalse(policy.keep("bash", true, true), "a denied tool stays denied");
+
+        var readOnlyPlus = new ToolPolicy(ToolPolicy.Scope.NONE, Set.of("read", "grep"), Set.of(), Set.of("bash"));
+        assertTrue(readOnlyPlus.keep("bash", true, true));
+        assertTrue(readOnlyPlus.keep("read", true, true));
+        assertFalse(readOnlyPlus.keep("write", true, true), "an allowlist still narrows the rest");
+    }
 }
