@@ -296,11 +296,6 @@ public final class InputDecoder {
         };
     }
 
-    /**
-     * A Kitty {@code CSI <codepoint>[;<modifiers>[:<event>]]u} key. Modifiers are a 1-based bitmask: 1 none, +1 shift,
-     * +2 alt, +4 ctrl. Rather than restate every binding, a modified key is folded back onto the encoding the legacy
-     * path already understands: Ctrl+letter becomes its C0 control byte, Alt+key goes through the Alt-chord table.
-     */
     // The Kitty protocol reports keys with no character of their own -- the numpad, F13 and up, media keys -- as codes
     // from the Private Use Area. Taken as characters, they typed junk into the prompt: numpad Enter inserted U+E046.
     private static final int KITTY_PRIVATE_FIRST = 57344, KITTY_PRIVATE_LAST = 63743;
@@ -331,6 +326,11 @@ public final class InputDecoder {
         return index >= 0 && index < table.length() ? table.charAt(index) : -1;
     }
 
+    /**
+     * A Kitty {@code CSI <codepoint>[;<modifiers>[:<event>]]u} key. Modifiers are a 1-based bitmask: 1 none, +1 shift,
+     * +2 alt, +4 ctrl. Rather than restate every binding, a modified key is folded back onto the encoding the legacy
+     * path already understands: Ctrl+letter becomes its C0 control byte, Alt+key goes through the Alt-chord table.
+     */
     private static Key kittyKey(String csi) {
         String[] parts = csi.substring(0, csi.length() - 1).split(";");
         if (parts.length == 0)

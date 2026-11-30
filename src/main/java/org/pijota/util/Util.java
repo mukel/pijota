@@ -6,6 +6,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.Console;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
@@ -212,7 +213,23 @@ public final class Util {
             String target = Files.readSymbolicLink(Path.of("/proc/self/fd/1")).toString();
             return target.startsWith("/dev/pts") || target.startsWith("/dev/tty");
         } catch (Exception e) {
-            return System.console() != null;
+            return consoleIsTerminal();
+        }
+    }
+
+    /**
+     * Whether the JVM's console is an interactive terminal. Java 22+ hands out a Console even when the streams are
+     * redirected, and only its {@code isTerminal()} (absent from the Java 21 API this compiles against) tells the two
+     * apart; before 22, having a console at all meant a terminal.
+     */
+    public static boolean consoleIsTerminal() {
+        Console console = System.console();
+        if (console == null)
+            return false;
+        try {
+            return (boolean) Console.class.getMethod("isTerminal").invoke(console);
+        } catch (Exception e) {
+            return true;
         }
     }
 
@@ -442,7 +459,6 @@ public final class Util {
         return attempt == 1 && reason != null && !reason.isBlank() ? head + " · " + reason : head;
     }
 
-    /** Reads all of stdin as UTF-8 and strips it; returns {@code null} on any read error. */
     /**
      * Stdin, if anything arrives on it within {@code grace}; otherwise nothing, without waiting for an end that a
      * parent holding it open may never send.
@@ -458,6 +474,7 @@ public final class Util {
         }
     }
 
+    /** Reads all of stdin as UTF-8 and strips it; returns {@code null} on any read error. */
     public static String readStdin() {
         try {
             return new String(System.in.readAllBytes(), StandardCharsets.UTF_8).strip();
@@ -618,10 +635,8 @@ public final class Util {
 
     /**
      * Wrap {@code text} in an OSC 8 terminal hyperlink to {@code url} (terminals without support just show the text).
-     */
-    /**
-     * {@code text} as a terminal hyperlink to {@code url}. Not past 8KB of URL: the wrapper re-opens the link on every
-     * row it spans, so a multi-megabyte {@code data:} link printed rows times its size, and no terminal follows one.
+     * Not past 8KB of URL: the wrapper re-opens the link on every row it spans, so a multi-megabyte {@code data:} link
+     * printed rows times its size, and no terminal follows one.
      */
     public static String osc8Link(String url, String text) {
         if (url.length() > 8192)

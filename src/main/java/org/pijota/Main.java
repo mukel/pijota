@@ -662,12 +662,7 @@ public final class Main {
                 return true;
             }
         }
-        try {
-            // Java 22+ hands out a Console even with redirected streams; only isTerminal() tells them apart.
-            return !(boolean) Console.class.getMethod("isTerminal").invoke(console);
-        } catch (Exception e) {
-            return false; // pre-22: a non-null console means an interactive terminal
-        }
+        return !Util.consoleIsTerminal();
     }
 
     private static boolean shouldSupervise(Args args) {
