@@ -196,12 +196,32 @@ public interface ProviderFactory {
                 builder.baseUrl(baseUrl);
             applyProxy(builder::httpClientBuilder);
             // Off leaves the model at its default: Gemini's Pro models cannot turn thinking off, and reject a budget of
-            // zero. Any other level asks for that much, shown as thinking, within the smallest model ceiling (24576).
-            if (thinkingLevel != null && thinkingLevel != ThinkingLevel.OFF)
-                builder.thinkingConfig(GeminiThinkingConfig.builder().includeThoughts(true)
-                                                .thinkingBudget(Math.min(thinkingLevel.budgetTokens(), 24_576))
-                                                .build());
+            // zero. Any other level asks for that much, shown as thinking.
+            if (thinkingLevel != null && thinkingLevel != ThinkingLevel.OFF) {
+                var thinking = GeminiThinkingConfig.builder().includeThoughts(true);
+                if (thinkingLevels(modelName))
+                    thinking.thinkingLevel(geminiLevel(thinkingLevel));
+                else // within the smallest model ceiling
+                    thinking.thinkingBudget(Math.min(thinkingLevel.budgetTokens(), 24_576));
+                builder.thinkingConfig(thinking.build());
+            }
             return builder.build();
+        }
+
+        /**
+         * Gemini 3 and later take a thinking level rather than a token budget; the models before levels are a closed
+         * set (1.x, 2.x), so a new Gemini gets levels without being listed.
+         */
+        static boolean thinkingLevels(String model) {
+            return model != null && model.startsWith("gemini-") && !model.matches("gemini-[12][.-].*");
+        }
+
+        /**
+         * Every Gemini that takes levels takes low to high; xhigh exists on only some, so the top levels ask for high.
+         */
+        static String geminiLevel(ThinkingLevel level) {
+            String effort = level.effort();
+            return "xhigh".equals(effort) || "max".equals(effort) ? "high" : effort;
         }
 
         @Override

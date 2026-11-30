@@ -39,7 +39,7 @@ class GeminiWireReplayTest {
     }
 
     private LlmService service() {
-        return new LlmService("google", "gemini-3.1-pro-preview", p -> "test-key", wire.baseUrl(), List.of(), null);
+        return new LlmService("google", "gemini-4-argon", p -> "test-key", wire.baseUrl(), List.of(), null);
     }
 
     private static Message.User user(String text) {
@@ -64,7 +64,10 @@ class GeminiWireReplayTest {
         assertEquals(5, result.usage().outputTokens(), "thinking is billed as output");
     }
 
-    /** A level other than off asks for that much thinking, and to see it; off leaves the model at its default. */
+    /**
+     * A level other than off asks for that much thinking, and to see it; off leaves the model at its default. Gemini 3
+     * and later take it as a level, capped at high (xhigh exists on only some of them); older ones as a token budget.
+     */
     @Test
     void theThinkingLevelIsRequested() throws Exception {
         wire.replaySse(WireFixture.sse("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}],\"role\":\"model\"},"
@@ -74,11 +77,21 @@ class GeminiWireReplayTest {
         llm.streamMessages(List.of(user("hi")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
         assertFalse(wire.lastRequest().body().contains("thinkingConfig"), "off sends no thinking config");
 
-        llm.setThinkingLevel(ThinkingLevel.MEDIUM);
-        llm.streamMessages(List.of(user("hi")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
-        String sent = wire.lastRequest().body().replaceAll("\\s+", "");
-        assertTrue(sent.contains("\"thinkingBudget\":8192"), sent);
-        assertTrue(sent.contains("\"includeThoughts\":true"), sent);
+        for (var level : new ThinkingLevel[] {ThinkingLevel.MEDIUM, ThinkingLevel.MAX}) {
+            llm.setThinkingLevel(level);
+            llm.streamMessages(List.of(user("hi")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
+            String sent = wire.lastRequest().body().replaceAll("\\s+", "");
+            assertTrue(sent.contains("\"thinkingLevel\":\"" + (level == ThinkingLevel.MAX ? "high" : "medium") + "\""),
+                                            sent);
+            assertFalse(sent.contains("thinkingBudget"), "a level, not a budget: " + sent);
+            assertTrue(sent.contains("\"includeThoughts\":true"), sent);
+        }
+
+        var older = new LlmService("google", "gemini-2.5-pro", p -> "test-key", wire.baseUrl(), List.of(), null);
+        older.setThinkingLevel(ThinkingLevel.MEDIUM);
+        older.streamMessages(List.of(user("hi")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
+        assertTrue(wire.lastRequest().body().replaceAll("\\s+", "").contains("\"thinkingBudget\":8192"),
+                                        "before levels, a budget");
     }
 
     /**
@@ -100,7 +113,7 @@ class GeminiWireReplayTest {
         var call = first.toolCalls().getFirst();
         var replied = new Message.Assistant("", List.of(new ToolCall(call.id(), call.name(), call.arguments())), null)
                                         .withThinking(null, first.thinkingSignature())
-                                        .withSource("google", "gemini-3.1-pro-preview");
+                                        .withSource("google", "gemini-4-argon");
         llm.streamMessages(List.of(user("list"), replied, new Message.ToolResult(call.id(), "ls", "a.txt", false)),
                                         tools, (a, b) -> {}).get(20, TimeUnit.SECONDS);
 
