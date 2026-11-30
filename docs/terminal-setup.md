@@ -63,15 +63,40 @@ keybind = alt+backspace=text:\x1b\x7f
 
 ## Colors
 
-Pijota reads the terminal's background to pick a light or dark theme. If it
-guesses wrong, pin it:
+Pijota starts in `gruvbox-dark`. `--theme auto` picks a light or dark theme from
+the terminal's background instead, as reported in `COLORFGBG` (Konsole and urxvt
+set it; SSH does not pass it on, so auto is dark there). Pin a theme with:
 
 ```bash
 pijota --theme dark
 ```
 
-`--theme auto` restores the automatic behaviour, and `/theme` switches
-interactively. See the theme list with `/theme` and no argument.
+`/theme` switches interactively; `/theme` with no argument lists the themes.
+
+Themes use exact (24-bit) colours. Under tmux, a client whose terminal tmux does
+not know to take them, typically one attached over SSH, gets every colour rounded
+to the nearest of 256, and the palette looks off. Tell tmux the terminal takes
+them:
+
+```conf
+# ~/.tmux.conf, on the machine running tmux
+set -g default-terminal "tmux-256color"
+set -as terminal-features ',*:RGB'
+```
+
+then detach and attach again. Forwarding `COLORTERM=truecolor` over SSH
+(`SendEnv` / `AcceptEnv COLORTERM`) does the same.
+
+## Copying over SSH
+
+`/copy` uses the clipboard command (`pbcopy`, `wl-copy`, `xclip`, ...) on the
+machine pijota runs on. Over SSH or mosh that is the remote machine's clipboard,
+so pijota asks the terminal instead (OSC 52), which copies onto the clipboard of
+the machine you sit at. Most terminals allow it; tmux passes it on only with:
+
+```conf
+set -g set-clipboard on
+```
 
 ## Nothing renders correctly
 

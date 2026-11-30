@@ -41,7 +41,7 @@ Prompt templates become commands too, one per `.md` file: see
 | `/tree` | browse the conversation tree and jump |
 | `/fork [message]` | fork from an earlier message |
 | `/undo` | edit the previous message |
-| `/copy` | copy the last response |
+| `/copy` | copy the last response; over SSH, through the terminal (OSC 52) |
 | `/theme` | list or switch themes |
 | `/jobs` | every running process with an id, `in turn` or `background` |
 | `/kill <id>` | stop one, whatever kind it is |
