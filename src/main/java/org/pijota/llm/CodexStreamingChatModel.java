@@ -94,7 +94,7 @@ final class CodexStreamingChatModel implements StreamingChatModel {
             try {
                 var body = requestBody(request);
                 var httpRequest = HttpRequest.newBuilder().uri(URI.create(resolveCodexUrl(baseUrl)))
-                                                .timeout(LlmTimeouts.request())
+                                                .timeout(LlmTimeouts.request(modelName))
                                                 .header("Authorization", "Bearer " + apiKey)
                                                 .header("chatgpt-account-id", accountId())
                                                 .header("originator", "pijota").header("User-Agent", userAgent())

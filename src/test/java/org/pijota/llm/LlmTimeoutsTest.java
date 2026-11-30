@@ -9,7 +9,7 @@ class LlmTimeoutsTest {
 
     @Test
     void defaultsArePositiveDurations() {
-        assertTrue(LlmTimeouts.request().toSeconds() > 0);
+        assertTrue(LlmTimeouts.request("gpt-6.2-sol").toSeconds() > 0);
         assertTrue(LlmTimeouts.connect().toSeconds() > 0);
     }
 
@@ -17,7 +17,7 @@ class LlmTimeoutsTest {
     void requestTimeoutHonorsTheSystemProperty() {
         System.setProperty("pijota.llm.request-timeout", "90");
         try {
-            assertEquals(90, LlmTimeouts.request().toSeconds());
+            assertEquals(90, LlmTimeouts.request("gpt-6.2-sol").toSeconds());
         } finally {
             System.clearProperty("pijota.llm.request-timeout");
         }
@@ -25,8 +25,8 @@ class LlmTimeoutsTest {
 
     @Test
     void firstTokenDefaultsShorterThanTheRequestTimeout() {
-        assertTrue(LlmTimeouts.firstToken().toSeconds() > 0);
-        assertTrue(LlmTimeouts.firstToken().toSeconds() < LlmTimeouts.request().toSeconds(),
+        assertTrue(LlmTimeouts.firstToken("gpt-6.2-sol").toSeconds() > 0);
+        assertTrue(LlmTimeouts.firstToken("gpt-6.2-sol").toSeconds() < LlmTimeouts.request("gpt-6.2-sol").toSeconds(),
                                         "silence must be given up on before a stream that is arriving");
     }
 
@@ -34,7 +34,7 @@ class LlmTimeoutsTest {
     void firstTokenHonorsTheSystemProperty() {
         System.setProperty("pijota.llm.first-token-timeout", "12");
         try {
-            assertEquals(12, LlmTimeouts.firstToken().toSeconds());
+            assertEquals(12, LlmTimeouts.firstToken("gpt-6.2-sol").toSeconds());
         } finally {
             System.clearProperty("pijota.llm.first-token-timeout");
         }
@@ -49,9 +49,30 @@ class LlmTimeoutsTest {
         System.setProperty("pijota.llm.request-timeout", "20");
         System.setProperty("pijota.llm.first-token-timeout", "300");
         try {
-            assertEquals(20, LlmTimeouts.firstToken().toSeconds());
+            assertEquals(20, LlmTimeouts.firstToken("gpt-6.2-sol").toSeconds());
         } finally {
             System.clearProperty("pijota.llm.request-timeout");
+            System.clearProperty("pijota.llm.first-token-timeout");
+        }
+    }
+
+    /**
+     * DeepSeek and Gemini go quiet for minutes on healthy requests (DeepSeek's queue, Gemini thinking before a large
+     * tool call), on whichever host serves them; abandoning them at the usual deadlines retried requests about to
+     * answer.
+     */
+    @Test
+    void deepSeekAndGeminiAreGivenLongerToStartAndToPause() {
+        for (String model : new String[] {"deepseek-flash", "deepseek/deepseek-v4-pro", "gemini-4-argon"}) {
+            assertEquals(600, LlmTimeouts.firstToken(model).toSeconds(), model);
+            assertEquals(900, LlmTimeouts.request(model).toSeconds(), model);
+        }
+        assertEquals(60, LlmTimeouts.firstToken("claude-opus-5-5").toSeconds());
+        assertEquals(300, LlmTimeouts.request("claude-opus-5-5").toSeconds());
+        System.setProperty("pijota.llm.first-token-timeout", "30");
+        try {
+            assertEquals(30, LlmTimeouts.firstToken("deepseek-flash").toSeconds(), "an explicit setting still wins");
+        } finally {
             System.clearProperty("pijota.llm.first-token-timeout");
         }
     }

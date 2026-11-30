@@ -171,7 +171,7 @@ public interface ProviderFactory {
             }
             boolean thinkingOn = thinkingLevel != null && thinkingLevel != ThinkingLevel.OFF;
             var builder = OpenAiStreamingChatModel.builder().baseUrl(baseUrl).apiKey(apiKey).modelName(modelName)
-                                            .timeout(LlmTimeouts.request());
+                                            .timeout(LlmTimeouts.request(modelName));
             applyProxy(builder::httpClientBuilder);
             if (thinkingOn)
                 builder.returnThinking(true);
@@ -193,7 +193,7 @@ public interface ProviderFactory {
         public StreamingChatModel create(String baseUrl, String apiKey, String modelName, String providerName,
                                         ThinkingLevel thinkingLevel) {
             var builder = GoogleAiGeminiStreamingChatModel.builder().apiKey(apiKey).modelName(modelName)
-                                            .timeout(LlmTimeouts.request())
+                                            .timeout(LlmTimeouts.request(modelName))
                                             // Gemini 3 signs its reasoning and rejects a function call replayed
                                             // without that signature; langchain4j only attaches it, and the thinking,
                                             // when told to send thinking back.
@@ -279,7 +279,7 @@ public interface ProviderFactory {
             var builder = AnthropicStreamingChatModel.builder().baseUrl(baseUrl).apiKey(apiKey).modelName(modelName)
                                             .version("2023-06-01")
                                             .maxTokens(adaptive ? 64_000 : maxOutputTokens(thinkingLevel))
-                                            .timeout(LlmTimeouts.request())
+                                            .timeout(LlmTimeouts.request(modelName))
                                             .customHeaders(ProviderCatalog.headers(providerName))
                                             .cacheSystemMessages(true).cacheTools(true).cacheTtl(cacheTtl);
             builder.httpClientBuilder(anthropicClientBuilder());

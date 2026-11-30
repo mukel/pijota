@@ -105,6 +105,6 @@ decides.
 | Variable | Property | Is |
 |---|---|---|
 | `PIJOTA_LLM_CONNECT_TIMEOUT` | `pijota.llm.connect-timeout` | connect seconds, provider calls |
-| `PIJOTA_LLM_REQUEST_TIMEOUT` | `pijota.llm.request-timeout` | whole-request seconds |
+| `PIJOTA_LLM_REQUEST_TIMEOUT` | `pijota.llm.request-timeout` | seconds a response may go quiet (300; 900 for DeepSeek and Gemini) |
 | `PIJOTA_CONNECT_TIMEOUT` | `pijota.connect-timeout` | connect seconds, everything else (10) |
 | `PIJOTA_PROXY` | `pijota.proxy` | HTTP proxy |

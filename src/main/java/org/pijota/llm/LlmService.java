@@ -208,8 +208,8 @@ public final class LlmService implements LlmClient {
         // loses nothing, and waiting the full allowance spends minutes per attempt discovering the same silence.
         var lastChunkNanos = new AtomicLong(); // 0 until the first chunk of any kind
         long startNanos = System.nanoTime();
-        long firstTokenAllowance = LlmTimeouts.firstToken().toNanos();
-        long streamAllowance = LlmTimeouts.request().toNanos();
+        long firstTokenAllowance = LlmTimeouts.firstToken(modelName).toNanos();
+        long streamAllowance = LlmTimeouts.request(modelName).toNanos();
         var watchdog = new Runnable() {
             @Override
             public void run() {
