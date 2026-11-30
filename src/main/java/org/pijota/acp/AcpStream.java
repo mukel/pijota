@@ -44,7 +44,15 @@ final class AcpStream {
                 Message.ToolResult m = tr.message();
                 yield List.of(AcpMessages.toolResult(m.toolCallId(), m.content(), m.isError()));
             }
-            default -> List.of(); // compaction/history/custom/error not surfaced yet
+            // Process notes, as thoughts rather than answer text: a retry's wait looked like a stalled turn, and a
+            // compaction (reported by every frontend from this event, manual or automatic) went unsaid.
+            case AgentEvent.Retry(int attempt, int max, long delayMs, String why) ->
+                List.of(AcpMessages.textChunk("agent_thought_chunk",
+                                                "\n" + Util.retryLine(attempt, max, delayMs, why) + "\n"));
+            case AgentEvent.Compaction c ->
+                List.of(AcpMessages.textChunk("agent_thought_chunk", "\nContext compacted: " + c.line() + "\n"));
+            // A failed turn already ends the prompt request with its error; repeating it here would say it twice.
+            default -> List.of();
         };
     }
 

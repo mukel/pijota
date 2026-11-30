@@ -100,4 +100,19 @@ class AcpStreamTest {
     void unsurfacedEventsEmitNothing() {
         assertTrue(stream.translate(new AgentEvent.HistoryChanged("load")).isEmpty());
     }
+
+    /** A retry's wait and a compaction are shown as thoughts: without them the editor saw a stalled, silent turn. */
+    @Test
+    void retriesAndCompactionsAreShownAsThoughts() {
+        var stream = new AcpStream(() -> 0);
+
+        var retry = stream.translate(new AgentEvent.Retry(1, 6, 2000, "503 Service Unavailable"));
+        assertEquals("agent_thought_chunk", retry.getFirst().get("sessionUpdate").asText());
+        assertTrue(retry.getFirst().get("content").get("text").asText().contains("503 Service Unavailable"));
+
+        var compaction = stream.translate(new AgentEvent.Compaction(List.of(), 120, 0, 31_000, "summary", "auto"));
+        assertEquals("agent_thought_chunk", compaction.getFirst().get("sessionUpdate").asText());
+        assertTrue(compaction.getFirst().get("content").get("text").asText()
+                                        .contains("Context compacted: 120 → 0 messages"));
+    }
 }
