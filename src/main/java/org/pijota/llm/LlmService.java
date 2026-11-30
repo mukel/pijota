@@ -20,6 +20,7 @@ import dev.langchain4j.model.chat.response.PartialToolCall;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import dev.langchain4j.model.googleai.GoogleAiGeminiTokenUsage;
 import dev.langchain4j.model.openai.OpenAiTokenUsage;
+import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -324,24 +325,37 @@ public final class LlmService implements LlmClient {
                 if (u != null)
                     result.setUsage(usageFrom(u));
                 var fr = r.metadata().finishReason();
-                // Gemini ends every answer with a finishReason, so an answer without one was cut off: a dropped
-                // connection reaches the end of the stream like a finished reply, and was taken for one ("ended
-                // without" is retryable). Not the other families: OpenAI-compatible servers often omit it, and the
-                // Anthropic wire format's cut is caught at the transport (see ProviderFactory.anthropicClientBuilder),
-                // since Anthropic-compatible endpoints may leave out stop_reason.
-                if (fr == null && "google".equals(ProviderCatalog.apiType(providerName))) {
-                    if (cancelRef != null)
-                        cancelRef.set(null);
-                    future.completeExceptionally(new IOException(providerName + " stream ended without a stop reason"));
-                    return;
-                }
                 if (fr != null)
                     result.setFinishReason(fr.name());
-                usage.add(result.usage(), ModelRegistry.pricingFor(providerName, modelName));
-                recordSpeed(result.usage());
+                usage.add(result.usage(), ModelRegistry.pricingFor(providerName, modelName)); // billed either way
                 if (cancelRef != null)
                     cancelRef.set(null);
-                future.complete(result);
+                Exception failure = failure(fr, result);
+                if (failure != null) {
+                    future.completeExceptionally(failure);
+                } else {
+                    recordSpeed(result.usage());
+                    future.complete(result);
+                }
+            }
+
+            /**
+             * A stream that reached its end without an answer, or null. Gemini ends every answer with a finishReason,
+             * so one without was cut off: a dropped connection reaches the end like a finished reply ("ended without"
+             * is retryable). Not the other families: OpenAI-compatible servers often omit it, and the Anthropic wire
+             * format's cut is caught at the transport (see ProviderFactory.anthropicClientBuilder). And a stop by a
+             * filter, or for a reason langchain4j does not know (Anthropic's "refusal"), with nothing said, is an empty
+             * turn that looked finished: the user is told, and it is not retried, since it would be declined again.
+             */
+            private Exception failure(FinishReason fr, StreamResult result) {
+                if (fr == null && "google".equals(ProviderCatalog.apiType(providerName)))
+                    return new IOException(providerName + " stream ended without a stop reason");
+                if ((fr == FinishReason.CONTENT_FILTER || fr == FinishReason.OTHER) && result.content().isBlank()
+                                                && result.toolCalls().isEmpty())
+                    return new IllegalStateException(modelName + " declined to answer (stop reason: "
+                                                    + fr.name().toLowerCase()
+                                                    + "; a safety filter or refusal). Rephrase the request, or try another model.");
+                return null;
             }
 
             /**

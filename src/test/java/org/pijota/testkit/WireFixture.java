@@ -29,9 +29,10 @@ public final class WireFixture implements AutoCloseable {
     /** One captured request: what pijota actually put on the wire. */
     public record Captured(String method, String path, Map<String, List<String>> headers, String body) {
         public String header(String name) {
-            // HttpServer's header map is case-insensitive on lookup, but be explicit for readability at call sites.
-            var values = headers.get(name);
-            return values == null || values.isEmpty() ? null : values.get(0);
+            // Case-insensitive, as HTTP header names are: the captured copy is a plain map, keyed as the server
+            // normalized them ("Anthropic-beta"), not as a test spells them.
+            return headers.entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(name) && !e.getValue().isEmpty())
+                                            .map(e -> e.getValue().get(0)).findFirst().orElse(null);
         }
     }
 

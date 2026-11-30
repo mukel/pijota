@@ -188,6 +188,65 @@
       ]
     },
     {
+      "id": "claude-opus-5-5",
+      "provider": "anthropic",
+      "displayName": "Claude Opus 5.5",
+      "contextWindow": 1000000,
+      "inputCostPerMTok": 4.0,
+      "outputCostPerMTok": 20.0,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ]
+    },
+    {
+      "id": "claude-fable-5-2",
+      "provider": "anthropic",
+      "displayName": "Claude Fable 5.2",
+      "contextWindow": 1000000,
+      "inputCostPerMTok": 8.0,
+      "outputCostPerMTok": 40.0,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ]
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "provider": "anthropic",
+      "displayName": "Claude Sonnet 5.5",
+      "contextWindow": 1000000,
+      "inputCostPerMTok": 2.0,
+      "outputCostPerMTok": 10.0,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ]
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "provider": "anthropic",
+      "displayName": "Claude Haiku 5.5",
+      "contextWindow": 1000000,
+      "inputCostPerMTok": 0.1,
+      "outputCostPerMTok": 0.5,
+      "input": [
+        "text",
+        "image",
+        "pdf"
+      ],
+      "pricingTiers": [
+        {
+          "inputTokensAbove": 100000,
+          "inputCostPerMTok": 0.5,
+          "outputCostPerMTok": 2.5
+        }
+      ]
+    },
+    {
       "id": "claude-opus-4-5-20251101",
       "provider": "anthropic",
       "displayName": "Claude Opus 4.5",

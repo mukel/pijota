@@ -3,6 +3,7 @@ package org.pijota.llm;
 import org.pijota.messages.Message;
 import org.pijota.testkit.WireFixture;
 import org.pijota.tools.Tool;
+import org.pijota.util.Util;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -422,5 +423,71 @@ class AnthropicWireReplayTest {
 
         assertTrue(org.pijota.util.ErrorUtil.isRetryable(thrown), thrown.toString());
         assertTrue(thrown.getCause().getMessage().contains("message_stop"), thrown.getCause().getMessage());
+    }
+
+    /**
+     * Claude 4.6 and later take adaptive thinking: a budget is a 400 there, so the level goes out as an effort,
+     * thinking is shown summarized (not as empty text), and a block replayed into a changed history is dropped, not a
+     * 400.
+     */
+    @Test
+    void newerClaudeModelsGetAdaptiveThinkingAndAnEffort() throws Exception {
+        for (var level : new ThinkingLevel[] {ThinkingLevel.XHIGH, ThinkingLevel.OFF}) {
+            wire.replaySse(WireFixture.sseNamed("message_start",
+                                            "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"content\":[],"
+                                                                            + "\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}",
+                                            "message_delta",
+                                            "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}",
+                                            "message_stop", "{\"type\":\"message_stop\"}"));
+            var llm = new LlmService("anthropic", "claude-opus-5-5", p -> "test-key", wire.baseUrl(), List.of(), null);
+            llm.setThinkingLevel(level);
+            llm.streamMessages(List.of(user("hello")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
+
+            var sent = Util.MAPPER.readTree(wire.lastRequest().body());
+            assertEquals("adaptive", sent.at("/thinking/type").asText(), sent.toString());
+            assertEquals("summarized", sent.at("/thinking/display").asText());
+            assertEquals("drop_block", sent.at("/thinking/block_binding/prefix_mismatch_behavior").asText());
+            assertTrue(sent.at("/thinking/budget_tokens").isMissingNode(), "a budget is a 400 on these models");
+            assertEquals(64_000, sent.at("/max_tokens").asInt(), "no budget to clear: room to think and write a file");
+            assertEquals(level == ThinkingLevel.OFF ? "low" : "xhigh", sent.at("/output_config/effort").asText());
+            assertTrue(wire.lastRequest().header("anthropic-beta").contains("thinking-binding-controls-2026-08-01"),
+                                            "block_binding is a 400 without its beta header");
+        }
+    }
+
+    /**
+     * Which models take a budget is a closed set: the Claude models released before adaptive thinking, and non-Claude.
+     */
+    @Test
+    void onlyClaudeModelsBeforeAdaptiveThinkingKeepABudget() {
+        for (String budget : List.of("claude-opus-4-5-20251101", "claude-sonnet-4-5-20250929", "claude-haiku-4-5",
+                                        "claude-sonnet-4-20250514", "claude-opus-4-1-20250805",
+                                        "claude-3-7-sonnet-latest", "k3-256k", "MiniMax-M2.5"))
+            assertFalse(ProviderFactory.AnthropicProvider.adaptiveThinking(budget), budget);
+        for (String adaptive : List.of("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2",
+                                        "claude-opus-4-6", "claude-sonnet-4-6", "claude-opus-4-8", "claude-opus-5"))
+            assertTrue(ProviderFactory.AnthropicProvider.adaptiveThinking(adaptive), adaptive);
+    }
+
+    /**
+     * A refusal is an HTTP 200 whose stop reason is "refusal" and whose content is empty. It ended the turn as an empty
+     * reply, an answer that said nothing; it fails the turn with the reason instead, and is not retried. The response
+     * also carries input_transformations (a thinking block dropped from a changed history), which must not break it.
+     */
+    @Test
+    void aRefusalIsReportedNotAnEmptyAnswer() throws Exception {
+        wire.replaySse(WireFixture.sseNamed("message_start",
+                                        "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"content\":[],"
+                                                                        + "\"input_transformations\":[{\"type\":\"thinking_dropped\",\"path\":"
+                                                                        + "\"messages.1.content.0\",\"reason\":\"prefix_binding_mismatch\"}],"
+                                                                        + "\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}",
+                                        "message_delta",
+                                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\"},\"usage\":{\"output_tokens\":0}}",
+                                        "message_stop", "{\"type\":\"message_stop\"}"));
+
+        var failure = assertThrows(java.util.concurrent.ExecutionException.class, this::run).getCause();
+
+        assertTrue(failure.getMessage().contains("declined to answer"), failure.getMessage());
+        assertFalse(org.pijota.util.ErrorUtil.isRetryable(failure), "the same request is declined the same way");
     }
 }

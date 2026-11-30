@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * Builds the client for a provider family.
@@ -233,16 +234,23 @@ public interface ProviderFactory {
         @Override
         public StreamingChatModel create(String baseUrl, String apiKey, String modelName, String providerName,
                                         ThinkingLevel thinkingLevel) {
+            boolean adaptive = adaptiveThinking(modelName);
+            // The large static prefix (system prompt, tool schemas) is cached, read back every turn at about a tenth of
+            // the input price. Other providers cache it on their own. Adaptive thinking has no budget to clear; its
+            // ceiling is room for deep thinking plus a real file.
             var builder = AnthropicStreamingChatModel.builder().baseUrl(baseUrl).apiKey(apiKey).modelName(modelName)
-                                            .version("2023-06-01").maxTokens(maxOutputTokens(thinkingLevel))
+                                            .version("2023-06-01")
+                                            .maxTokens(adaptive ? 64_000 : maxOutputTokens(thinkingLevel))
                                             .timeout(LlmTimeouts.request())
                                             .customHeaders(ProviderCatalog.headers(providerName))
-                                            // cache the large static prefix (system prompt + tool schemas) re-sent
-                                            // every
-                                            // turn. Cache reads ≈ 10% of input cost. Other providers auto-cache this.
                                             .cacheSystemMessages(true).cacheTools(true);
             builder.httpClientBuilder(anthropicClientBuilder());
-            if (thinkingLevel != null && thinkingLevel != ThinkingLevel.OFF) {
+            if (adaptive) {
+                // Thinking is always requested: the newest models cannot turn it off at all, so every level, off
+                // included, is an effort, and off is the lowest one.
+                builder.returnThinking(true).sendThinking(true).beta("thinking-binding-controls-2026-08-01")
+                                                .customParameters(adaptiveThinkingParameters(thinkingLevel));
+            } else if (thinkingLevel != null && thinkingLevel != ThinkingLevel.OFF) {
                 builder.thinkingType("enabled");
                 builder.thinkingBudgetTokens(thinkingLevel.budgetTokens());
                 // returnThinking defaults to false, so without this the turn is billed for reasoning tokens and the
@@ -251,6 +259,37 @@ public interface ProviderFactory {
                 builder.returnThinking(true);
             }
             return builder.build();
+        }
+
+        /**
+         * Claude models that take adaptive thinking: every one but those released before it, a closed set. They reject
+         * a thinking budget (a 400 from 4.7 on), and the level becomes {@code output_config.effort} instead. Other
+         * models on this wire format (Kimi, MiniMax) keep the budget, as do pre-4.6 Claude ids.
+         */
+        static boolean adaptiveThinking(String model) {
+            return model != null && model.startsWith("claude-") && !BUDGET_THINKING.matcher(model).lookingAt();
+        }
+
+        private static final Pattern BUDGET_THINKING = Pattern.compile(
+                                        "claude-(3|instant|(opus|sonnet|haiku)-4-(0|1|5)(-|$)|(opus|sonnet)-4-20)");
+
+        /**
+         * The request fields langchain4j has no setter for. Thinking is shown summarized: by default these models
+         * stream it as empty text, a long silence before the answer. And a thinking block replayed into a history that
+         * changed since it was written (compaction, a model switch, a request-only note) is dropped rather than failing
+         * the request with a 400 that repeats on every retry: the model answers that turn without the old reasoning.
+         */
+        static Map<String, Object> adaptiveThinkingParameters(ThinkingLevel level) {
+            String effort = switch (level == null ? ThinkingLevel.OFF : level) {
+                case OFF, MINIMAL, LOW -> "low";
+                case MEDIUM -> "medium";
+                case HIGH -> "high";
+                case XHIGH -> "xhigh";
+                case MAX -> "max";
+            };
+            return Map.of("thinking", Map.of("type", "adaptive", "display", "summarized", "block_binding",
+                                            Map.of("prefix_mismatch_behavior", "drop_block")), "output_config",
+                                            Map.of("effort", effort));
         }
 
         @Override

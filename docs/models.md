@@ -1,12 +1,12 @@
 # Models
 
-65 models in the catalog, with context window and price. Any other id is sent verbatim.
+69 models in the catalog, with context window and price. Any other id is sent verbatim.
 
 ## Choosing
 
 ```bash
-pj -m claude-sonnet-4-5-20250929           # provider inferred
-pj -m anthropic/claude-sonnet-4-5-20250929 # explicit
+pj -m claude-sonnet-5-5           # provider inferred
+pj -m anthropic/claude-sonnet-5-5 # explicit
 pj --provider deepseek                   # provider's default model
 pj -m alias/fast                         # alias from settings
 pj --list-models openai                  # what is available
@@ -53,7 +53,7 @@ Name a role, not a model.
 ```json
 {
   "aliases": {
-    "fast": "anthropic/claude-haiku-4-5-20251001",
+    "fast": "anthropic/claude-haiku-5-5",
     "deep": "openai/gpt-5.5",
     "print": "deepseek/deepseek-v4-flash"
   }
@@ -70,7 +70,7 @@ named `print`, if one exists.
 ## Narrowing the picker
 
 ```json
-{ "enabled_models": ["anthropic/claude-sonnet-4-5-20250929", "deepseek/deepseek-v4-flash"] }
+{ "enabled_models": ["anthropic/claude-sonnet-5-5", "deepseek/deepseek-v4-flash"] }
 ```
 
 Empty means all.
@@ -88,6 +88,10 @@ Empty means all.
 | `high` | 16384 |
 | `xhigh` | 32768 |
 | `max` | 65536 |
+
+Claude 4.6 and later take no budget: the level is sent as an effort (`off`, `minimal` and `low`
+are `low`; the rest by name), with adaptive thinking shown summarized. These models cannot turn
+thinking off, so `off` is their lowest effort.
 
 The budget is what pijota asks for; a provider with no
 [`thinkingFormat`](providers.md#thinkingformat) is told nothing and reasons when it likes.
