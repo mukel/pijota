@@ -243,4 +243,12 @@ class AppConfigTest {
         Files.writeString(file, "{\"compaction\": {\"enabled\": true}}");
         assertEquals(0, AppConfig.load(file).compaction().reserve().of(200_000), "left out: says nothing, no null");
     }
+
+    @Test
+    void cacheTtlIsReadFromSettings(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("settings.json");
+        Files.writeString(file, "{\"cache_ttl\": \"1h\"}");
+        assertEquals("1h", AppConfig.load(file).cacheTtl());
+        assertNull(new AppConfig().cacheTtl(), "opt-in: unset by default");
+    }
 }

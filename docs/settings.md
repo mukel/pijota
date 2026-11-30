@@ -69,6 +69,7 @@
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `proxy` | string | - | HTTP(S) proxy, e.g. `http://proxy:3128`. Beaten by `-Dpijota.proxy` / `PIJOTA_PROXY`, beats `HTTPS_PROXY` |
+| `cache_ttl` | string | - | Claude only: `"1h"` keeps the prompt cache for an hour instead of five minutes, so a reply after a pause does not pay for the whole conversation again. Cache writes then cost 2x input instead of 1.25x: worth it when 5-60 minute pauses are common |
 
 ## Storage
 

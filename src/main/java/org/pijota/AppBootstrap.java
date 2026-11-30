@@ -39,6 +39,7 @@ import org.pijota.llm.LlmService;
 import org.pijota.llm.ModelRefresher;
 import org.pijota.llm.ModelRegistry;
 import org.pijota.llm.ModelResolver;
+import org.pijota.llm.ProviderFactory;
 import org.pijota.llm.ThinkingLevel;
 import org.pijota.tools.BashTool;
 import org.pijota.tools.ToolPolicy;
@@ -90,6 +91,7 @@ public final class AppBootstrap {
         // whose client we can't configure directly (Gemini) route through it too, not just our explicit HttpClients.
         Proxies.configure(settings.config().proxy()); // before the mirror below, and before any client is built
         Proxies.installSystemProperties();
+        ProviderFactory.AnthropicProvider.configureCacheTtl(settings.config().cacheTtl());
         String cwd = System.getProperty("user.dir");
 
         // Overlay any user-defined providers (settings.json "providers") onto the catalog before resolving the model,

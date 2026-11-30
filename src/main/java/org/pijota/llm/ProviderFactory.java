@@ -231,6 +231,18 @@ public interface ProviderFactory {
     }
 
     record AnthropicProvider() implements ProviderFactory {
+        private static volatile String cacheTtl;
+
+        /**
+         * Settings' {@code cache_ttl}: {@code "1h"} keeps Claude's prompt cache for an hour instead of five minutes, so
+         * a reply after a pause reads the conversation from the cache instead of paying for all of it again. Opt-in: a
+         * cache write then costs 2x the input price instead of 1.25x, which pays off only if pauses of 5-60 minutes are
+         * common. Anything else is the default. Set at startup, before any model is built.
+         */
+        public static void configureCacheTtl(String ttl) {
+            cacheTtl = "1h".equals(ttl) ? "1h" : null;
+        }
+
         @Override
         public StreamingChatModel create(String baseUrl, String apiKey, String modelName, String providerName,
                                         ThinkingLevel thinkingLevel) {
@@ -243,7 +255,7 @@ public interface ProviderFactory {
                                             .maxTokens(adaptive ? 64_000 : maxOutputTokens(thinkingLevel))
                                             .timeout(LlmTimeouts.request())
                                             .customHeaders(ProviderCatalog.headers(providerName))
-                                            .cacheSystemMessages(true).cacheTools(true);
+                                            .cacheSystemMessages(true).cacheTools(true).cacheTtl(cacheTtl);
             builder.httpClientBuilder(anthropicClientBuilder());
             if (adaptive) {
                 // Thinking is always requested: the newest models cannot turn it off at all, so every level, off

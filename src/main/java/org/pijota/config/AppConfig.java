@@ -38,7 +38,8 @@ public record AppConfig(@JsonProperty("default_provider") String defaultProvider
                                 @JsonProperty("providers") List<ProviderCatalog.Provider> providers,
                                 @JsonProperty("extensions") Map<String, Object> extensions,
                                 @JsonProperty("markdown") String markdown, @JsonProperty("editor") String editor,
-                                @JsonProperty("proxy") String proxy, @JsonProperty("prompt") PromptGlyphs prompt) {
+                                @JsonProperty("proxy") String proxy, @JsonProperty("prompt") PromptGlyphs prompt,
+                                @JsonProperty("cache_ttl") String cacheTtl) {
 
     /** Default per-prompt agent-turn cap when {@code max_turns} is unset. {@code 0} (or negative) means unlimited. */
     public static final int DEFAULT_MAX_TURNS = 256;
@@ -49,7 +50,7 @@ public record AppConfig(@JsonProperty("default_provider") String defaultProvider
         // $SHELL.
         this(null, null, Map.of(), "medium", Platform.defaultShell(), null, null, null, null, List.of(), List.of(),
                                         true, false, false, "dots", null, "ask", new CompactionConfig(), Map.of(), null,
-                                        List.of(), Map.of(), "rich", null, null, new PromptGlyphs());
+                                        List.of(), Map.of(), "rich", null, null, new PromptGlyphs(), null);
     }
 
     /** Back-compat positional constructor (pre-{@code prompt}); defaults the prompt glyphs. */
@@ -63,7 +64,8 @@ public record AppConfig(@JsonProperty("default_provider") String defaultProvider
         this(defaultProvider, defaultModel, apiKeys, thinkingLevel, shellPath, shellCommandPrefix, sessionDir,
                                         projectDir, theme, themes, enabledModels, contextFiles, hideThinking,
                                         quietStartup, workingAnimation, pathDisplay, "ask", compaction, aliases,
-                                        maxTurns, providers, extensions, markdown, null, null, new PromptGlyphs());
+                                        maxTurns, providers, extensions, markdown, null, null, new PromptGlyphs(),
+                                        null);
     }
 
     public static AppConfig load(Path path) throws IOException {
@@ -182,6 +184,7 @@ public record AppConfig(@JsonProperty("default_provider") String defaultProvider
         private String editor;
         private String proxy;
         private PromptGlyphs prompt;
+        private String cacheTtl;
 
         private Builder(AppConfig c) {
             this.defaultProvider = c.defaultProvider;
@@ -210,6 +213,7 @@ public record AppConfig(@JsonProperty("default_provider") String defaultProvider
             this.editor = c.editor;
             this.proxy = c.proxy;
             this.prompt = c.prompt;
+            this.cacheTtl = c.cacheTtl;
         }
 
         public Builder defaultProvider(String v) {
@@ -322,12 +326,17 @@ public record AppConfig(@JsonProperty("default_provider") String defaultProvider
             return this;
         }
 
+        public Builder cacheTtl(String v) {
+            this.cacheTtl = v;
+            return this;
+        }
+
         public AppConfig build() {
             return new AppConfig(defaultProvider, defaultModel, apiKeys, thinkingLevel, shellPath, shellCommandPrefix,
                                             sessionDir, projectDir, theme, themes, enabledModels, contextFiles,
                                             hideThinking, quietStartup, workingAnimation, pathDisplay,
                                             defaultProjectTrust, compaction, aliases, maxTurns, providers, extensions,
-                                            markdown, editor, proxy, prompt);
+                                            markdown, editor, proxy, prompt, cacheTtl);
         }
     }
 

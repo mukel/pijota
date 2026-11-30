@@ -490,4 +490,33 @@ class AnthropicWireReplayTest {
         assertTrue(failure.getMessage().contains("declined to answer"), failure.getMessage());
         assertFalse(org.pijota.util.ErrorUtil.isRetryable(failure), "the same request is declined the same way");
     }
+
+    /**
+     * cache_ttl "1h" keeps the cache across a pause: every breakpoint (system prompt and conversation alike, a 1h entry
+     * may not follow a 5m one) carries the hour. Unset, nothing changes: the default five minutes, no ttl sent.
+     */
+    @Test
+    void cacheTtlIsOptInAndCoversEveryBreakpoint() throws Exception {
+        try {
+            for (String ttl : new String[] {null, "1h"}) {
+                ProviderFactory.AnthropicProvider.configureCacheTtl(ttl);
+                wire.replaySse(WireFixture.sseNamed("message_start",
+                                                "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"content\":[],"
+                                                                                + "\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}",
+                                                "message_stop", "{\"type\":\"message_stop\"}"));
+                service().streamMessages(List.of(new Message.System("sys"), user("hello")), List.of(), (a, b) -> {})
+                                                .get(20, TimeUnit.SECONDS);
+
+                var sent = Util.MAPPER.readTree(wire.lastRequest().body());
+                var system = sent.at("/system/0/cache_control");
+                var conversation = sent.at("/messages/0/content/0/cache_control");
+                assertEquals("ephemeral", system.path("type").asText(), sent.toString());
+                assertEquals("ephemeral", conversation.path("type").asText(), sent.toString());
+                assertEquals(ttl == null ? "" : "1h", system.path("ttl").asText(), sent.toString());
+                assertEquals(ttl == null ? "" : "1h", conversation.path("ttl").asText(), sent.toString());
+            }
+        } finally {
+            ProviderFactory.AnthropicProvider.configureCacheTtl(null);
+        }
+    }
 }
