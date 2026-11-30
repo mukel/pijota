@@ -73,7 +73,8 @@ public final class Clipboard {
             return List.of(List.of("pbcopy"));
         if (Platform.isWindows())
             return List.of(List.of("clip"));
-        return List.of(List.of("wl-copy"), List.of("xclip", "-selection", "clipboard"),
+        // Typed as text: left to guess, KDE's Klipper filed text starting with "def" or "import" as code, and lost it.
+        return List.of(List.of("wl-copy", "--type", "text/plain"), List.of("xclip", "-selection", "clipboard"),
                                         List.of("xsel", "--clipboard", "--input"));
     }
 }

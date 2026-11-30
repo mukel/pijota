@@ -37,6 +37,7 @@ public final class PromptEditor {
     // empty buffer and the other needs a prefix.
     private String offered = "";
     private boolean reverseSearch; // true while a Ctrl+R reverse-i-search is open; the buffer is the live filter query
+    private final SlashCommandRegistry commands;
     private UndoStack.Snapshot preYank; // buffer state captured before the current yank, for yank-pop replacement
     private boolean yankActive; // true right after a yank/yank-pop, enabling yank-pop to cycle the ring
 
@@ -45,6 +46,7 @@ public final class PromptEditor {
     }
 
     PromptEditor(SlashCommandRegistry commands, PromptFileCompletionProvider fileCompletionProvider) {
+        this.commands = commands;
         this.completionPolicy = new PromptCompletionPolicy(commands, fileCompletionProvider);
     }
 
@@ -93,7 +95,13 @@ public final class PromptEditor {
         return reverseSearch && completions.active();
     }
 
+    /**
+     * Replaces the prompt from outside the editor (Ctrl+C clearing it, an abort restoring queued messages). That ends
+     * any history navigation: left on, the next Up swapped a fresh draft for an older entry, and Down brought back the
+     * text from before the navigation instead of the draft, which the cleared undo stack could no longer recover.
+     */
     public synchronized void setText(String text) {
+        history.stopNavigating();
         setTextInternal(text);
     }
 
@@ -368,8 +376,12 @@ public final class PromptEditor {
         return Result.didChange();
     }
 
+    /**
+     * Whether Enter on the open menu runs a command. An absolute path starts with "/" too, and completing one
+     * ({@code /tmp/fo} + Tab) offers files: Enter there accepts the file, it does not submit the prompt as a command.
+     */
     private boolean isSlashCommandCompletion() {
-        return buffer.isSingleLineStartingWith("/");
+        return buffer.isSingleLineStartingWith("/") && commands.all().contains(completions.selectedItem());
     }
 
     private void refreshCompletions() {

@@ -188,4 +188,12 @@ class RichMarkdownRendererTest {
                                         .collect(joining("\n"));
         assertTrue(out.contains("#") && out.contains("**"), "barebones renderer keeps delimiters: " + out);
     }
+
+    /** An HTML comment is a note to whoever reads the source; rendered, it is not shown at all. */
+    @Test
+    void htmlCommentsAreHidden() {
+        assertEquals("See the docs.", visible("See <!-- todo --> the docs.").replaceAll(" +", " "));
+        assertFalse(visible("<!-- a whole block -->\n\nAfter.").contains("whole block"),
+                                        visible("<!-- a whole block -->\n\nAfter."));
+    }
 }

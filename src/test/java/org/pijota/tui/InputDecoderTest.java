@@ -86,7 +86,19 @@ class InputDecoderTest {
         // A lost bracketed-paste terminator (EOF, or a non-201~ ESC) must not wedge the input thread: return the
         // content read so far rather than blocking or discarding it.
         assertEquals(new Key.Paste("hi"), InputDecoder.readPaste(input('h', 'i')));
-        assertEquals(new Key.Paste("hi"), InputDecoder.readPaste(input('h', 'i', 27, '[', 'A')));
+        assertEquals(new Key.Paste("hiA"), InputDecoder.readPaste(input('h', 'i', 27, '[', 'B', 'A')),
+                                        "an escape inside the paste is dropped, not taken for its end");
+    }
+
+    /**
+     * Copied terminal output carries colour codes, and an ESC used to end the paste: every byte after it then ran as a
+     * keystroke. A pasted CR submitted half a prompt; a BEL (Ctrl+G) opened the editor. The paste is text, all of it.
+     */
+    @Test
+    void aPasteContainingEscapesIsReadWholeAndInert() throws IOException {
+        var paste = InputDecoder.readPaste(input("ls\r\u001b[31mred\u001b[0m\r\nmore\u0007\tend\u001b\u001b[201~"));
+
+        assertEquals(new Key.Paste("ls\nred\nmore\tend"), paste);
     }
 
     @Test
@@ -299,5 +311,21 @@ class InputDecoderTest {
                 return it.hasNext() ? it.next() : -1;
             }
         };
+    }
+
+    /** Under the Kitty protocol the numpad reports its own codes; they mean the keys they stand for. */
+    @Test
+    void kittyKeypadKeysAreTheKeysTheyStandFor() throws IOException {
+        assertEquals(Key.Special.ENTER, InputDecoder.readKey(input("\u001b[57414u")), "numpad Enter submits");
+        assertEquals(new Key.Char('7'), InputDecoder.readKey(input("\u001b[57406u")));
+        assertEquals(new Key.Char('+'), InputDecoder.readKey(input("\u001b[57413u")));
+        assertEquals(Key.Special.UP, InputDecoder.readKey(input("\u001b[57419u")));
+        assertEquals(Key.Special.END, InputDecoder.readKey(input("\u001b[57424u")));
+        assertEquals(new Key.Char('1'), InputDecoder.readKey(input("\u001b[57400;129u")), "Num Lock is not a modifier");
+        assertEquals(Key.Special.UNKNOWN, InputDecoder.readKey(input("\u001b[57376u")), "F13 types nothing");
+    }
+
+    private static InputDecoder.Input input(String text) {
+        return input(text.chars().toArray());
     }
 }

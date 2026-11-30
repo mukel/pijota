@@ -105,7 +105,8 @@ final class MarkdownInline {
         } else if (n instanceof SoftLineBreak || n instanceof HardLineBreak) {
             sb.append(' ');
         } else if (n instanceof HtmlInline h) {
-            sb.append(styled("dim", h.getLiteral()));
+            if (!h.getLiteral().startsWith("<!--")) // a comment is a note to whoever reads the source, not text
+                sb.append(styled("dim", h.getLiteral()));
         } else {
             recur(n, style, sb);
         }

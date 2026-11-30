@@ -171,27 +171,53 @@ public final class InputDecoder {
 
     static Key readPaste(Input in) throws IOException {
         var sb = new StringBuilder();
+        int pending = -1; // an ESC read while collecting another sequence: it may start the terminator
         while (sb.length() < MAX_PASTE_CHARS) {
-            int ch = in.read(PASTE_READ_TIMEOUT_MS);
+            int ch = pending >= 0 ? pending : in.read(PASTE_READ_TIMEOUT_MS);
+            pending = -1;
             if (ch < 0) // timeout or EOF: the terminator never arrived; stop rather than block forever
                 break;
-            if (ch == 27) { // maybe the ESC[201~ terminator
-                if (in.read(PASTE_READ_TIMEOUT_MS) == '[') {
-                    var end = new StringBuilder();
-                    int c;
-                    while ((c = in.read(PASTE_READ_TIMEOUT_MS)) >= 0 && end.length() < 8) {
-                        end.append((char) c);
-                        if (c >= 0x40 && c <= 0x7e) // CSI final byte
-                            break;
-                    }
-                    if ("201~".equals(end.toString()))
-                        return new Key.Paste(sb.toString());
-                }
-                break; // a non-terminator ESC ends the paste
+            if (ch != 27) {
+                sb.append((char) ch);
+                continue;
             }
-            sb.append((char) ch);
+            // Maybe the ESC[201~ terminator. Any other escape belongs to what was pasted: copied terminal output is
+            // full of colour codes. It used to end the paste, and every byte after it was then run as a keystroke --
+            // a pasted CR submitted half a prompt, a BEL opened the editor. A CSI sequence is a terminal command, not
+            // text, so it is dropped whole; after any other ESC the bytes are text, and pasted() drops the controls.
+            var csi = new StringBuilder();
+            int c = in.read(PASTE_READ_TIMEOUT_MS);
+            if (c == '[') {
+                while ((c = in.read(PASTE_READ_TIMEOUT_MS)) >= 0 && c != 27 && csi.length() < 16) {
+                    csi.append((char) c);
+                    if (c >= 0x40 && c <= 0x7e) // CSI final byte
+                        break;
+                }
+                if ("201~".equals(csi.toString()))
+                    return new Key.Paste(pasted(sb));
+            } else if (c >= 0 && c != 27) {
+                sb.append((char) c);
+            }
+            if (c == 27)
+                pending = c;
         }
-        return new Key.Paste(sb.toString());
+        return new Key.Paste(pasted(sb));
+    }
+
+    /**
+     * Pasted text as prompt text: line breaks become LF and tabs stay, but every other control character is dropped.
+     * They are commands to the terminal, not characters: drawn back in the prompt they would recolour it or move the
+     * cursor, and they have no width the layout could account for.
+     */
+    static String pasted(CharSequence raw) {
+        String text = raw.toString().replace("\r\n", "\n").replace('\r', '\n');
+        var out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\n' || ch == '\t' || !Character.isISOControl(ch))
+                out.append(ch);
+        }
+        return out.toString();
     }
 
     /**
@@ -203,7 +229,7 @@ public final class InputDecoder {
         Key key = readEscapeOnce(in);
         if (key != Key.Special.ESC)
             return key;
-        int peek = in.read(20);
+        int peek = in.read(LONE_ESC_WAIT_MS);
         if (peek < 0)
             return Key.Special.ESC;
         if (peek != 27) {
@@ -214,8 +240,18 @@ public final class InputDecoder {
         return second == Key.Special.ESC ? Key.Special.DOUBLE_ESC : second;
     }
 
+    /**
+     * How long a lone Esc waits for the rest of a sequence. Locally the bytes of a key arrive together; over SSH a
+     * network hiccup can split them, and a split Alt+Enter read as Esc (interrupting the turn) and then Enter
+     * (submitting). The cost is Esc reacting that much later, so only where the split is possible.
+     */
+    private static final int LONE_ESC_WAIT_MS = System.getenv("SSH_CONNECTION") != null
+                                    || System.getenv("SSH_TTY") != null ? 100 : 20;
+    /** Bytes inside a sequence that has begun: by then more is certainly coming. */
+    private static final int SEQUENCE_BYTE_WAIT_MS = 50;
+
     private static Key readEscapeOnce(Pushback in) throws IOException {
-        int next = in.read(20);
+        int next = in.read(LONE_ESC_WAIT_MS);
         if (next < 0)
             return Key.Special.ESC;
         if (next == 27) { // another escape sequence starts here; readEscape decides what it means
@@ -230,7 +266,7 @@ public final class InputDecoder {
 
         var seq = new StringBuilder();
         while (true) {
-            int c = in.read(20);
+            int c = in.read(SEQUENCE_BYTE_WAIT_MS);
             if (c == -1)
                 break;
             seq.append((char) c);
@@ -265,6 +301,36 @@ public final class InputDecoder {
      * +2 alt, +4 ctrl. Rather than restate every binding, a modified key is folded back onto the encoding the legacy
      * path already understands: Ctrl+letter becomes its C0 control byte, Alt+key goes through the Alt-chord table.
      */
+    // The Kitty protocol reports keys with no character of their own -- the numpad, F13 and up, media keys -- as codes
+    // from the Private Use Area. Taken as characters, they typed junk into the prompt: numpad Enter inserted U+E046.
+    private static final int KITTY_PRIVATE_FIRST = 57344, KITTY_PRIVATE_LAST = 63743;
+    private static final int KP_0 = 57399;
+
+    /** The numpad's arrows and paging keys as the keys they stand for, or null. */
+    private static Key keypadNavigation(int codepoint) {
+        return switch (codepoint) {
+            case 57417 -> Key.Special.LEFT;
+            case 57418 -> Key.Special.RIGHT;
+            case 57419 -> Key.Special.UP;
+            case 57420 -> Key.Special.DOWN;
+            case 57421 -> Key.Special.PG_UP;
+            case 57422 -> Key.Special.PG_DOWN;
+            case 57423 -> Key.Special.HOME;
+            case 57424 -> Key.Special.END;
+            case 57426 -> Key.Special.DELETE;
+            default -> null;
+        };
+    }
+
+    /** The numpad's digits, operators and Enter as the codes of the main keys, so modifiers apply as usual; else -1. */
+    private static int keypadCharacter(int codepoint) {
+        if (codepoint >= KP_0 && codepoint <= KP_0 + 9)
+            return '0' + codepoint - KP_0;
+        String table = "./*-+\r=,"; // KP_DECIMAL (57409) through KP_SEPARATOR (57416), in code order
+        int index = codepoint - (KP_0 + 10);
+        return index >= 0 && index < table.length() ? table.charAt(index) : -1;
+    }
+
     private static Key kittyKey(String csi) {
         String[] parts = csi.substring(0, csi.length() - 1).split(";");
         if (parts.length == 0)
@@ -274,6 +340,15 @@ public final class InputDecoder {
         int mask = parts.length > 1 ? parseInt(parts[1].split(":")[0]) - 1 : 0;
         if (codepoint < 0 || mask < 0)
             return Key.Special.UNKNOWN;
+        mask &= ~(64 | 128); // Caps Lock and Num Lock arrive as modifiers; neither changes what the key means
+        if (codepoint >= KITTY_PRIVATE_FIRST && codepoint <= KITTY_PRIVATE_LAST) {
+            Key nav = keypadNavigation(codepoint);
+            if (nav != null)
+                return nav;
+            codepoint = keypadCharacter(codepoint);
+            if (codepoint < 0) // F13 and up, media keys, lone modifiers: keys the prompt has no use for
+                return Key.Special.UNKNOWN;
+        }
         boolean shift = (mask & 1) != 0, alt = (mask & 2) != 0, ctrl = (mask & 4) != 0;
 
         if (codepoint == 27 && !shift && !alt && !ctrl)

@@ -22,6 +22,11 @@ final class PromptHistory {
             return;
         entries.remove(text);
         entries.add(text);
+        stopNavigating();
+    }
+
+    /** Back at the live prompt: the next Up starts from the newest entry and saves whatever is typed then. */
+    void stopNavigating() {
         index = -1;
         preNavigationText = "";
     }
@@ -29,8 +34,7 @@ final class PromptHistory {
     /** Replace all entries (e.g. when a session is loaded) with {@code texts} in chronological order (oldest first). */
     void replaceAll(List<String> texts) {
         entries.clear();
-        index = -1;
-        preNavigationText = "";
+        stopNavigating();
         for (String t : texts)
             add(t);
     }

@@ -102,7 +102,7 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
                 var line = lines.get(i);
                 var row = new StringBuilder();
                 row.append(theme.styled(line.prefixSlot(), line.prefix()));
-                row.append(theme.styled("text", line.text()));
+                row.append(theme.styled("text", drawn(line.text())));
                 boolean cursorHere = line.logicalRow() == ctx.cursorRow() && ctx.cursorCol() >= line.startCol()
                                                 && ctx.cursorCol() <= line.endCol();
                 if (cursorAtEndOfInput && cursorHere) {
@@ -126,6 +126,24 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
             if (glyphs.bottomDivider())
                 rows.add(theme.styled(ruleSlot(ctx), rule(width)));
             return new Body(rows, cursorRow, cursorCol);
+        }
+
+        /**
+         * A wrap segment as the terminal should draw it: each tab as the spaces {@link AnsiWidth#visibleWidth} counts
+         * for it. A literal tab jumps to the terminal's own 8-column stop, past where the cursor is then placed.
+         */
+        static String drawn(String segment) {
+            if (segment.indexOf('\t') < 0)
+                return segment;
+            var out = new StringBuilder(segment.length() + 8);
+            for (int i = 0; i < segment.length(); i++) {
+                char ch = segment.charAt(i);
+                if (ch == '\t')
+                    out.append(" ".repeat(4 - AnsiWidth.visibleWidth(out.toString()) % 4));
+                else
+                    out.append(ch);
+            }
+            return out.toString();
         }
 
         private static boolean cursorAtEndOfInput(PromptSnapshot ctx) {

@@ -467,4 +467,35 @@ class PromptEditorTest {
         editor.insertText("i"); // the selector filters on this keystroke; the popup must not survive it
         assertFalse(editor.hasCompletions());
     }
+
+    /** Up, Ctrl+C (which clears the prompt from outside), a fresh draft, Up, Down: the draft comes back. */
+    @Test
+    void aPromptClearedFromOutsideEndsHistoryNavigation() {
+        editor.seedHistory(List.of("older", "newest"));
+        editor.historyPrev();
+        editor.setText(""); // Ctrl+C
+
+        assertFalse(editor.isInHistory());
+        editor.insertText("my fresh draft");
+        editor.historyPrev();
+        assertEquals("newest", editor.text(), "Up starts from the newest entry");
+        editor.historyNext();
+        assertEquals("my fresh draft", editor.text(), "and Down returns the draft, not the text from before");
+    }
+
+    /**
+     * An absolute path starts with "/" too: Enter on its file menu accepts the file instead of submitting a command.
+     */
+    @Test
+    void enterOnAnAbsolutePathsFileMenuAcceptsTheFile() {
+        var editor = new PromptEditor(new SlashCommandRegistry(),
+                                        text -> List.of(new CompletionItem("/tmp/foo.txt", "file")));
+
+        editor.insertText("/tmp/fo");
+        editor.apply(Key.Special.TAB);
+        var result = editor.apply(Key.Special.ENTER);
+
+        assertTrue(result.submitted().isEmpty(), "nothing was submitted");
+        assertEquals("/tmp/foo.txt", editor.text());
+    }
 }
