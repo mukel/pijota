@@ -67,7 +67,6 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import static org.pijota.util.Util.fmtCount;
 import static org.pijota.util.Util.shortenCwd;
 
 public final class AppendOnlyTui implements AutoCloseable, UiContext {
@@ -2407,15 +2406,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     }
 
     private void onCompaction(AgentEvent.Compaction c) {
-        int remaining = c.compactedMessages().size();
-        int removed = c.oldCount() - remaining;
-        int estTokens = c.estimatedTokens();
-        String reason = c.reason() != null && !c.reason().isBlank() ? " · " + c.reason() : "";
         if (!streamRenderer.compactionStreamRendered() && c.summary() != null && !c.summary().isBlank()) {
             streamRenderer.renderCompactionSummary(c.summary());
         }
-        appendPlain(List.of(theme.styled("statusText", "[compacted] " + c.oldCount() + " → " + remaining + " msgs"
-                                        + " · ~" + fmtCount(estTokens) + " tokens" + reason)));
+        appendPlain(List.of(theme.styled("statusText", "[compacted] " + c.line())));
         streamRenderer.clearCompactionStream();
     }
 

@@ -508,6 +508,8 @@ public final class WebServer implements AutoCloseable {
             case AgentEvent.Retry(int attempt, int max, long delayMs, String why) ->
                 broadcast("agent_notice", Map.of("message", Util.retryLine(attempt, max, delayMs, why)));
             case AgentEvent.HistoryChanged ignored -> broadcast("history", history()); // re-render after new/load/undo
+            // Automatic ones too: the context shrank, and the answer that follows may forget what was summarized.
+            case AgentEvent.Compaction c -> broadcast("status", Map.of("message", "Context compacted: " + c.line()));
             default -> {
                 // TurnStart/compaction internals/stream deltas have no distinct browser representation here
             }

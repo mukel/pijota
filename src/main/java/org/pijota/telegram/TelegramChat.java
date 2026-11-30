@@ -294,9 +294,8 @@ public final class TelegramChat implements ChatHandler {
         // update behind it, /stop included, so a compaction could be neither stopped nor talked over.
         Thread.ofVirtual().name("pijota-telegram-compact").start(() -> {
             try {
-                tg.sendMessage(chatId, session.compact("")
-                                                ? "🗜 Context compacted."
-                                                : "Nothing to compact yet; compaction kicks in near the context limit.");
+                if (!session.compact("")) // a compaction that happened reports itself (see onEvent)
+                    tg.sendMessage(chatId, "Nothing to compact yet; compaction kicks in near the context limit.");
             } catch (RuntimeException e) {
                 tg.sendMessage(chatId, "❌ Compaction failed: " + ErrorUtil.message(e));
             }
@@ -528,11 +527,13 @@ public final class TelegramChat implements ChatHandler {
                     tg.sendMessage(chatId, "⚠️ " + result.toolName() + " failed" + reason(result.content()));
             }
             case AgentEvent.Error(Throwable error) -> tg.sendMessage(chatId, "❌ " + ErrorUtil.message(error));
+            // The one report of a compaction, manual or automatic: the context shrank, which the user should know.
+            case AgentEvent.Compaction c -> tg.sendMessage(chatId, "🗜 Context compacted: " + c.line());
             // A phone waiting on a quiet chat cannot tell a backoff from a slow model.
             case AgentEvent.Retry(int attempt, int max, long delayMs, String why) ->
                 tg.sendMessage(chatId, "⏳ " + Util.retryLine(attempt, max, delayMs, why));
             default -> {
-                // TurnStart/TurnEnd/Compaction/thinking deltas etc. have no chat representation.
+                // TurnStart/TurnEnd/thinking deltas etc. have no chat representation.
             }
         }
     }

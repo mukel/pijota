@@ -124,10 +124,9 @@ public final class CoreCommandsExtension implements Extension {
         }
         ui.setStatus("compacting the conversation\u2026"); // an LLM summarization can take a while; say it started
         try {
-            if (session.compact(instructions == null ? "" : instructions))
-                ui.setStatus("context compacted");
-            else
-                // Compaction sheds only what the keep-recent budget doesn't, so a small context has nothing to do.
+            // A compaction that happened reports itself, through the event every frontend shows; only "nothing to do"
+            // is this command's to say. Compaction sheds only what the keep-recent budget doesn't.
+            if (!session.compact(instructions == null ? "" : instructions))
                 ui.setStatus("nothing to compact yet; compaction kicks in near the context limit");
         } catch (RuntimeException e) {
             ui.alert("compact failed: " + ErrorUtil.message(e));

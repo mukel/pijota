@@ -378,4 +378,21 @@ class TelegramChatTest {
                                         .anyMatch(m -> m instanceof org.pijota.messages.Message.User u
                                                                         && u.content().equals("are you there?")));
     }
+
+    /** An automatic compaction is reported too, once, the same way a /compact is. */
+    @Test
+    void anAutomaticCompactionIsReportedOnce(@TempDir Path tmp) {
+        var api = new RecordingApi();
+        var ts = org.pijota.agent.TestSession.in(tmp).build();
+        new TelegramChat(1L, ts.session(), api, new SettingsManager(new AppConfig(), c -> {}));
+
+        ts.session().agentLoop().restoreMessages(List.of(new org.pijota.messages.Message.System("sys"),
+                                        new org.pijota.messages.Message.User("oldest"),
+                                        new org.pijota.messages.Message.User("old"),
+                                        new org.pijota.messages.Message.User("recent " + "x".repeat(100_000))));
+        assertTrue(ts.session().compact(""));
+
+        assertEquals(1, api.sent.stream().filter(m -> m.startsWith("🗜 Context compacted: ")).count(),
+                                        api.sent.toString());
+    }
 }

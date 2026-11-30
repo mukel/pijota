@@ -295,6 +295,24 @@ class WebServerTest {
         });
     }
 
+    /** Every compaction is reported to the browser, automatic ones included: the context shrank under the user. */
+    @Test
+    void aCompactionIsReportedToTheBrowser() throws Exception {
+        withServer((ts, client, base) -> {
+            var events = client.send(HttpRequest.newBuilder(URI.create(base + "/events")).build(),
+                                            HttpResponse.BodyHandlers.ofInputStream());
+            readUntil(events.body(), "event: history", Duration.ofSeconds(5));
+            ts.session().agentLoop().restoreMessages(List.of(new Message.System("sys"), new Message.User("oldest"),
+                                            new Message.User("old"),
+                                            new Message.User("recent " + "x".repeat(100_000))));
+
+            assertTrue(ts.session().compact(""));
+
+            String live = readUntil(events.body(), "Context compacted", Duration.ofSeconds(5));
+            assertTrue(live.contains("Context compacted: "), live);
+        });
+    }
+
     @Test
     void interruptPostedWhenIdleIsAcceptedAsANoOp() throws Exception {
         withServer((ts, client, base) -> {

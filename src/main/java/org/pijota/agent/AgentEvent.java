@@ -2,6 +2,7 @@ package org.pijota.agent;
 
 import org.pijota.messages.Message;
 import org.pijota.messages.Usage;
+import org.pijota.util.Util;
 
 import java.util.List;
 import java.util.function.Supplier;
@@ -54,6 +55,14 @@ public sealed interface AgentEvent {
 
     record Compaction(List<Message> compactedMessages, int oldCount, int estimatedChars, int estimatedTokens,
                                     String summary, String reason) implements AgentEvent {
+        /**
+         * The compaction in one line, as every frontend reports it -- manual or automatic alike, since this event is
+         * the one report of a compaction: "120 → 14 messages · ~31k tokens · auto".
+         */
+        public String line() {
+            return oldCount + " → " + compactedMessages.size() + " messages · ~" + Util.fmtCount(estimatedTokens)
+                                            + " tokens" + (reason == null || reason.isBlank() ? "" : " · " + reason);
+        }
     }
 
     /**
