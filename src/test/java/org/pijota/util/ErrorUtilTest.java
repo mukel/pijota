@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.http.HttpTimeoutException;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -165,7 +166,51 @@ class ErrorUtilTest {
     @Test
     void isContextOverflowMatchesTooLong() {
         assertTrue(ErrorUtil.isContextOverflow(new RuntimeException("reduce the length")));
-        assertTrue(ErrorUtil.isContextOverflow(new RuntimeException("too long")));
+        assertTrue(ErrorUtil.isContextOverflow(new RuntimeException("Prompt too long")));
+    }
+
+    /** Each provider's own words for "the prompt did not fit"; a miss fails the turn instead of compacting. */
+    @Test
+    void isContextOverflowKnowsEachProvidersWording() {
+        for (String m : List.of("Your request exceeded model token limit: 262144 (requested: 270001)", // Kimi
+                                        "The input token count (1196265) exceeds the maximum number of tokens allowed "
+                                                                        + "(1048575)", // Gemini
+                                        "This model's maximum prompt length is 131072 but the request contains 537812 tokens",
+                                        "the request exceeds the available context size, try increasing it", // llama.cpp
+                                        "tokens to keep from the initial prompt is greater than the context length",
+                                        "The input (300000 tokens) is longer than the model's context length (262144 tokens).",
+                                        "input length and `max_tokens` exceed context limit: 180000 + 32768 > 200000",
+                                        "Your input exceeds the context window of this model", // OpenAI
+                                        "{\"type\":\"error\",\"error\":{\"type\":\"request_too_large\"}}"))
+            assertTrue(ErrorUtil.isContextOverflow(new RuntimeException(m)), m);
+    }
+
+    /** A throttle that words itself like an overflow is a throttle: compacting would throw context away for nothing. */
+    @Test
+    void aThrottleIsNotAnOverflow() {
+        assertFalse(ErrorUtil.isContextOverflow(new RuntimeException(
+                                        "ThrottlingException: Too many tokens, please wait. Rate limit")));
+        assertFalse(ErrorUtil.isContextOverflow(new RuntimeException("Too many requests: token limit exceeded")));
+    }
+
+    /** "500" inside "65000" is not a server error, and a 400 must not be retried five times because of it. */
+    @Test
+    void statusCodesAreMatchedAsNumbersNotDigitRuns() {
+        assertFalse(ErrorUtil.isRetryable(new RuntimeException("max_tokens: 65000 > 64000, the model's limit")));
+        assertFalse(ErrorUtil.isRetryable(new RuntimeException("request id 4291 rejected: bad schema")));
+        assertTrue(ErrorUtil.isRetryable(new RuntimeException("HTTP 529: overloaded")));
+        assertTrue(ErrorUtil.isRetryable(new RuntimeException("status 503")));
+        assertTrue(ErrorUtil.hasStatusCode("got 1400 then 400", 400), "a later standalone occurrence still counts");
+    }
+
+    /** A ChatGPT plan cap resets in hours; backing off for a minute first only delays saying so. */
+    @Test
+    void codexUsageLimitsFailFast() {
+        assertFalse(ErrorUtil.isRetryable(new RuntimeException(
+                                        "Codex request failed: HTTP 429 - {\"error\":{\"type\":\"usage_limit_reached\","
+                                                                        + "\"message\":\"The usage limit has been reached\"}}")));
+        assertFalse(ErrorUtil.isRetryable(new RuntimeException(
+                                        "HTTP 429 - subscription_sharing_workplace_individual_usage_limit_exceeded")));
     }
 
     @Test
@@ -217,5 +262,12 @@ class ErrorUtilTest {
         String blob = "{\"error\":{\"code\":\"context_length_exceeded\",\"message\":\"This model's maximum context "
                                         + "length is 128000 tokens.\"}}";
         assertTrue(ErrorUtil.isContextOverflow(new RuntimeException(blob)));
+    }
+
+    /** Esc during /compact cancels the summary; the report says so in words, not with a class name. */
+    @Test
+    void aCancellationReadsAsAnInterrupt() {
+        assertEquals("interrupted", ErrorUtil.message(new java.util.concurrent.CompletionException(
+                                        new java.util.concurrent.CancellationException())));
     }
 }

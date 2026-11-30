@@ -9,9 +9,11 @@ import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.net.http.HttpTimeoutException;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 
 public final class ErrorUtil {
     private ErrorUtil() {}
@@ -50,6 +52,7 @@ public final class ErrorUtil {
             case HttpTimeoutException e -> NO_RESPONSE_IN_TIME;
             case SocketTimeoutException e -> NO_RESPONSE_IN_TIME;
             case TimeoutException e -> "the model stream stalled, no response in time (timeout)";
+            case CancellationException e -> "interrupted"; // Esc, stopping a request (a compaction's summary)
             case NoRouteToHostException e -> "no route to the model server. Check the host/port and network";
             default -> t.getClass().getSimpleName();
         };
@@ -117,30 +120,51 @@ public final class ErrorUtil {
                                     + "short list), shorten the system prompt (--system-prompt), or serve the model "
                                     + "with a larger context.";
 
-    // The prompt did not fit. Hosted services name the context; llama.cpp-shaped local servers (llama-server, jinfer)
-    // never do, and report the failure as an output budget instead: they derive it as n_ctx minus the prompt and
-    // complain when the subtraction goes negative. pijota sends no max_tokens on that wire format (only the Anthropic
-    // path sets one, see ProviderFactory), so the server computed it, and a negative result means the window is full.
-    private static final List<String> CONTEXT_OVERFLOW = List.of("context_length_exceeded", "maximum context length",
-                                    "context window", "exceeds context", "reduce the length", "too long",
-                                    "max_tokens must be non-negative");
+    /**
+     * The prompt did not fit, in each provider's words (the list follows pi's, which records an example for each).
+     * llama.cpp-shaped local servers (llama-server, jinfer) never name the context and report an output budget instead:
+     * they derive it as n_ctx minus the prompt and complain when the subtraction goes negative. pijota sends no
+     * max_tokens on that wire format (only the Anthropic path sets one, see ProviderFactory), so the server computed
+     * it, and a negative result means the window is full.
+     */
+    private static final Pattern CONTEXT_OVERFLOW = Pattern.compile(String.join("|", "prompt (is )?too long", // Anthropic,
+                                                                                                              // z.ai,
+                                                                                                              // Ollama
+                                    "prompt exceeds max length", // z.ai CN
+                                    "request_too_large", // Anthropic, request byte size
+                                    "input is too long for requested model", // Bedrock
+                                    "context window", // OpenAI "exceeds the context window", LiteLLM, MiniMax
+                                    "context[_ ]length[_ ]exceeded", "maximum context length", // OpenAI-compatible
+                                    "input token count.*exceeds the maximum", // Gemini
+                                    "maximum prompt length is", // xAI
+                                    "reduce the length", // Groq
+                                    "maximum allowed input length", // OpenRouter/Poolside
+                                    "longer than the model'?s context length", // Together
+                                    "exceeds the available context size", // llama.cpp
+                                    "greater than the context length", // LM Studio
+                                    "exceeded model token limit", // Kimi For Coding
+                                    "exceeds? context", // Anthropic "exceed context limit", local servers
+                                    "the configured context size", // DS4
+                                    "range of input length should be", // DashScope / Qwen
+                                    "token limit exceeded", "too many tokens", // generic
+                                    "max_tokens must be non-negative"), // llama.cpp-shaped local servers
+                                    Pattern.CASE_INSENSITIVE);
+
+    // A throttle can word itself like an overflow ("Too many tokens, please wait"); compacting would not help it.
+    private static final Pattern NOT_OVERFLOW = Pattern.compile("rate limit|too many requests|throttl",
+                                    Pattern.CASE_INSENSITIVE);
 
     public static boolean isContextOverflow(Throwable t) {
         // Match the RAW message, not the concise() one: the overflow hint may live outside error.message.
         String m = t != null ? unwrap(t).getMessage() : null;
-        return m != null && containsAny(m.toLowerCase(), CONTEXT_OVERFLOW);
+        return m != null && CONTEXT_OVERFLOW.matcher(m).find() && !NOT_OVERFLOW.matcher(m).find();
     }
 
-    private static boolean hasStatusCode(String msg, int... codes) {
+    /** Whether {@code msg} names one of {@code codes} as a number of its own, not as digits inside a longer one. */
+    public static boolean hasStatusCode(String msg, int... codes) {
         for (int code : codes) {
-            String s = String.valueOf(code);
-            int idx = msg.indexOf(s);
-            if (idx < 0)
-                continue;
-            boolean startBoundary = idx == 0 || !Character.isDigit(msg.charAt(idx - 1));
-            int after = idx + s.length();
-            boolean endBoundary = after >= msg.length() || !Character.isDigit(msg.charAt(after));
-            if (startBoundary && endBoundary)
+            var m = Pattern.compile("(?<!\\d)" + code + "(?!\\d)").matcher(msg);
+            if (m.find())
                 return true;
         }
         return false;
@@ -159,17 +183,19 @@ public final class ErrorUtil {
                                     // (OpenAI "incorrect api key", Anthropic "authentication_error", Gemini "api key
                                     // not valid"), so name them or a dead key silently backs off for minutes
                                     "invalid_api_key", "incorrect api key", "invalid api key", "api key not valid",
-                                    "authentication_error", "unauthorized");
+                                    "authentication_error", "unauthorized",
+                                    // ChatGPT plan caps through Codex: a 429 that resets in hours, not seconds
+                                    "usage_limit_reached", "usage_limit_exceeded", "usage_not_included");
 
     // Transient failures worth retrying: throttles, 5xx, transport drops, and premature stream endings that typically
     // clear on a fresh request. Substrings are matched against the lower-cased message.
     private static final List<String> RETRYABLE = List.of(
                                     // throttling / capacity
-                                    "rate limit", "rate_limit", "ratelimit", "too many requests", "429", "overloaded",
+                                    "rate limit", "rate_limit", "ratelimit", "too many requests", "overloaded",
                                     "capacity", "resource_exhausted", "resource exhausted",
                                     // 5xx / server-side transient
                                     "server error", "internal error", "temporarily unavailable", "service unavailable",
-                                    "provider returned error", "500", "502", "503", "504", "524",
+                                    "provider returned error",
                                     // network / transport drops
                                     "timeout", "timed out", "connection reset", "connection refused", "connection lost",
                                     "network error", "other side closed", "fetch failed", "upstream connect",
@@ -193,7 +219,9 @@ public final class ErrorUtil {
         if (containsAny(msg, NON_RETRYABLE)) // hard quota/billing, retrying won't help, fail fast
             return false;
 
-        return containsAny(msg, RETRYABLE) || unwrapped instanceof IOException || unwrapped instanceof TimeoutException;
+        // Status codes as numbers of their own: "max_tokens: 65000 > 64000" holds a 500 only as digits.
+        return containsAny(msg, RETRYABLE) || hasStatusCode(msg, 429, 500, 502, 503, 504, 520, 522, 524, 529)
+                                        || unwrapped instanceof IOException || unwrapped instanceof TimeoutException;
     }
 
     private static boolean containsAny(String haystack, List<String> needles) {
