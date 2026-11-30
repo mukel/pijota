@@ -46,7 +46,7 @@
     "mdLinkUrl": "gray",
     "mdCode": "aqua",
     "mdCodeBlock": "fg",
-    "mdCodeBlockBorder": "bg2",
+    "mdCodeBlockBorder": "gray",
     "mdQuote": "gray",
     "mdHr": "gray",
     "mdListBullet": "orange",

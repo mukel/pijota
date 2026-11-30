@@ -106,6 +106,28 @@ class ThemeLegibilityTest {
     }
 
     /**
+     * Secondary text is meant to be quiet, not absent: a code block's language label, a quote, a comment. Gruvbox drew
+     * the label in its bg2, a background colour, so nothing marked where code began. 2.5:1 is well below body text and
+     * well above the 1.5:1 that label had.
+     */
+    @Test
+    void quietTextIsStillVisible() throws IOException {
+        var failures = new ArrayList<String>();
+        for (Theme theme : shipped())
+            for (String slot : List.of("dim", "mdCodeBlockBorder", "mdQuote", "syntaxComment")) {
+                String colour = theme.resolve(slot);
+                if (colour == null || !HEX.matcher(colour).matches())
+                    continue;
+                double ratio = contrast(colour, theme.background());
+                if (ratio < 2.5)
+                    failures.add("%s.%s %s is %.2f:1 on %s".formatted(theme.name(), slot, colour, ratio,
+                                                    theme.background()));
+            }
+
+        assertTrue(failures.isEmpty(), "quiet text too faint to see (2.5:1):\n  " + String.join("\n  ", failures));
+    }
+
+    /**
      * Semantics have to be told apart at a glance, which means they cannot all sit at the same weight. Light shipped
      * accent, success and warning within 0.02 of each other and read as one wash of colour.
      */
