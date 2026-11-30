@@ -4,14 +4,22 @@ import org.pijota.config.ProviderCatalog;
 import org.pijota.util.Proxies;
 
 import dev.langchain4j.http.client.HttpClientBuilder;
+import dev.langchain4j.http.client.HttpRequest;
+import dev.langchain4j.http.client.SuccessfulHttpResponse;
 import dev.langchain4j.http.client.jdk.JdkHttpClientBuilder;
+import dev.langchain4j.http.client.sse.ServerSentEvent;
+import dev.langchain4j.http.client.sse.ServerSentEventContext;
+import dev.langchain4j.http.client.sse.ServerSentEventListener;
+import dev.langchain4j.http.client.sse.ServerSentEventParser;
 import dev.langchain4j.model.anthropic.AnthropicStreamingChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.googleai.GeminiThinkingConfig;
 import dev.langchain4j.model.googleai.GoogleAiGeminiStreamingChatModel;
 import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
 
+import java.io.IOException;
 import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +52,84 @@ public interface ProviderFactory {
                                         ? null
                                         : new JdkHttpClientBuilder().httpClientBuilder(
                                                                         HttpClient.newBuilder().proxy(selector));
+    }
+
+    /**
+     * The HTTP client an Anthropic-shaped model streams through: the proxied one if a proxy is set, and in either case
+     * one that reports a stream which closed before {@code message_stop}. langchain4j's Anthropic client says nothing
+     * then -- no completion, no error -- so a dropped connection hung the turn until the stall watchdog fired minutes
+     * later. Reported on every close: after a normal finish the stream has settled and the report is ignored.
+     */
+    static HttpClientBuilder anthropicClientBuilder() {
+        var base = proxiedClientBuilder();
+        return new StreamEndReporting(base != null ? base : new JdkHttpClientBuilder());
+    }
+
+    record StreamEndReporting(HttpClientBuilder delegate) implements HttpClientBuilder {
+        @Override
+        public Duration connectTimeout() {
+            return delegate.connectTimeout();
+        }
+
+        @Override
+        public HttpClientBuilder connectTimeout(Duration timeout) {
+            delegate.connectTimeout(timeout);
+            return this;
+        }
+
+        @Override
+        public Duration readTimeout() {
+            return delegate.readTimeout();
+        }
+
+        @Override
+        public HttpClientBuilder readTimeout(Duration timeout) {
+            delegate.readTimeout(timeout);
+            return this;
+        }
+
+        @Override
+        public dev.langchain4j.http.client.HttpClient build() {
+            var client = delegate.build();
+            return new dev.langchain4j.http.client.HttpClient() {
+                @Override
+                public SuccessfulHttpResponse execute(HttpRequest request) {
+                    return client.execute(request);
+                }
+
+                @Override
+                public void execute(HttpRequest request, ServerSentEventParser parser,
+                                                ServerSentEventListener listener) {
+                    client.execute(request, parser, new ServerSentEventListener() {
+                        @Override
+                        public void onOpen(SuccessfulHttpResponse response) {
+                            listener.onOpen(response);
+                        }
+
+                        @Override
+                        public void onEvent(ServerSentEvent event) {
+                            listener.onEvent(event);
+                        }
+
+                        @Override
+                        public void onEvent(ServerSentEvent event, ServerSentEventContext context) {
+                            listener.onEvent(event, context);
+                        }
+
+                        @Override
+                        public void onError(Throwable error) {
+                            listener.onError(error);
+                        }
+
+                        @Override
+                        public void onClose() {
+                            listener.onClose();
+                            listener.onError(new IOException("Anthropic stream ended before message_stop"));
+                        }
+                    });
+                }
+            };
+        }
     }
 
     /** Point a langchain4j model builder's {@code httpClientBuilder} at the configured proxy, if one is set. */
@@ -155,7 +241,7 @@ public interface ProviderFactory {
                                             // every
                                             // turn. Cache reads ≈ 10% of input cost. Other providers auto-cache this.
                                             .cacheSystemMessages(true).cacheTools(true);
-            applyProxy(builder::httpClientBuilder);
+            builder.httpClientBuilder(anthropicClientBuilder());
             if (thinkingLevel != null && thinkingLevel != ThinkingLevel.OFF) {
                 builder.thinkingType("enabled");
                 builder.thinkingBudgetTokens(thinkingLevel.budgetTokens());

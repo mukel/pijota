@@ -121,34 +121,26 @@ public final class ErrorUtil {
                                     + "with a larger context.";
 
     /**
-     * The prompt did not fit, in each provider's words (the list follows pi's, which records an example for each).
-     * llama.cpp-shaped local servers (llama-server, jinfer) never name the context and report an output budget instead:
-     * they derive it as n_ctx minus the prompt and complain when the subtraction goes negative. pijota sends no
-     * max_tokens on that wire format (only the Anthropic path sets one, see ProviderFactory), so the server computed
-     * it, and a negative result means the window is full.
+     * The prompt did not fit, in each provider's words (the list follows pi's, which records an example for each). In
+     * order: llama.cpp-shaped local servers (llama-server, jinfer), which never name the context and report an output
+     * budget instead -- they derive it as n_ctx minus the prompt and complain when the subtraction goes negative, and
+     * pijota sends no max_tokens on that wire format (only the Anthropic path sets one, see ProviderFactory), so the
+     * server computed it and a negative result means the window is full; then Anthropic, z.ai and Ollama; z.ai's CN
+     * endpoint; Anthropic's request byte size; Bedrock; OpenAI, LiteLLM and MiniMax; OpenAI-compatible servers (two);
+     * Gemini; xAI; Groq; OpenRouter/Poolside; Together; llama.cpp; LM Studio; Kimi For Coding; Anthropic's "exceed
+     * context limit" and local servers; DS4; DashScope/Qwen; and two generic wordings.
      */
-    private static final Pattern CONTEXT_OVERFLOW = Pattern.compile(String.join("|", "prompt (is )?too long", // Anthropic,
-                                                                                                              // z.ai,
-                                                                                                              // Ollama
-                                    "prompt exceeds max length", // z.ai CN
-                                    "request_too_large", // Anthropic, request byte size
-                                    "input is too long for requested model", // Bedrock
-                                    "context window", // OpenAI "exceeds the context window", LiteLLM, MiniMax
-                                    "context[_ ]length[_ ]exceeded", "maximum context length", // OpenAI-compatible
-                                    "input token count.*exceeds the maximum", // Gemini
-                                    "maximum prompt length is", // xAI
-                                    "reduce the length", // Groq
-                                    "maximum allowed input length", // OpenRouter/Poolside
-                                    "longer than the model'?s context length", // Together
-                                    "exceeds the available context size", // llama.cpp
-                                    "greater than the context length", // LM Studio
-                                    "exceeded model token limit", // Kimi For Coding
-                                    "exceeds? context", // Anthropic "exceed context limit", local servers
-                                    "the configured context size", // DS4
-                                    "range of input length should be", // DashScope / Qwen
-                                    "token limit exceeded", "too many tokens", // generic
-                                    "max_tokens must be non-negative"), // llama.cpp-shaped local servers
-                                    Pattern.CASE_INSENSITIVE);
+    private static final Pattern CONTEXT_OVERFLOW = Pattern.compile(String.join("|", List.of(
+                                    "max_tokens must be non-negative", "prompt (is )?too long",
+                                    "prompt exceeds max length", "request_too_large",
+                                    "input is too long for requested model", "context window",
+                                    "context[_ ]length[_ ]exceeded", "maximum context length",
+                                    "input token count.*exceeds the maximum", "maximum prompt length is",
+                                    "reduce the length", "maximum allowed input length",
+                                    "longer than the model'?s context length", "exceeds the available context size",
+                                    "greater than the context length", "exceeded model token limit", "exceeds? context",
+                                    "the configured context size", "range of input length should be",
+                                    "token limit exceeded", "too many tokens")), Pattern.CASE_INSENSITIVE);
 
     // A throttle can word itself like an overflow ("Too many tokens, please wait"); compacting would not help it.
     private static final Pattern NOT_OVERFLOW = Pattern.compile("rate limit|too many requests|throttl",

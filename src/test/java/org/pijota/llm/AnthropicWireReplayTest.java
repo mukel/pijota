@@ -403,4 +403,24 @@ class AnthropicWireReplayTest {
         assertFalse(sent.contains("Letmethinkaboutth"), "unsigned thinking stays home: " + sent);
         assertFalse(sent.contains("\"role\":\"assistant\",\"content\":[]"), "and no empty turn is left: " + sent);
     }
+
+    /**
+     * A connection that drops mid-answer ends the stream without message_stop. langchain4j reports nothing then, and
+     * the turn hung until the stall watchdog minutes later; it is a retryable error at once.
+     */
+    @Test
+    void aStreamThatEndsBeforeMessageStopIsARetryableError() throws Exception {
+        wire.replaySse(WireFixture.sseNamed("message_start",
+                                        "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"content\":[],"
+                                                                        + "\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}",
+                                        "content_block_start",
+                                        "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+                                        "content_block_delta",
+                                        "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Half an ans\"}}"));
+
+        var thrown = assertThrows(java.util.concurrent.ExecutionException.class, () -> run());
+
+        assertTrue(org.pijota.util.ErrorUtil.isRetryable(thrown), thrown.toString());
+        assertTrue(thrown.getCause().getMessage().contains("message_stop"), thrown.getCause().getMessage());
+    }
 }

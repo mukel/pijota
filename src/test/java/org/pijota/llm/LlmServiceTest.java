@@ -421,6 +421,22 @@ class LlmServiceTest {
         assertEquals(200, usage.reasoningTokens());
     }
 
+    /** A summarize agent may name a smaller model than the conversation's; the transcript has to fit that one. */
+    @Test
+    void theSummaryTranscriptFitsTheModelThatWritesIt() {
+        var fake = new FakeModel().withContent("summary");
+        var service = serviceWithFake(fake);
+        var history = new ArrayList<Message>();
+        for (int i = 0; i < 200; i++)
+            history.add(new Message.User("message " + i + " " + "x".repeat(3900)));
+
+        service.summarizeWithUsage(history, null, null, null, "xai/grok-code-fast-1", null); // a 32k window
+
+        String sent = fake.requests().getLast().messages().toString();
+        assertTrue(sent.length() < 60_000, "sized to the 32k summarizer, not the main model: " + sent.length());
+        assertTrue(sent.contains("message 199 "), "the newest messages stay");
+    }
+
     @Test
     void abortDoesNotThrowAndCanBeCalledRepeatedly() {
         var service = serviceWithFake(new FakeModel());
@@ -477,7 +493,7 @@ class LlmServiceTest {
 
     // -- fakes --------------------------------------------------------------
 
-    private record FakeRequest(List<Message> messages, List<ToolSpecification> tools) {
+    private record FakeRequest(List<dev.langchain4j.data.message.ChatMessage> messages, List<ToolSpecification> tools) {
     }
 
     private static final class FakeModel implements StreamingChatModel {
@@ -551,7 +567,7 @@ class LlmServiceTest {
 
         @Override
         public void doChat(ChatRequest request, StreamingChatResponseHandler handler) {
-            requests.add(new FakeRequest(List.of(), request.toolSpecifications()));
+            requests.add(new FakeRequest(request.messages(), request.toolSpecifications()));
             if (error != null) {
                 handler.onError(error);
                 return;

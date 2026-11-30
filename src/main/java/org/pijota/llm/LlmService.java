@@ -24,6 +24,7 @@ import dev.langchain4j.model.output.TokenUsage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
@@ -323,6 +324,17 @@ public final class LlmService implements LlmClient {
                 if (u != null)
                     result.setUsage(usageFrom(u));
                 var fr = r.metadata().finishReason();
+                // Gemini ends every answer with a finishReason, so an answer without one was cut off: a dropped
+                // connection reaches the end of the stream like a finished reply, and was taken for one ("ended
+                // without" is retryable). Not the other families: OpenAI-compatible servers often omit it, and the
+                // Anthropic wire format's cut is caught at the transport (see ProviderFactory.anthropicClientBuilder),
+                // since Anthropic-compatible endpoints may leave out stop_reason.
+                if (fr == null && "google".equals(ProviderCatalog.apiType(providerName))) {
+                    if (cancelRef != null)
+                        cancelRef.set(null);
+                    future.completeExceptionally(new IOException(providerName + " stream ended without a stop reason"));
+                    return;
+                }
                 if (fr != null)
                     result.setFinishReason(fr.name());
                 usage.add(result.usage(), ModelRegistry.pricingFor(providerName, modelName));
@@ -469,12 +481,15 @@ public final class LlmService implements LlmClient {
     public SummaryResult summarizeWithUsage(List<Message> toSummarize, String instructions, String previousSummary,
                                     BiConsumer<String, String> onPartial, String modelOverride,
                                     String customSystemPrompt) {
-        // The transcript has to fit the window of the model writing the summary, beside the instructions and the
-        // summary itself: about 3 characters a token, with 20k tokens set aside.
-        long window = ModelRegistry.resolveContextWindow(providerName, modelName);
-        int budget = window > 0
-                                        ? (int) Math.min(Integer.MAX_VALUE, Math.max(20_000, (window - 20_000) * 3))
-                                        : Integer.MAX_VALUE;
+        // The transcript has to fit the window of the model writing the summary (a summarize agent may name another,
+        // smaller one), beside the instructions and the summary itself: 20k tokens set aside, and 2.5 characters a
+        // token, since code and JSON pack tighter than prose.
+        boolean overridden = modelOverride != null && !modelOverride.isEmpty();
+        var writer = overridden
+                                        ? resolveOverride(modelOverride)
+                                        : new ModelRegistry.ProviderModel(providerName, modelName);
+        long window = ModelRegistry.resolveContextWindow(writer.provider(), writer.model());
+        int budget = (int) Math.min(Integer.MAX_VALUE, Math.max(20_000, (window - 20_000) * 5 / 2));
         String prompt = Summarizer.buildSummaryPrompt(toSummarize, instructions, previousSummary, budget);
         String effectiveSystemPrompt = customSystemPrompt != null && !customSystemPrompt.isBlank()
                                         ? customSystemPrompt
@@ -482,9 +497,7 @@ public final class LlmService implements LlmClient {
         // Reuse the main conversation's model handle (same cached, fully-resolved provider+model+key) so
         // summarization works for every provider, notably Codex/OAuth, where re-resolving from modelName alone
         // loses the model. A summarize sub-agent can still force a different model via modelOverride.
-        var model = (modelOverride != null && !modelOverride.isEmpty())
-                                        ? lc4jModelForModel(modelOverride)
-                                        : lc4jModel();
+        var model = overridden ? lc4jModelForModel(modelOverride) : lc4jModel();
         var sysMsg = new Message.System(UUID.randomUUID(), Instant.now(), effectiveSystemPrompt);
         var userMsg = new Message.User(prompt);
         var messages = List.<Message>of(sysMsg, userMsg);
@@ -510,6 +523,13 @@ public final class LlmService implements LlmClient {
     }
 
     private StreamingChatModel lc4jModelForModel(String m) {
+        var target = resolveOverride(m);
+        String key = apiKeyResolver.apply(target.provider());
+        return createModel(target.provider(), target.model(), key != null ? key : "", thinkingLevel);
+    }
+
+    /** The provider and model an override such as a summarize agent's {@code model:} names, completed from this one. */
+    private ModelRegistry.ProviderModel resolveOverride(String m) {
         var pm = ModelRegistry.parseProviderModel(m != null && !m.isEmpty() ? m : null);
         String explicitProvider = pm.provider();
         String requested = pm.model();
@@ -521,11 +541,10 @@ public final class LlmService implements LlmClient {
         var providerModel = ModelRegistry.resolveProviderModel(effectiveProvider, requested, null);
         effectiveProvider = providerModel.provider();
         String effectiveModel = providerModel.model();
+        // Never hand a null or blank model to a provider (Codex 400s on "the 'null' model").
         if (effectiveModel == null || effectiveModel.isBlank())
-            effectiveModel = modelName; // never hand a null/blank model to a provider (e.g. Codex 400s on "the 'null'
-                                        // model")
-        String key = apiKeyResolver.apply(effectiveProvider);
-        return createModel(effectiveProvider, effectiveModel, key != null ? key : "", thinkingLevel);
+            effectiveModel = modelName;
+        return new ModelRegistry.ProviderModel(effectiveProvider, effectiveModel);
     }
 
     public String provider() {

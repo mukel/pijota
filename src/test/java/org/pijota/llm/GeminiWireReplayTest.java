@@ -107,4 +107,16 @@ class GeminiWireReplayTest {
         String sent = wire.lastRequest().body().replaceAll("\\s+", "");
         assertTrue(sent.contains("\"thoughtSignature\":\"sig-g\""), "the call goes back signed: " + sent);
     }
+
+    /** Gemini ends every answer with a finishReason; a stream without one is an answer cut off, not a short one. */
+    @Test
+    void aStreamThatEndsWithoutAFinishReasonIsARetryableError() {
+        wire.replaySse(WireFixture.sse("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Half an ans\"}],\"role\":\"model\"}}]}"));
+
+        var thrown = assertThrows(java.util.concurrent.ExecutionException.class,
+                                        () -> service().streamMessages(List.of(user("hi")), List.of(), (a, b) -> {})
+                                                                        .get(20, TimeUnit.SECONDS));
+
+        assertTrue(org.pijota.util.ErrorUtil.isRetryable(thrown), thrown.toString());
+    }
 }
