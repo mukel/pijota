@@ -31,7 +31,7 @@ public final class CompactionManager {
 
     private volatile int contextWindow;
     private volatile boolean enabled;
-    private final int reserveTokens;
+    private final AppConfig.Reserve reserve;
     private final int keepRecentTokens;
     private final int triggerTokens; // absolute auto-compact threshold; 0 = "near the window" (contextWindow - reserve)
     private final SummaryGenerator summaryGenerator;
@@ -45,7 +45,7 @@ public final class CompactionManager {
         var cfg = config != null ? config : new AppConfig.CompactionConfig();
         this.contextWindow = contextWindow > 0 ? contextWindow : DEFAULT_CONTEXT_WINDOW;
         this.enabled = cfg.enabled();
-        this.reserveTokens = cfg.reserveTokens() > 0 ? cfg.reserveTokens() : DEFAULT_RESERVE_TOKENS;
+        this.reserve = cfg.reserve();
         this.keepRecentTokens = cfg.keepRecentTokens() > 0 ? cfg.keepRecentTokens() : DEFAULT_KEEP_RECENT_TOKENS;
         this.triggerTokens = Math.max(0, cfg.triggerTokens());
         this.summaryGenerator = summaryGenerator;
@@ -74,7 +74,8 @@ public final class CompactionManager {
         int contextTokens = (int) Math.max(realContextTokens, estimateTokens(messages));
         // Auto-compact at the earlier of "near the window" (contextWindow - reserve) and, when set, the absolute
         // trigger_tokens ceiling -- so a 1M-window model can still be held to e.g. 100k.
-        int limit = Math.max(0, contextWindow - reserveTokens);
+        int reserveTokens = reserve.of(contextWindow);
+        int limit = Math.max(0, contextWindow - (reserveTokens > 0 ? reserveTokens : DEFAULT_RESERVE_TOKENS));
         if (triggerTokens > 0)
             limit = Math.min(limit, triggerTokens);
 

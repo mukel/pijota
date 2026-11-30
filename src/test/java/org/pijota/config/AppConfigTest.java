@@ -222,4 +222,25 @@ class AppConfigTest {
         assertNotNull(config.compaction());
         assertFalse(config.compaction().enabled());
     }
+
+    /** The reserve is a token count or a share of the window, and is written back the way it was given. */
+    @Test
+    void compactionReserveTakesTokensOrAShareOfTheWindow(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("settings.json");
+        Files.writeString(file, "{\"compaction\": {\"reserve_tokens\": \"10%\"}}");
+
+        var share = AppConfig.load(file).compaction().reserve();
+        assertEquals(20_000, share.of(200_000));
+        assertEquals(3_276, share.of(32_768));
+
+        AppConfig.load(file).save(file);
+        assertTrue(Files.readString(file).replaceAll("\\s", "").contains("\"reserve_tokens\":\"10%\""),
+                                        Files.readString(file));
+
+        Files.writeString(file, "{\"compaction\": {\"reserve_tokens\": 16384}}");
+        assertEquals(16_384, AppConfig.load(file).compaction().reserve().of(1_000_000), "a count stays a count");
+
+        Files.writeString(file, "{\"compaction\": {\"enabled\": true}}");
+        assertEquals(0, AppConfig.load(file).compaction().reserve().of(200_000), "left out: says nothing, no null");
+    }
 }

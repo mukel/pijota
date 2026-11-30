@@ -54,7 +54,7 @@ When the window fills, the older conversation is summarised and the run continue
 | Setting | Default | Meaning |
 |---|---|---|
 | `compaction.enabled` | `true` | compact automatically |
-| `compaction.reserve_tokens` | `16384` | headroom kept free for the next turn |
+| `compaction.reserve_tokens` | `16384` | headroom kept free for the next turn: tokens, or a share such as `"10%"` |
 | `compaction.keep_recent_tokens` | `20000` | recent conversation left untouched |
 
 `/compact` runs it now; `/branch-summary` summarises the branch without discarding it;

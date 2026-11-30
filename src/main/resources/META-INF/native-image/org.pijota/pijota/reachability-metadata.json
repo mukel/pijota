@@ -674,6 +674,12 @@
       "allDeclaredConstructors": true
     },
     {
+      "type": "org.pijota.config.AppConfig$Reserve",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true,
+      "allDeclaredConstructors": true
+    },
+    {
       "type": "org.pijota.config.PromptGlyphs",
       "allDeclaredFields": true,
       "allDeclaredMethods": true,

@@ -424,4 +424,15 @@ class CompactionManagerTest {
                                             "a tiny conversation must not compact: " + config);
     }
 
+    /** A share of the window keeps the same headroom on every model: 10% of 32k leaves 3k, not half the window. */
+    @Test
+    void aReserveShareIsReadAgainstTheWindow() {
+        var config = new AppConfig.CompactionConfig(true, new AppConfig.Reserve(0, 10), 1, 0);
+        var manager = new CompactionManager(32_768, config, (m, i, p, o) -> summary("s"));
+        var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("a"),
+                                        new Message.User("b"), new Message.User("c")));
+
+        assertFalse(manager.checkAndCompact(messages, 29_000, msgs -> {}).compacted(), "under 90% of the window");
+        assertTrue(manager.checkAndCompact(messages, 29_600, msgs -> {}).compacted(), "past it");
+    }
 }

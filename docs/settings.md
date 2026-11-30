@@ -84,7 +84,7 @@
 |---|---|---|---|
 | `context_files` | boolean | `true` | load `AGENTS.md` (or `CLAUDE.md`), `.pijota/CONTEXT.md` |
 | `compaction.enabled` | boolean | `true` | compact as the window fills |
-| `compaction.reserve_tokens` | integer | `16384` | headroom kept for the next turn |
+| `compaction.reserve_tokens` | integer or `"N%"` | `16384` | headroom kept for the next turn: tokens, or a share of the window |
 | `compaction.keep_recent_tokens` | integer | `20000` | recent conversation left uncompacted |
 | `compaction.trigger_tokens` | integer | `0` | absolute auto-compact threshold; `0` = near the window |
 
@@ -94,7 +94,8 @@
 
 By default auto-compaction fires at `context_window - reserve_tokens`, which on a large (e.g. 1M-token) window is very
 late. Set `trigger_tokens` to compact earlier — the effective threshold is the smaller of the two, so a 1M-window model
-can still be held to, say, 100k.
+can still be held to, say, 100k. A share such as `"reserve_tokens": "10%"` keeps the same headroom on every model: a
+fixed count is half of a 32k window and a rounding error of a 1M one.
 
 ## Extensions
 

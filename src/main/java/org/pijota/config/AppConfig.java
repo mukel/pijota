@@ -3,8 +3,10 @@ package org.pijota.config;
 import org.pijota.util.Platform;
 import org.pijota.util.Util;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonValue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -133,7 +135,7 @@ public record AppConfig(@JsonProperty("default_provider") String defaultProvider
 
     public AppConfig withCompactionEnabled(boolean enabled) {
         var current = compaction != null ? compaction : new CompactionConfig();
-        return toBuilder().compaction(new CompactionConfig(enabled, current.reserveTokens(), current.keepRecentTokens(),
+        return toBuilder().compaction(new CompactionConfig(enabled, current.reserve(), current.keepRecentTokens(),
                                         current.triggerTokens())).build();
     }
 
@@ -330,16 +332,54 @@ public record AppConfig(@JsonProperty("default_provider") String defaultProvider
     }
 
     public record CompactionConfig(@JsonProperty("enabled") boolean enabled,
-                                    @JsonProperty("reserve_tokens") int reserveTokens,
+                                    @JsonProperty("reserve_tokens") Reserve reserve,
                                     @JsonProperty("keep_recent_tokens") int keepRecentTokens,
                                     @JsonProperty("trigger_tokens") int triggerTokens) {
+        public CompactionConfig {
+            reserve = reserve != null ? reserve : new Reserve(0, 0); // left out: the default applies
+        }
+
         public CompactionConfig() {
             this(true, 16384, 20000, 0);
+        }
+
+        public CompactionConfig(boolean enabled, int reserveTokens, int keepRecentTokens, int triggerTokens) {
+            this(enabled, new Reserve(reserveTokens, 0), keepRecentTokens, triggerTokens);
         }
 
         /** Without an absolute trigger: auto-compaction happens near the window, as it did before trigger_tokens. */
         public CompactionConfig(boolean enabled, int reserveTokens, int keepRecentTokens) {
             this(enabled, reserveTokens, keepRecentTokens, 0);
+        }
+    }
+
+    /**
+     * The headroom auto-compaction keeps free: a number of tokens ({@code 16384}) or a share of the context window
+     * ({@code "10%"}). A fixed count fits no window size well -- half of a 32k window, a rounding error of a 1M one --
+     * so the share follows the model, read against its window whenever compaction checks.
+     */
+    public record Reserve(int tokens, int percent) {
+        @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+        static Reserve parse(Object value) {
+            String text = String.valueOf(value).strip();
+            boolean share = text.endsWith("%");
+            try {
+                int n = Integer.parseInt(share ? text.substring(0, text.length() - 1).strip() : text);
+                return share ? new Reserve(0, Math.clamp(n, 0, 90)) : new Reserve(n, 0);
+            } catch (NumberFormatException e) {
+                return new Reserve(0, 0); // unreadable: the default applies
+            }
+        }
+
+        /** As the setting is written: a share as {@code "10%"}, a count as a number. */
+        @JsonValue
+        Object json() {
+            return percent > 0 ? percent + "%" : tokens;
+        }
+
+        /** The tokens this reserve keeps free of {@code contextWindow}; 0 when it says nothing. */
+        public int of(int contextWindow) {
+            return percent > 0 ? (int) ((long) contextWindow * percent / 100) : Math.max(0, tokens);
         }
     }
 }
