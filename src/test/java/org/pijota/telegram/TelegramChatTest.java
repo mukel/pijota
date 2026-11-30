@@ -338,6 +338,7 @@ class TelegramChatTest {
         String reply = api.sent.getLast();
         assertTrue(reply.startsWith("⏹ Stopped."), reply);
         assertTrue(reply.contains("Not sent") && reply.contains("and also this"), reply);
+        assertFalse(reply.contains("Taken back"), "the user had moved on: the first prompt stays");
         assertTrue(ts.session().queuedFollowUps().isEmpty());
     }
 
@@ -394,5 +395,22 @@ class TelegramChatTest {
 
         assertEquals(1, api.sent.stream().filter(m -> m.startsWith("🗜 Context compacted: ")).count(),
                                         api.sent.toString());
+    }
+
+    /** /stop before the model answered takes the prompt out of the conversation, and says so. */
+    @Test
+    void stopBeforeAnAnswerTakesThePromptBack(@TempDir Path tmp) throws Exception {
+        var api = new RecordingApi();
+        var ts = org.pijota.agent.TestSession.in(tmp).build();
+        var chat = new TelegramChat(1L, ts.session(), api, new SettingsManager(new AppConfig(), c -> {}));
+        ts.llm().blockUntilAborted();
+        chat.onText("fix teh bug");
+        org.pijota.testkit.Await.until(ts.session()::isBusy);
+
+        chat.onText("/stop");
+
+        assertTrue(api.sent.getLast().contains("Taken back") && api.sent.getLast().contains("fix teh bug"),
+                                        api.sent.getLast());
+        assertTrue(ts.session().messages().stream().noneMatch(m -> m instanceof org.pijota.messages.Message.User));
     }
 }

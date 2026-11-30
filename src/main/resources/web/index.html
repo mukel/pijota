@@ -1280,7 +1280,12 @@ window.addEventListener("DOMContentLoaded", () => {
   function completeMenu(i) { input.value = menuItems[i].name + " "; hideMenu(); input.focus(); autoGrow(); }
 
   sendBtn.addEventListener("click", send); // always send (never Stop); posts immediately, even mid-stream
-  stopBtn.addEventListener("click", () => postJSON("/interrupt")); // Stop is its own control, above the composer
+  // Stop is its own control, above the composer. Stopped before the model answered, the prompt comes back to be
+  // reworded -- asked for only while the input is empty, and put back only if it still is.
+  stopBtn.addEventListener("click", () => postJSON("/interrupt", { takeBack: input.value.trim() === "" })
+    .then(r => r.status === 200 ? r.json() : null)
+    .then(d => { if (d && d.restore && input.value.trim() === "") { input.value = d.restore; autoGrow(); updateComposer(); input.focus(); } })
+    .catch(() => {}));
   input.addEventListener("input", () => { clearOffer(); autoGrow(); updateMenu(); updateComposer(); });
   window.addEventListener("resize", autoGrow); // reflow the explicit textarea height after rotation/window resizing
   input.addEventListener("keydown", e => {

@@ -270,15 +270,22 @@ public final class TelegramChat implements ChatHandler {
             tg.sendMessage(chatId, "Nothing is running.");
             return;
         }
-        tg.sendMessage(chatId, "⏹ Stopped." + notSentNotice(session.abort()));
+        tg.sendMessage(chatId, "⏹ Stopped." + afterStop(session.abort()));
     }
 
     /**
-     * What a stop left unsent, quoted: messages queued behind the stopped turn are dropped, not run after the next one.
-     * Shortened past Telegram's message size; the user's own messages above still hold the full text.
+     * What a stop did beyond stopping, for its reply. Messages queued behind the turn are dropped, not run after the
+     * next one, and quoted. With none, a prompt the model had not yet answered is taken back out of the conversation
+     * (the TUI puts it back in the editor; here the user's own message above is the copy to resend). Quotes are
+     * shortened past Telegram's message size.
      */
-    static String notSentNotice(Optional<String> notSent) {
-        return notSent.map(text -> "\nNot sent (queued behind it): «" + Util.ellipsize(text, 3500) + "»").orElse("");
+    private String afterStop(Optional<String> notSent) {
+        if (notSent.isPresent())
+            return "\nNot sent (queued behind it): «" + Util.ellipsize(notSent.get(), 3500) + "»";
+        return session.takeBackUnansweredPrompt()
+                                        .map(prompt -> "\n↩️ Taken back, it had no answer yet: «"
+                                                                        + Util.ellipsize(prompt, 3500) + "»")
+                                        .orElse("");
     }
 
     private void undoLastTurn() {
@@ -502,11 +509,11 @@ public final class TelegramChat implements ChatHandler {
         tg.answerCallback(callback.id());
         long messageId = callback.message() != null ? callback.message().messageId() : 0;
         if (ABORT_DATA.equals(callback.data())) {
-            String notSent = session.isBusy() ? notSentNotice(session.abort()) : "";
+            String after = session.isBusy() ? afterStop(session.abort()) : "";
             if (messageId != 0) // strip the Stop button so the interrupted message reads as finished
                 editHtmlOrPlain(messageId, lastSentText.isEmpty() ? "⏹ Stopped." : lastSentText, null);
-            if (!notSent.isEmpty())
-                tg.sendMessage(chatId, notSent.strip());
+            if (!after.isEmpty())
+                tg.sendMessage(chatId, after.strip());
             streamMessageId = null;
             return;
         }

@@ -453,11 +453,19 @@ public final class WebServer implements AutoCloseable {
             return;
         // What was queued behind the stopped turn is not sent: say so, quoting it, and redraw the transcript so its
         // bubbles (shown when it was queued) do not read as sent.
-        session.abort().ifPresent(notSent -> {
+        var notSent = session.abort();
+        notSent.ifPresent(text -> {
             broadcast("history", history());
-            broadcast("status", Map.of("message", "Stopped. Not sent: " + notSent, "alert", true));
+            broadcast("status", Map.of("message", "Stopped. Not sent: " + text, "alert", true));
         });
-        send(ex, 204, "text/plain", new byte[0]);
+        // A stop before the model answered gives the prompt back, to the browser that stopped it and only when its
+        // input box is empty (it says so): the undo redraws everyone's transcript, and the text goes in this response.
+        boolean emptyInput = "true".equals(strField(readBody(ex), "takeBack"));
+        String takenBack = notSent.isEmpty() && emptyInput ? session.takeBackUnansweredPrompt().orElse(null) : null;
+        if (takenBack != null)
+            send(ex, 200, "application/json", Util.MAPPER.writeValueAsBytes(Map.of("restore", takenBack)));
+        else
+            send(ex, 204, "text/plain", new byte[0]);
     }
 
     private void handleAnswer(HttpExchange ex) throws IOException {

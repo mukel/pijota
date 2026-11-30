@@ -163,16 +163,24 @@ public final class PijotaSession implements AutoCloseable {
         return agentLoop.lastAssistantContent();
     }
 
+    /**
+     * Takes the last prompt out of the history and returns it as the user typed it: without any reminder an input
+     * handler appended (plan mode adds one), which is pijota's text, not theirs.
+     */
     public Optional<String> undoLastUserTurn() {
         Optional<String> undone = agentLoop.undoLastUserTurn();
         undone.ifPresent(ignored -> agentLoop.notifyHistoryChanged("undo"));
-        return undone;
+        return undone.map(prompt -> Util.stripSystemReminders(prompt).strip());
     }
 
     /**
      * After an interrupt: the prompt back, undone, if the model had not yet answered it (after opencode). Stopping that
      * early is most likely about the prompt itself -- a typo, a second thought -- and the answer it would have got is
      * gone either way, so the prompt goes back to be reworded rather than staying in the history unanswered.
+     *
+     * <p>
+     * Callers ask only when the user has not moved on: nothing was queued behind the turn, and no draft is being
+     * written that the prompt would land on.
      */
     public Optional<String> takeBackUnansweredPrompt() {
         return agentLoop.lastPromptUnanswered() ? undoLastUserTurn() : Optional.empty();

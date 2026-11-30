@@ -430,4 +430,14 @@ class PijotaSessionTest {
                                         m -> m instanceof Message.User u && u.content().contains("typed while busy")),
                                         "the dropped message never reaches the model");
     }
+
+    /** A prompt comes back as typed: the reminder plan mode appended is pijota's text, not the user's. */
+    @Test
+    void anUndonePromptComesBackWithoutAppendedReminders() throws Exception {
+        var session = createSession(true);
+        session.agentLoop().restoreMessages(List.of(new Message.User(
+                                        "refactor it\n<system-reminder>plan mode: do not edit</system-reminder>")));
+
+        assertEquals(Optional.of("refactor it"), session.undoLastUserTurn());
+    }
 }

@@ -313,6 +313,38 @@ class WebServerTest {
         });
     }
 
+    /**
+     * Stopped before the model answered, the prompt comes back in the response, to the browser that stopped it, and
+     * only when its input box is empty; otherwise it stays in the conversation.
+     */
+    @Test
+    void interruptBeforeAnAnswerGivesThePromptBackToAnEmptyInput() throws Exception {
+        withServer((ts, client, base) -> {
+            for (boolean emptyInput : new boolean[] {false, true}) {
+                ts.llm().blockUntilAborted();
+                client.send(HttpRequest.newBuilder(URI.create(base + "/prompt"))
+                                                .POST(HttpRequest.BodyPublishers.ofString("{\"text\":\"fix teh bug\"}"))
+                                                .build(), HttpResponse.BodyHandlers.ofString());
+                org.pijota.testkit.Await.until(ts.session()::isBusy);
+
+                var resp = client.send(HttpRequest.newBuilder(URI.create(base + "/interrupt"))
+                                                .POST(HttpRequest.BodyPublishers.ofString(
+                                                                                "{\"takeBack\":" + emptyInput + "}"))
+                                                .build(), HttpResponse.BodyHandlers.ofString());
+
+                if (emptyInput) {
+                    assertEquals(200, resp.statusCode());
+                    assertTrue(resp.body().contains("\"restore\":\"fix teh bug\""), resp.body());
+                    assertEquals(1, ts.session().messages().stream().filter(m -> m instanceof Message.User).count(),
+                                                    "this prompt left the conversation; the first one, kept, did not");
+                } else {
+                    assertEquals(204, resp.statusCode(), "a draft in the box: the prompt stays where it is");
+                    assertTrue(ts.session().messages().stream().anyMatch(m -> m instanceof Message.User));
+                }
+            }
+        });
+    }
+
     @Test
     void interruptPostedWhenIdleIsAcceptedAsANoOp() throws Exception {
         withServer((ts, client, base) -> {

@@ -2311,8 +2311,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     /** Puts a withdrawn message back in the editor and says which one it was. */
     private void takeBack(String message, String note) {
-        // As typed: an input handler may have appended a reminder (plan mode does), which is not the user's text.
-        promptEditor.setText(Util.stripSystemReminders(message).strip());
+        promptEditor.setText(message);
         appendPlain(List.of(theme.styled("statusText", note)));
         redrawPrompt();
     }
