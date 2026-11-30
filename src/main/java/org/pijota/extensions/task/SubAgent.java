@@ -1,6 +1,7 @@
 package org.pijota.extensions.task;
 
 import org.pijota.config.ProjectTrust;
+import org.pijota.util.Frontmatter;
 import org.pijota.util.PijotaHome;
 import org.pijota.util.Util;
 
@@ -41,34 +42,16 @@ public record SubAgent(String name, String description, String systemPrompt, Lis
 
     /** Parses an agent's markdown body: optional YAML frontmatter (name, description, model, tools) then the prompt. */
     private static SubAgent parseMarkdown(String content, String defaultName, String source) {
-        String name = defaultName;
-        String description = "";
-        String systemPrompt = content;
-        String model = null;
-        List<String> tools = List.of();
-        if (content.startsWith("---")) {
-            int end = content.indexOf("---", 3);
-            if (end > 0) {
-                String yaml = content.substring(3, end);
-                systemPrompt = content.substring(end + 3).strip();
-                for (String kv : yaml.split("\\R")) {
-                    int colon = kv.indexOf(':');
-                    if (colon < 0)
-                        continue;
-                    String key = kv.substring(0, colon).strip();
-                    String value = kv.substring(colon + 1).strip();
-                    switch (key) {
-                        case "name" -> name = value;
-                        case "description" -> description = value;
-                        // YAML null literals mean "no override"; without this, `model: null` becomes the literal
-                        // string "null" and is sent as the model (e.g. Codex rejects "the 'null' model").
-                        case "model" -> model = yamlNull(value);
-                        case "tools" -> tools = Arrays.stream(value.split("[,;]")).map(String::strip)
-                                                        .filter(s -> !s.isBlank()).toList();
-                    }
-                }
-            }
-        }
+        var parsed = Frontmatter.parse(content);
+        var fields = parsed.fields();
+        String name = fields.getOrDefault("name", defaultName);
+        String description = fields.getOrDefault("description", "");
+        String systemPrompt = parsed.body();
+        // YAML null literals mean "no override"; without this, `model: null` becomes the literal string "null" and is
+        // sent as the model (e.g. Codex rejects "the 'null' model").
+        String model = yamlNull(fields.getOrDefault("model", ""));
+        List<String> tools = Arrays.stream(fields.getOrDefault("tools", "").split("[,;]")).map(String::strip)
+                                        .filter(s -> !s.isBlank()).toList();
         return new SubAgent(name, description, systemPrompt, tools, model, source);
     }
 

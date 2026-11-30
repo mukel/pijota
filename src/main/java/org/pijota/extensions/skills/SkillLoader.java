@@ -1,6 +1,7 @@
 package org.pijota.extensions.skills;
 
 import org.pijota.config.ProjectTrust;
+import org.pijota.util.Frontmatter;
 import org.pijota.util.PijotaHome;
 
 import java.io.IOException;
@@ -35,17 +36,19 @@ public final class SkillLoader {
      * before the user had agreed to anything.
      */
     public static List<Skill> load(String cwd, List<String> explicitPaths) {
+        // First wins, most specific first, as pi and opencode order them: a skill named on the command line, then the
+        // project's (it knows this codebase), then the user's own, then the shipped ones. The user's used to come
+        // first, so a general home skill silently replaced the project's specific one of the same name.
         var skills = new LinkedHashMap<String, Skill>();
-        discoverIn(skills, PijotaHome.resolve("skills"));
-        if (ProjectTrust.isTrusted(cwd))
-            discoverIn(skills, Path.of(cwd, ".pijota", "skills"));
         for (String pathStr : explicitPaths) {
             Path p = Path.of(pathStr);
             if (!p.isAbsolute())
                 p = Path.of(cwd).resolve(p);
             loadSkill(p).ifPresent(s -> skills.putIfAbsent(s.name(), s));
         }
-        // Last, because putIfAbsent means first wins: a user's own skill of the same name must shadow the shipped one.
+        if (ProjectTrust.isTrusted(cwd))
+            discoverIn(skills, Path.of(cwd, ".pijota", "skills"));
+        discoverIn(skills, PijotaHome.resolve("skills"));
         loadBuiltins(skills);
         return new ArrayList<>(skills.values());
     }
@@ -58,8 +61,8 @@ public final class SkillLoader {
                 if (in == null)
                     continue;
                 String raw = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-                var parsed = parseFrontmatter(raw);
-                String description = String.valueOf(parsed.frontmatter().getOrDefault("description", ""));
+                var parsed = Frontmatter.parse(raw);
+                String description = parsed.fields().getOrDefault("description", "");
                 if (!description.isBlank())
                     skills.put(name, new Skill(name, description, parsed.body(), Path.of("(built-in)", name + ".md")));
             } catch (IOException ignored) {
@@ -119,40 +122,11 @@ public final class SkillLoader {
 
     private static Optional<Skill> loadFromFile(Path file, String defaultName) throws IOException {
         String raw = Files.readString(file);
-        var parsed = parseFrontmatter(raw);
-        String name = parsed.frontmatter().containsKey("name")
-                                        ? parsed.frontmatter().get("name").toString()
-                                        : defaultName;
-        String description = parsed.frontmatter().containsKey("description")
-                                        ? parsed.frontmatter().get("description").toString()
-                                        : "";
+        var parsed = Frontmatter.parse(raw);
+        String name = parsed.fields().getOrDefault("name", defaultName);
+        String description = parsed.fields().getOrDefault("description", "");
         if (description.isBlank())
             return Optional.empty();
         return Optional.of(new Skill(name, description, parsed.body(), file));
-    }
-
-    record Parsed(Map<String, Object> frontmatter, String body) {
-    }
-
-    static Parsed parseFrontmatter(String raw) {
-        var frontmatter = new LinkedHashMap<String, Object>();
-        String body = raw;
-        if (raw.stripLeading().startsWith("---")) {
-            int start = raw.indexOf("---") + 3;
-            int end = raw.indexOf("---", start);
-            if (end > start) {
-                body = raw.substring(end + 3);
-                for (String line : raw.substring(start, end).strip().split("\n")) {
-                    int colon = line.indexOf(':');
-                    if (colon > 0) {
-                        String key = line.substring(0, colon).trim();
-                        String value = line.substring(colon + 1).trim();
-                        if (!key.isEmpty() && !value.isEmpty())
-                            frontmatter.put(key, value);
-                    }
-                }
-            }
-        }
-        return new Parsed(frontmatter, body.strip());
     }
 }

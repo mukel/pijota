@@ -1,5 +1,6 @@
 package org.pijota.extensions.prompts;
 
+import org.pijota.util.Frontmatter;
 import org.pijota.util.PijotaHome;
 import org.pijota.util.Util;
 
@@ -7,10 +8,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -40,70 +43,46 @@ public final class PromptTemplateLoader {
         return new ArrayList<>(templates.values());
     }
 
-    /** Replace shell-style variables: {@code $1..$9, $@, $ARGUMENTS}, defaults, {@code ${@:N}}, {@code ${@:N:L}}. */
+    // ${N:-default} / ${@:-default}, then ${@:N} / ${@:N:L}, then $ARGUMENTS / $@ / $1..$9
+    private static final Pattern VARIABLE = Pattern.compile(
+                                    "\\$\\{(\\d+|@|ARGUMENTS):-([^}]*)}|\\$\\{@:(\\d+)(?::(\\d+))?}|\\$(ARGUMENTS|@|[1-9])");
+
+    /**
+     * Replace shell-style variables: {@code $1..$9, $@, $ARGUMENTS}, defaults, {@code ${@:N}}, {@code ${@:N:L}}.
+     *
+     * <p>
+     * In one pass, so an argument is inserted exactly as typed: replaced one kind after another, an argument holding
+     * {@code $2} was substituted again, and the escaping meant for regex replacements doubled every {@code \} and
+     * {@code $} in it ({@code C:\dir} arrived as {@code C:\\dir}).
+     */
     public static String expand(String content, String[] args) {
-        String expanded = content;
+        return VARIABLE.matcher(content).replaceAll(m -> Matcher.quoteReplacement(valueOf(m, args)));
+    }
 
-        expanded = expandDefaults(expanded, args);
-
-        // positional: $1..$9 (do first to avoid re-substitution)
-        for (int i = 0; i < args.length && i < 9; i++) {
-            expanded = expanded.replace("$" + (i + 1), Matcher.quoteReplacement(args[i]));
+    private static String valueOf(MatchResult m, String[] args) {
+        if (m.group(1) != null) { // with a default
+            String value = argument(m.group(1), args);
+            return value.isBlank() ? m.group(2) : value;
         }
-
-        // slice patterns: ${@:N} and ${@:N:L}
-        expanded = expandSlices(expanded, args);
-
-        // $@ and $ARGUMENTS, all args joined with space
-        String allArgs = String.join(" ", args);
-        expanded = expanded.replace("$@", Matcher.quoteReplacement(allArgs));
-        expanded = expanded.replace("$ARGUMENTS", Matcher.quoteReplacement(allArgs));
-
-        return expanded;
+        if (m.group(3) != null) { // a slice, 1-indexed
+            int start = Math.max(0, Integer.parseInt(m.group(3)) - 1);
+            int end = m.group(4) != null ? start + Integer.parseInt(m.group(4)) : args.length;
+            return start >= args.length
+                                            ? ""
+                                            : String.join(" ", Arrays.copyOfRange(args, start,
+                                                                            Math.min(end, args.length)));
+        }
+        String which = m.group(5);
+        boolean missing = Character.isDigit(which.charAt(0)) && Integer.parseInt(which) > args.length;
+        return missing ? m.group() : argument(which, args); // a positional nobody supplied stays as written
     }
 
-    private static final Pattern SLICE = Pattern.compile("\\$\\{@:(\\d+)(?::(\\d+))?\\}");
-    private static final Pattern DEFAULT = Pattern.compile("\\$\\{(\\d+|@|ARGUMENTS):-([^}]*)\\}");
-
-    private static String expandDefaults(String content, String[] args) {
-        Matcher m = DEFAULT.matcher(content);
-        if (!m.find())
-            return content;
-        String allArgs = String.join(" ", args);
-        StringBuilder sb = new StringBuilder();
-        do {
-            String target = m.group(1);
-            String value;
-            if ("@".equals(target) || "ARGUMENTS".equals(target)) {
-                value = allArgs;
-            } else {
-                int idx = Integer.parseInt(target) - 1;
-                value = idx >= 0 && idx < args.length ? args[idx] : "";
-            }
-            m.appendReplacement(sb, Matcher.quoteReplacement(value == null || value.isBlank() ? m.group(2) : value));
-        } while (m.find());
-        m.appendTail(sb);
-        return sb.toString();
-    }
-
-    private static String expandSlices(String content, String[] args) {
-        Matcher m = SLICE.matcher(content);
-        if (!m.find())
-            return content;
-        StringBuilder sb = new StringBuilder();
-        do {
-            int start = Integer.parseInt(m.group(1)) - 1; // 1-indexed
-            int len = m.group(2) != null ? Integer.parseInt(m.group(2)) : args.length - start;
-            if (start < 0)
-                start = 0;
-            int end = Math.min(start + len, args.length);
-            var slice = new ArrayList<String>();
-            for (int i = start; i < end; i++)
-                slice.add(args[i]);
-            m.appendReplacement(sb, Matcher.quoteReplacement(String.join(" ", slice)));
-        } while (m.find());
-        m.appendTail(sb);
-        return sb.toString();
+    /** {@code @} or {@code ARGUMENTS} for all of them, else the 1-indexed one; "" past the end. */
+    private static String argument(String which, String[] args) {
+        if (which.equals("@") || which.equals("ARGUMENTS"))
+            return String.join(" ", args);
+        int index = Integer.parseInt(which) - 1;
+        return index >= 0 && index < args.length && args[index] != null ? args[index] : "";
     }
 
     /** Parse shell-style quoted arguments, same as Pi's parseCommandArgs. */
@@ -125,9 +104,9 @@ public final class PromptTemplateLoader {
                     inDouble = false;
                 else
                     current.append(c);
-            } else if (c == '\'') {
-                inSingle = true;
-            } else if (c == '"') {
+            } else if (c == '\'' && current.isEmpty()) { // a quote opens a word, it does not sit inside one:
+                inSingle = true; // "doesn't" is a word, not the start of a quoted string
+            } else if (c == '"' && current.isEmpty()) {
                 inDouble = true;
             } else if (c == ' ' || c == '\t' || c == '\n') {
                 if (!current.isEmpty()) {
@@ -184,14 +163,14 @@ public final class PromptTemplateLoader {
                 return Optional.empty();
 
             String raw = Files.readString(path);
-            var parsed = parseFrontmatter(raw);
-            String description = parsed.frontmatter().getOrDefault("description", "").toString();
+            var parsed = Frontmatter.parse(raw);
+            String description = parsed.fields().getOrDefault("description", "");
             if (description.isBlank()) {
                 // fall back to first non-empty line of body, truncated to 60 chars
                 String firstLine = parsed.body().lines().filter(l -> !l.isBlank()).findFirst().orElse("");
                 description = Util.ellipsize(firstLine, 60);
             }
-            String argumentHint = parsed.frontmatter().getOrDefault("argument-hint", "").toString();
+            String argumentHint = parsed.fields().getOrDefault("argument-hint", "");
             if (argumentHint.isBlank())
                 argumentHint = null;
 
@@ -199,48 +178,5 @@ public final class PromptTemplateLoader {
         } catch (IOException e) {
             return Optional.empty();
         }
-    }
-
-    // ---- minimal YAML frontmatter parser ----
-
-    record Parsed(Map<String, String> frontmatter, String body) {
-    }
-
-    static Parsed parseFrontmatter(String raw) { // package-private for tests
-        var frontmatter = new LinkedHashMap<String, String>();
-        if (!raw.stripLeading().startsWith("---"))
-            return new Parsed(frontmatter, raw.strip());
-        int start = raw.indexOf("---") + 3;
-        int end = raw.indexOf("---", start);
-        if (end <= start)
-            return new Parsed(frontmatter, raw.strip());
-
-        for (String line : raw.substring(start, end).strip().split("\n"))
-            putField(frontmatter, line);
-        return new Parsed(frontmatter, raw.substring(end + 3).strip());
-    }
-
-    /**
-     * One {@code key: value} line of frontmatter, or nothing when the line is not one.
-     *
-     * <p>
-     * Emptiness is judged before the quotes come off, which is what keeps {@code key: ""} a deliberate empty value
-     * rather than a line that says nothing: strip first and it would be indistinguishable from {@code key:}.
-     */
-    private static void putField(Map<String, String> into, String line) {
-        int colon = line.indexOf(':');
-        if (colon <= 0)
-            return;
-        String key = line.substring(0, colon).trim();
-        String value = line.substring(colon + 1).trim();
-        if (key.isEmpty() || value.isEmpty())
-            return;
-        into.put(key, unquote(value));
-    }
-
-    private static String unquote(String value) {
-        boolean quoted = value.length() >= 2 && ((value.startsWith("\"") && value.endsWith("\""))
-                                        || (value.startsWith("'") && value.endsWith("'")));
-        return quoted ? value.substring(1, value.length() - 1) : value;
     }
 }

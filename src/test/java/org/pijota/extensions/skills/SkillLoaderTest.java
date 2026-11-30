@@ -106,43 +106,6 @@ class SkillLoaderTest {
     }
 
     @Test
-    void parseFrontmatterWithValidYaml() {
-        var result = SkillLoader.parseFrontmatter(
-                                        "---\nname: myskill\ndescription: does things\n---\n\nskill body here");
-        assertEquals("myskill", result.frontmatter().get("name"));
-        assertEquals("does things", result.frontmatter().get("description"));
-        assertEquals("skill body here", result.body());
-    }
-
-    @Test
-    void parseFrontmatterWithoutFrontmatter() {
-        var result = SkillLoader.parseFrontmatter("just plain text\nno frontmatter");
-        assertTrue(result.frontmatter().isEmpty());
-        assertEquals("just plain text\nno frontmatter", result.body());
-    }
-
-    @Test
-    void parseFrontmatterEmpty() {
-        var result = SkillLoader.parseFrontmatter("");
-        assertTrue(result.frontmatter().isEmpty());
-        assertEquals("", result.body());
-    }
-
-    @Test
-    void parseFrontmatterOnlySeparators() {
-        var result = SkillLoader.parseFrontmatter("---\n---");
-        assertTrue(result.frontmatter().isEmpty());
-        assertEquals("", result.body());
-    }
-
-    @Test
-    void parseFrontmatterEmptyValueSkipped() {
-        var result = SkillLoader.parseFrontmatter("---\nname: \ndescription: test\n---\nbody");
-        assertFalse(result.frontmatter().containsKey("name"));
-        assertEquals("test", result.frontmatter().get("description"));
-    }
-
-    @Test
     void buildPromptWithSkills() {
         var skill = new SkillLoader.Skill("test", "A test skill", "skill content", null);
         var prompt = SkillLoader.buildPrompt(List.of(skill));
@@ -184,5 +147,24 @@ class SkillLoaderTest {
         var a = new SkillLoader.Skill("n", "d", "c", null);
         var b = new SkillLoader.Skill("n", "d", "c", null);
         assertEquals(a, b);
+    }
+
+    /** The project's skill knows this codebase; a general one of the same name in ~/.pijota must not replace it. */
+    @Test
+    void aProjectSkillShadowsTheUsersOfTheSameName(@TempDir Path cwd) throws Exception {
+        ProjectTrust.resolve(cwd.toString(), true);
+        Path project = Files.createDirectories(cwd.resolve(".pijota/skills"));
+        Path home = Files.createDirectories(org.pijota.util.PijotaHome.resolve("skills"));
+        Files.writeString(project.resolve("shadow-test.md"),
+                                        "---\nname: shadow-test\ndescription: project\n---\nbody\n");
+        Path homeSkill = Files.writeString(home.resolve("shadow-test.md"),
+                                        "---\nname: shadow-test\ndescription: home\n---\nbody\n");
+        try {
+            var skills = SkillLoader.load(cwd.toString(), List.of());
+
+            assertEquals("project", SkillLoader.findByName(skills, "shadow-test").description());
+        } finally {
+            Files.deleteIfExists(homeSkill);
+        }
     }
 }
