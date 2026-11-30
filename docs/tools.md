@@ -26,7 +26,7 @@ cost in the window.
 | `grep` | search file contents, with paths and line numbers |
 | `bash` | run a shell command; see [shell settings](settings.md#shell) |
 | `webfetch` | fetch a URL as markdown, text or html |
-| `websearch` | search the web; needs `EXA_API_KEY` or `PARALLEL_API_KEY` |
+| `websearch` | search the web: Exa or Parallel when their key is set, else DuckDuckGo; the next one is tried when one fails |
 | `question` | ask the user and wait for the answer |
 
 ## From extensions

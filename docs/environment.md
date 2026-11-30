@@ -43,7 +43,8 @@ Frontends and tools:
 |---|---|
 | `TELEGRAM_BOT_TOKEN` | required by `pj telegram` |
 | `TELEGRAM_CHAT_ID` | restricts the bot to one chat |
-| `EXA_API_KEY`, `PARALLEL_API_KEY` | `websearch` backends |
+| `EXA_API_KEY`, `PARALLEL_API_KEY` | `websearch` backends, used when set; DuckDuckGo needs no key |
+| `PIJOTA_WEBSEARCH_PROVIDER` | `websearch` backend to try first: `exa`, `parallel` or `ddg` |
 
 ## Set by pijota
 

@@ -581,4 +581,69 @@ class WebsearchToolTest {
         assertFalse(result.isError());
         assertFalse(result.content().isBlank());
     }
+
+    /**
+     * A key set is a backend to use: setting EXA_API_KEY did nothing unless the backend was also chosen by name. The
+     * chosen one goes first (pijota's name, or opencode's, which pijota read first), then keyed ones, then keyless DDG.
+     */
+    @Test
+    void backendsAreTheChosenOneThenEveryKeyedOneThenDuckDuckGo() {
+        assertEquals(List.of("ddg"), WebsearchTool.backends(name -> null));
+        assertEquals(List.of("exa", "parallel", "ddg"), WebsearchTool
+                                        .backends(Map.of("EXA_API_KEY", "k", "PARALLEL_API_KEY", "k")::get));
+        assertEquals(List.of("parallel", "exa", "ddg"), WebsearchTool.backends(
+                                        Map.of("PIJOTA_WEBSEARCH_PROVIDER", "parallel", "EXA_API_KEY", "k")::get));
+        assertEquals(List.of("exa", "ddg"), WebsearchTool.backends(Map.of("OPENCODE_WEBSEARCH_PROVIDER", "exa")::get),
+                                        "the old name still chooses");
+        assertEquals(List.of("ddg"), WebsearchTool.backends(Map.of("PIJOTA_WEBSEARCH_PROVIDER", "bing")::get),
+                                        "an unknown name is ignored");
+    }
+
+    /**
+     * One backend failing is no reason the search should: the next one answers, and only if all fail is it an error.
+     */
+    @Test
+    void aFailingBackendFallsThroughToTheNext() {
+        var hit = new SearchResult("Title", "https://example.com", "snippet");
+        var tool = new WebsearchTool() {
+            @Override
+            List<String> backends() {
+                return List.of("exa", "ddg");
+            }
+
+            @Override
+            List<SearchResult> exaSearch(String query, int numResults) {
+                throw new IllegalStateException("out of credit");
+            }
+
+            @Override
+            List<SearchResult> ddgSearch(String query, int numResults) {
+                return List.of(hit);
+            }
+        };
+        var result = run(tool, Map.of("query", "pijota"), "/cwd");
+        assertFalse(result.isError(), result.content());
+        assertTrue(result.content().contains("https://example.com"), result.content());
+
+        var allFail = new WebsearchTool() {
+            @Override
+            List<String> backends() {
+                return List.of("exa", "ddg");
+            }
+
+            @Override
+            List<SearchResult> exaSearch(String query, int numResults) {
+                throw new IllegalStateException("out of credit");
+            }
+
+            @Override
+            List<SearchResult> ddgSearch(String query, int numResults) {
+                throw new IllegalStateException("blocked");
+            }
+        };
+        var failed = run(allFail, Map.of("query", "pijota"), "/cwd");
+        assertTrue(failed.isError());
+        assertTrue(failed.content().contains("exa: out of credit") && failed.content().contains("ddg: blocked"),
+                                        failed.content());
+    }
 }

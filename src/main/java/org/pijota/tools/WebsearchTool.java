@@ -20,9 +20,12 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /** Searches the web for what the model's training data cannot know. */
@@ -77,20 +80,61 @@ public class WebsearchTool implements Tool {
                     return ToolResult.error("No query provided");
 
                 int numResults = Math.max(1, args.getInt("numResults", DEFAULT_NUM_RESULTS));
-
-                String provider = System.getenv().getOrDefault("OPENCODE_WEBSEARCH_PROVIDER", "ddg");
-                List<SearchResult> results = switch (provider) {
-                    case "exa" -> exaSearch(query, numResults);
-                    case "parallel" -> parallelSearch(query, numResults);
-                    default -> ddgSearch(query, numResults);
-                };
-
-                return buildResult(results, query);
+                // Each backend in turn until one answers: DuckDuckGo is a scraped page, and a key can be out of
+                // credit, so one failing is no reason the search should.
+                var failures = new ArrayList<String>();
+                for (String backend : backends()) {
+                    try {
+                        return buildResult(search(backend, query, numResults), query);
+                    } catch (Exception e) {
+                        log.warn("websearch via {} failed: {}", backend, ErrorUtil.message(e));
+                        failures.add(backend + ": " + ErrorUtil.message(e));
+                    }
+                }
+                return ToolResult.error("Search error: " + String.join("; ", failures));
             } catch (Exception e) {
-                log.warn("websearch failed: {}", ErrorUtil.message(e));
                 return ToolResult.error("Search error: " + e.getMessage());
             }
         });
+    }
+
+    /**
+     * The backends to try, in order: the one chosen ({@code PIJOTA_WEBSEARCH_PROVIDER}, or opencode's name for it,
+     * which pijota read first), then each one whose key is set, then DuckDuckGo, which needs none. Setting EXA_API_KEY
+     * used to do nothing unless the backend was also chosen by name.
+     */
+    static List<String> backends(Function<String, String> env) {
+        var order = new LinkedHashSet<String>();
+        for (String name : new String[] {"PIJOTA_WEBSEARCH_PROVIDER", "OPENCODE_WEBSEARCH_PROVIDER"}) {
+            String chosen = env.apply(name);
+            chosen = chosen == null ? "" : chosen.strip().toLowerCase(Locale.ROOT);
+            if (BACKENDS.contains(chosen))
+                order.add(chosen);
+        }
+        if (hasText(env.apply("EXA_API_KEY")))
+            order.add("exa");
+        if (hasText(env.apply("PARALLEL_API_KEY")))
+            order.add("parallel");
+        order.add("ddg");
+        return List.copyOf(order);
+    }
+
+    List<String> backends() {
+        return backends(System::getenv);
+    }
+
+    private static final List<String> BACKENDS = List.of("exa", "parallel", "ddg");
+
+    private static boolean hasText(String s) {
+        return s != null && !s.isBlank();
+    }
+
+    List<SearchResult> search(String backend, String query, int numResults) throws Exception {
+        return switch (backend) {
+            case "exa" -> exaSearch(query, numResults);
+            case "parallel" -> parallelSearch(query, numResults);
+            default -> ddgSearch(query, numResults);
+        };
     }
 
     static Tool.ToolResult buildResult(List<SearchResult> results, String query) throws IOException {
@@ -152,8 +196,8 @@ public class WebsearchTool implements Tool {
 
     List<SearchResult> exaSearch(String query, int numResults) throws Exception {
         String key = System.getenv("EXA_API_KEY");
-        if (key == null || key.isBlank())
-            return ddgSearch(query, numResults);
+        if (!hasText(key))
+            throw new IllegalStateException("EXA_API_KEY is not set");
 
         String body = String.format("""
                                         {"query":"%s","numResults":%d,"type":"auto","contents":{"text":true}}""",
@@ -200,8 +244,8 @@ public class WebsearchTool implements Tool {
 
     List<SearchResult> parallelSearch(String query, int numResults) throws Exception {
         String key = System.getenv("PARALLEL_API_KEY");
-        if (key == null || key.isBlank())
-            return ddgSearch(query, numResults);
+        if (!hasText(key))
+            throw new IllegalStateException("PARALLEL_API_KEY is not set");
 
         String body = String.format("""
                                         {"objective":"%s","search_queries":["%s"]}""",
