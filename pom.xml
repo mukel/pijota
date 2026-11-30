@@ -64,7 +64,7 @@
     <jackson.version>2.22.1</jackson.version>
     <jline.version>4.3.1</jline.version>
     <junit.version>6.1.2</junit.version>
-    <langchain4j.version>1.18.1</langchain4j.version>
+    <langchain4j.version>1.24.0</langchain4j.version>
     <slf4j.version>2.0.18</slf4j.version>
     <!-- logback 1.6.x still targets slf4j 2.0.18, so this pair stays consistent; slf4j 2.1.0 is
          alpha-only, which is why slf4j.version does not move with it -->
