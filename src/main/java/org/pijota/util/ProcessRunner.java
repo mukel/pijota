@@ -11,6 +11,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -453,12 +456,24 @@ public final class ProcessRunner {
         return Thread.ofPlatform().daemon().name("pijota-stream-capture").start(() -> {
             try (stream) {
                 byte[] buf = new byte[8192];
+                // One decoder for the whole stream: a read can end inside a multi-byte character, and decoding each
+                // read alone turned both halves into U+FFFD. The decoder holds the partial bytes for the next read.
+                var decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPLACE)
+                                                .onUnmappableCharacter(CodingErrorAction.REPLACE);
+                var bytes = ByteBuffer.allocate(buf.length * 2);
+                var chars = CharBuffer.allocate(buf.length * 2);
                 int read;
                 while ((read = stream.read(buf)) != -1) {
                     capture.write(buf, read);
                     if (chunkHandler != null) {
+                        bytes.put(buf, 0, read).flip();
+                        decoder.decode(bytes, chars, false);
+                        bytes.compact();
+                        String chunk = chars.flip().toString();
+                        chars.clear();
                         try {
-                            chunkHandler.accept(new String(buf, 0, read, StandardCharsets.UTF_8));
+                            if (!chunk.isEmpty())
+                                chunkHandler.accept(chunk);
                         } catch (Exception e) {
                             log.debug("stdout chunk handler threw, dropping a chunk: {}", e.toString());
                         }
@@ -521,32 +536,56 @@ public final class ProcessRunner {
 
     // -- capture buffer (thread-safe, bounded) --
 
+    /**
+     * Holds at most {@code maxBytes} of a stream: its first half and its last half. The start of a command's output
+     * says what ran and the end says how it ended -- the failing test, the compiler error, the exit cause -- so a cap
+     * that kept only the start dropped exactly the part worth reading.
+     */
     private static final class CaptureBuffer {
-        private final int maxBytes;
-        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        private volatile boolean truncated;
+        private final ByteArrayOutputStream head = new ByteArrayOutputStream();
+        private final int headBytes;
+        private final byte[] tail; // a ring once full; tailStart is its oldest byte
+        private int tailStart;
+        private int tailLength;
+        private long dropped;
 
         CaptureBuffer(int maxBytes) {
-            this.maxBytes = Math.max(4096, maxBytes);
+            int max = Math.max(4096, maxBytes);
+            this.headBytes = max / 2;
+            this.tail = new byte[max - headBytes];
         }
 
         synchronized void write(byte[] buf, int len) {
-            int remaining = maxBytes - bytes.size();
-            if (remaining <= 0) {
-                truncated = true;
-                return;
+            int toHead = Math.min(len, headBytes - head.size());
+            head.write(buf, 0, toHead);
+            for (int i = toHead; i < len; i++) {
+                if (tailLength < tail.length) {
+                    tail[(tailStart + tailLength++) % tail.length] = buf[i];
+                } else { // full: the oldest byte makes way
+                    tail[tailStart] = buf[i];
+                    tailStart = (tailStart + 1) % tail.length;
+                    dropped++;
+                }
             }
-            bytes.write(buf, 0, Math.min(len, remaining));
-            if (len > remaining)
-                truncated = true;
         }
 
         synchronized String text() {
-            return bytes.toString(StandardCharsets.UTF_8);
+            var last = new byte[tailLength];
+            for (int i = 0; i < tailLength; i++)
+                last[i] = tail[(tailStart + i) % tail.length];
+            if (dropped == 0) { // nothing lost: one decode, so a character split across the halves stays whole
+                var all = new ByteArrayOutputStream(head.size() + last.length);
+                all.writeBytes(head.toByteArray());
+                all.writeBytes(last);
+                return all.toString(StandardCharsets.UTF_8);
+            }
+            return head.toString(StandardCharsets.UTF_8) + "\n\n[... "
+                                            + Util.formatSize((int) Math.min(dropped, Integer.MAX_VALUE))
+                                            + " of output omitted ...]\n\n" + new String(last, StandardCharsets.UTF_8);
         }
 
         boolean truncated() {
-            return truncated;
+            return dropped > 0;
         }
     }
 }

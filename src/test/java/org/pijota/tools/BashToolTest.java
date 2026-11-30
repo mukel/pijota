@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -193,13 +194,38 @@ class BashToolTest {
         assertEquals("(no output)", result.content());
     }
 
+    /** A long build's verdict is at its end: the model sees the head and the tail, and where the rest was saved. */
     @Test
-    void executeTruncatedOutput() {
-        var tool = new BashTool("/bin/bash", null, fakeExecutor("x".repeat(200), 0, false, true));
-        var result = run(tool, Map.of("command", "cat large"), "/tmp");
-        assertFalse(result.isError());
-        assertTrue(result.content().contains("truncated"));
+    void longOutputKeepsItsHeadAndItsTail() {
+        String output = "BUILD STARTED\n" + "compiling...\n".repeat(30_000) + "FAILED: 3 tests, see above\n";
+        var tool = new BashTool("/bin/bash", null, fakeExecutor(output, 1, false, false));
+
+        var result = run(tool, Map.of("command", "mvn test"), "/tmp");
+
+        assertTrue(result.content().length() < output.length());
+        assertTrue(result.content().startsWith("BUILD STARTED"));
+        assertTrue(result.content().contains("FAILED: 3 tests, see above"), "the verdict at the end survives");
+        assertTrue(result.content().contains("[Command exited with code 1]"));
+        assertTrue(result.content().contains("Full output: " + result.details().get("outputPath")),
+                                        "and the model is told where the rest is");
         assertEquals(true, result.details().get("truncated"));
+    }
+
+    /** A timeout of 0 (or 0.5, which reads as 0) means "no particular limit"; it used to fail as "interrupted". */
+    @Test
+    void aZeroTimeoutRunsWithTheDefault() {
+        var timeouts = new ArrayList<Duration>();
+        BashTool.CommandExecutor executor = (cmd, dir, timeout, maxBytes, redirectError, env, onStart, onOutput,
+                                        detachSignal) -> {
+            timeouts.add(timeout);
+            return new ProcessRunner.Result(0, "ok", "", false, false);
+        };
+        var tool = new BashTool("/bin/bash", null, executor);
+
+        var result = run(tool, Map.of("command", "true", "timeout", 0), "/tmp");
+
+        assertFalse(result.isError(), result.content());
+        assertEquals(Duration.ofSeconds(120), timeouts.getFirst());
     }
 
     @Test

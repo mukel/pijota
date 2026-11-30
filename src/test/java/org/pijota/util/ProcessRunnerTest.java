@@ -397,4 +397,39 @@ class ProcessRunnerTest {
                                         .redirectErrorStream(true).run();
         assertTrue(result.stdout().contains("got:hello"), result.stdout());
     }
+
+    /** Past the cap, the first and the last halves are kept: how it started and how it ended. */
+    @Test
+    void anOverlongOutputKeepsItsStartAndItsEnd() throws Exception {
+        var result = ProcessRunner.command("/bin/sh", "-c", "echo START; seq 1 20000; echo THE-END")
+                                        .maxOutputBytes(4096).run();
+
+        assertTrue(result.outputTruncated());
+        assertTrue(result.stdout().startsWith("START"), result.stdout().substring(0, 40));
+        assertTrue(result.stdout().strip().endsWith("THE-END"), "the end is what says how it went");
+        assertTrue(result.stdout().contains("of output omitted"));
+        assertTrue(result.stdout().length() < 4096 + 100);
+    }
+
+    @Test
+    void anOutputWithinTheCapIsKeptWhole() throws Exception {
+        var result = ProcessRunner.command("/bin/sh", "-c", "seq 1 500").maxOutputBytes(4096).run();
+
+        assertFalse(result.outputTruncated());
+        assertEquals(500, result.stdout().lines().count());
+    }
+
+    /**
+     * A read can end inside a multi-byte character; decoded per read, both halves became U+FFFD. One large write of
+     * 9-byte groups, so the 8 KB reads must split characters.
+     */
+    @Test
+    void streamedChunksNeverSplitACharacter() throws Exception {
+        var chunks = new StringBuilder();
+        var result = ProcessRunner.command("/bin/sh", "-c", "printf 'é€😀%.0s' $(seq 1 3000)")
+                                        .onStdoutChunk(chunks::append).maxOutputBytes(1 << 20).run();
+
+        assertFalse(chunks.toString().contains("\uFFFD"), "a character split between reads was mangled");
+        assertTrue(result.stdout().equals(chunks.toString()), "the chunks reassemble to the output");
+    }
 }

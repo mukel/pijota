@@ -26,7 +26,10 @@ public final class BashTool implements Tool, Tool.Detachable {
     private static final Logger log = LoggerFactory.getLogger(BashTool.class);
 
     private static final long DEFAULT_TIMEOUT_SECONDS = 120;
-    private static final int MAX_OUTPUT_BYTES = 100_000;
+    /** What the model is shown of the output: its head and its tail, with the saved file named in between. */
+    private static final int MAX_OUTPUT_CHARS = ToolOutputStore.DEFAULT_MAX_CHARS;
+    /** What is kept in memory and saved, head and tail again past it: a build log, not an unbounded stream. */
+    private static final int CAPTURE_BYTES = 8 * 1024 * 1024;
     private static final int PREVIEW_LINES = 20;
     private static final int PREVIEW_HEAD_LINES = 10;
     private static final int PREVIEW_TAIL_LINES = 10;
@@ -54,7 +57,7 @@ public final class BashTool implements Tool, Tool.Detachable {
      * the adopted job's buffer after a detach) and keeps a bounded tail so detach can report the output so far.
      */
     private static final class SwitchableSink implements Consumer<String> {
-        private static final int TAIL_CHARS = MAX_OUTPUT_BYTES;
+        private static final int TAIL_CHARS = MAX_OUTPUT_CHARS;
         private volatile Consumer<String> delegate;
         private final StringBuilder tail = new StringBuilder(); // guarded by this
 
@@ -193,14 +196,17 @@ public final class BashTool implements Tool, Tool.Detachable {
                 if (!Files.isDirectory(workdir))
                     return ToolResult.error("Working directory does not exist: " + workdir);
 
-                // Timeout in SECONDS (pi-compatible)
+                // Timeout in SECONDS (pi-compatible). Zero, a fraction that truncates to it, or a negative number is a
+                // model asking for "no particular limit", not for a command that may not run at all.
                 long timeoutSeconds = args.getLong("timeout", DEFAULT_TIMEOUT_SECONDS);
+                if (timeoutSeconds <= 0)
+                    timeoutSeconds = DEFAULT_TIMEOUT_SECONDS;
 
                 String fullCmd = shellPrefix != null ? shellPrefix + "\n" + command : command;
                 Map<String, String> environment = environmentSupplier.get();
 
                 var result = commandExecutor.execute(List.of(shellPath, Platform.shellCommandFlag(shellPath), fullCmd),
-                                                workdir, Duration.ofSeconds(timeoutSeconds), MAX_OUTPUT_BYTES, true,
+                                                workdir, Duration.ofSeconds(timeoutSeconds), CAPTURE_BYTES, true,
                                                 environment, p -> currentProcess = p, outputSink, signal);
 
                 if (result.detached())
@@ -214,22 +220,25 @@ public final class BashTool implements Tool, Tool.Detachable {
                     output += "\n[Command timed out after " + timeoutSeconds + " seconds]";
                 }
 
-                if (result.outputTruncated()) {
-                    output += "\n[Output truncated at " + (MAX_OUTPUT_BYTES / 1024) + "KB]";
-                    details.put("truncated", true);
-                    details.put("maxChars", MAX_OUTPUT_BYTES);
-                }
-
                 if (!result.timedOut() && result.exitCode() != 0) {
                     output += "\n[Command exited with code " + result.exitCode() + "]";
                 }
 
+                String outputPath = null;
                 if (!output.isBlank()) {
                     try {
-                        details.put("outputPath", ToolOutputStore.save(output, "bash-").toString());
+                        outputPath = ToolOutputStore.save(output, "bash-").toString();
+                        details.put("outputPath", outputPath);
                     } catch (IOException e) {
                         log.debug("Could not persist bash output to a file: {}", e.getMessage());
                     }
+                }
+                // Head and tail, not head alone: a long build's verdict is at its end.
+                if (result.outputTruncated() || output.length() > MAX_OUTPUT_CHARS) {
+                    output = Util.truncateHeadTail(output, MAX_OUTPUT_CHARS, outputPath); // no-op if only the capture
+                                                                                          // cut
+                    details.put("truncated", true);
+                    details.put("maxChars", MAX_OUTPUT_CHARS);
                 }
 
                 if (result.timedOut() || result.exitCode() != 0)
