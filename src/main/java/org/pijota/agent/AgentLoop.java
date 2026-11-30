@@ -53,6 +53,9 @@ public final class AgentLoop implements AgentContext {
     // prompt) concurrently with the turn thread draining them. See sendUserMessage / drainAndProcess.
     private final List<String> steeringMessages = Collections.synchronizedList(new ArrayList<>());
     private final List<String> followUpMessages = Collections.synchronizedList(new ArrayList<>());
+    // Re-prompts an extension generated (a goal loop's continuation). Kept apart from what the user typed: they are not
+    // the user's to see queued, withdraw with /undo, or get back in the editor when a stop drops them.
+    private final List<String> generatedFollowUps = Collections.synchronizedList(new ArrayList<>());
     // Context-only custom messages queued while a turn/compaction owns the history; flushed at the first safe point
     // (after a turn's tool results, at turn end, when a manual compaction finishes, on settle). See addCustomMessage.
     private final List<Message.Custom> pendingCustomMessages = new ArrayList<>();
@@ -458,6 +461,8 @@ public final class AgentLoop implements AgentContext {
             flushPendingCustomMessages(); // abort is a terminal path too: nothing queued may be lost
             result.complete(history.mutableSnapshot());
         }
+        // After TurnEnd, so a re-prompt queued in reaction to the stop goes too: a stopped loop does not resume itself.
+        generatedFollowUps.clear();
     }
 
     @Override
@@ -495,9 +500,9 @@ public final class AgentLoop implements AgentContext {
      * a person does it.
      */
     private void queueGeneratedFollowUp(String content) {
-        synchronized (followUpMessages) {
-            if (!followUpMessages.contains(content))
-                followUpMessages.add(content);
+        synchronized (generatedFollowUps) {
+            if (!generatedFollowUps.contains(content))
+                generatedFollowUps.add(content);
         }
     }
 
@@ -800,8 +805,11 @@ public final class AgentLoop implements AgentContext {
 
     private void processFollowUp(CompletableFuture<List<Message>> result, int turn) {
         flushPendingCustomMessages(); // the turn ended without tool calls; nothing can strand them between call/result
-        if (!followUpMessages.isEmpty() && !aborted.get()) {
-            drainAndProcess(followUpMessages);
+        if ((!followUpMessages.isEmpty() || !generatedFollowUps.isEmpty()) && !aborted.get()) {
+            // Said when sent, not when typed: until now the message could still be withdrawn or dropped by a stop.
+            for (String typed : drainAndProcess(followUpMessages))
+                fireEvent(new AgentEvent.FollowUpSent(typed));
+            drainAndProcess(generatedFollowUps);
             runLoopRecursive(result, turn + 1);
         } else {
             completeTurn(result, history.mutableSnapshot());
@@ -813,10 +821,12 @@ public final class AgentLoop implements AgentContext {
      * reminder and inline-bash expansion reach a message typed mid-turn too. Filtered now, not when queued: until it
      * runs, a queued message can be withdrawn back into the editor, and the user must get back what they typed.
      */
-    private void drainAndProcess(List<String> list) {
-        for (String msg : drain(list)) {
+    private List<String> drainAndProcess(List<String> list) {
+        var drained = drain(list);
+        for (String msg : drained) {
             addUserMessage(new Message.User(extensionRegistry != null ? extensionRegistry.filterInput(msg) : msg));
         }
+        return drained;
     }
 
     /** Atomic snapshot+clear, so a concurrent background add() is never lost or double-read. */

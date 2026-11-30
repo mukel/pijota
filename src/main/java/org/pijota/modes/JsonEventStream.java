@@ -74,6 +74,7 @@ public final class JsonEventStream {
                 of("compaction", "reason", reason, "oldMessageCount", oldCount, "estimatedChars", chars,
                                                 "estimatedTokens", tokens, "summary", summary);
             case AgentEvent.HistoryChanged(var reason) -> of("history_changed", "reason", reason);
+            case AgentEvent.FollowUpSent(var text) -> of("follow_up_sent", "text", text);
             case AgentEvent.CustomMessage(var msg) ->
                 of("custom", "customType", msg.customType(), "content", msg.content());
             case AgentEvent.Error(var t) -> of("error", "message", ErrorUtil.message(t));

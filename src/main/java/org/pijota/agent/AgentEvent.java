@@ -66,6 +66,14 @@ public sealed interface AgentEvent {
     }
 
     /**
+     * A message the user queued while a turn ran has just been sent, as typed. Frontends show it here rather than when
+     * it was queued: until now it could still be withdrawn or dropped by a stop, and shown early it would sit in the
+     * transcript above the end of the answer it was queued behind.
+     */
+    record FollowUpSent(String text) implements AgentEvent {
+    }
+
+    /**
      * The conversation history was replaced wholesale (new session, load/resume, undo, fork), not an incremental
      * append. Frontends that mirror the transcript should re-render it from {@code session.messages()}. {@code reason}
      * is a short tag (e.g. {@code "new"}, {@code "load"}, {@code "undo"}, {@code "fork"}).

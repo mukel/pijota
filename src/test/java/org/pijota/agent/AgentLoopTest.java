@@ -1152,4 +1152,54 @@ class AgentLoopTest {
         assertFalse(agent.isBusy());
     }
 
+    /**
+     * A typed follow-up is announced when it is sent, as typed, so a frontend shows it after the answer it waited
+     * behind rather than in the middle of it. An extension's re-prompt is not the user's text and is not announced as
+     * theirs.
+     */
+    @Test
+    void aTypedFollowUpIsAnnouncedWhenSentAndAGeneratedOneIsNot() throws Exception {
+        var llm = new FauxLlm().enqueue(FauxLlm.Response.content("first")).enqueue(FauxLlm.Response.content("second"));
+        var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").build();
+        var events = org.pijota.testkit.EventRecorder.attach(agent);
+
+        agent.followUp("and also this");
+        agent.sendUserMessage("keep working toward the objective", DeliverAs.FOLLOW_UP);
+        var messages = agent.prompt("hi").get(2, TimeUnit.SECONDS);
+
+        var sent = events.events().stream().filter(e -> e instanceof AgentEvent.FollowUpSent)
+                                        .map(e -> ((AgentEvent.FollowUpSent) e).text()).toList();
+        assertEquals(List.of("and also this"), sent);
+        var said = messages.stream().filter(m -> m instanceof Message.User).map(m -> ((Message.User) m).content())
+                                        .toList();
+        assertEquals(List.of("hi", "and also this", "keep working toward the objective"), said, "both still run");
+    }
+
+    /**
+     * An extension's re-prompt is not something the user queued: it is not listed or withdrawn as theirs, a stop does
+     * not hand it back as "not sent", and a stop drops it, a re-prompt queued in reaction to the stop included. Esc
+     * during a goal loop used to put the loop's continuation prompt into the user's editor.
+     */
+    @Test
+    void aStopDropsGeneratedFollowUpsWithoutHandingThemToTheUser() throws Exception {
+        var llm = new FauxLlm().blockUntilAborted().enqueue(FauxLlm.Response.content("after the stop"));
+        var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").build();
+        var reprompted = new java.util.concurrent.atomic.AtomicBoolean();
+        agent.addEventListener(e -> { // a goal loop re-prompts on turn end; here, on the stop's
+            if (e instanceof AgentEvent.TurnEnd && reprompted.compareAndSet(false, true))
+                agent.sendUserMessage("keep working toward the objective", DeliverAs.FOLLOW_UP);
+        });
+        var running = agent.prompt("start");
+        Await.until(agent::isBusy);
+        agent.followUp("typed while running");
+
+        assertEquals(List.of("typed while running"), agent.queuedFollowUps(), "only what the user typed");
+        agent.abort();
+        running.get(2, TimeUnit.SECONDS);
+        assertEquals(List.of("typed while running"), agent.drainFollowUps(), "a stop hands back only the user's");
+
+        var said = agent.prompt("next").get(2, TimeUnit.SECONDS).stream().filter(m -> m instanceof Message.User)
+                                        .map(m -> ((Message.User) m).content()).toList();
+        assertFalse(said.contains("keep working toward the objective"), "the stopped loop did not resume: " + said);
+    }
 }

@@ -1547,12 +1547,13 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             if (!attachments.isEmpty()) // followUp steers with text only; attachments can't ride along mid-turn
                 appendPlain(List.of(theme.styled("toolError",
                                                 "attachments aren't sent mid-turn. Resend after this turn")));
+            // Shown queued above the prompt until sent; the transcript gets it then (AgentEvent.FollowUpSent), after
+            // the answer it waited behind rather than in the middle of it.
             session.followUp(payload);
-            appendPlain(List.of(theme.styled("statusText",
-                                            "queued follow-up (" + session.queuedFollowUps().size() + ")")));
             redrawPrompt();
             return;
         }
+        appendPlain(promptEcho(payload));
         exitGate.disarm();
         long gen = beginBusy("waiting for model");
         redrawPrompt();
@@ -1595,7 +1596,6 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         if (!literal && routeAsCommand(payload))
             return;
         warnUnreadableAttachments(attachments);
-        appendPlain(promptEcho(submitted));
         sendToModel(payload, attachments);
     }
 
@@ -2469,6 +2469,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             case AgentEvent.Retry(int attempt, int maxAttempts, long delayMs, String why) ->
                 appendPlain(List.of(theme.styled("statusText", Util.retryLine(attempt, maxAttempts, delayMs, why))));
             case AgentEvent.HistoryChanged ignored -> seedPromptHistoryFromSession(); // /load, /new, /undo, /fork
+            case AgentEvent.FollowUpSent(String text) -> {
+                streamRenderer.flush();
+                appendPlain(promptEcho(text));
+            }
             default -> {}
         }
     }

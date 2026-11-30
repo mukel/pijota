@@ -60,8 +60,8 @@ final class AgentEventLogger {
                 log.info("tool ■ {} [{}] · {} · {} chars", m.toolName(), m.toolCallId(), m.isError() ? "ERROR" : "ok",
                                                 m.content() == null ? 0 : m.content().length());
             }
-            case AgentEvent.Compaction e -> log.info("compaction · {} → {} messages · ~{} tokens", e.oldCount(),
-                                            e.compactedMessages().size(), e.estimatedTokens());
+            case AgentEvent.Compaction e -> log.info("compaction · {}", e.line());
+            case AgentEvent.FollowUpSent e -> log.info("queued follow-up sent · {} chars", e.text().length());
             case AgentEvent.Error e -> log.error("turn error: {}", ErrorUtil.message(e.throwable()));
             case AgentEvent.MessageStreamStart e -> log.debug("stream ▶ {}", e.messageType());
             case AgentEvent.MessageStreamEnd e -> log.debug("stream ■ {}", e.messageType());
