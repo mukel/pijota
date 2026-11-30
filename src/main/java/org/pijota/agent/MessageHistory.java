@@ -165,10 +165,15 @@ final class MessageHistory {
         }
     }
 
+    /**
+     * The last thing the model said. A reply that only called tools said nothing: skipped, or an Esc during its tool
+     * call left {@code /copy} reporting there was no response to copy.
+     */
     String lastAssistantContent() {
         synchronized (messages) {
             for (int i = messages.size() - 1; i >= 0; i--) {
-                if (messages.get(i) instanceof Message.Assistant a && a.content() != null)
+                if (messages.get(i) instanceof Message.Assistant a && a.content() != null
+                                                && !(a.content().isBlank() && !a.toolCalls().isEmpty()))
                     return a.content();
             }
         }

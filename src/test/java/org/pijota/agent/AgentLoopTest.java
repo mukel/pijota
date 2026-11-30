@@ -5,6 +5,8 @@ import org.pijota.extensions.DeliverAs;
 import org.pijota.extensions.Extension;
 import org.pijota.extensions.ExtensionAPI;
 import org.pijota.extensions.ExtensionRegistry;
+import org.pijota.extensions.ExtensionResult;
+import org.pijota.llm.SummaryResult;
 import org.pijota.messages.Message;
 import org.pijota.messages.ToolCall;
 import org.pijota.messages.Usage;
@@ -346,6 +348,17 @@ class AgentLoopTest {
                                         "should not contain undone second user message");
     }
 
+    /** Esc during a tool call leaves a reply that only called tools; /copy wants what was last said. */
+    @Test
+    void lastAssistantContentSkipsAReplyThatOnlyCalledTools() {
+        var agent = AgentLoop.builder(new FauxLlm(), new ToolRegistry(), "/workspace").build();
+        agent.restoreMessages(List.of(new Message.User("q"), new Message.Assistant("the answer", List.of(), null),
+                                        new Message.User("now edit it"),
+                                        new Message.Assistant("", List.of(new ToolCall("t1", "edit", "{}")), null)));
+
+        assertEquals("the answer", agent.lastAssistantContent());
+    }
+
     @Test
     void lastAssistantContentFindsLatestAssistantText() throws Exception {
         var llm = new FauxLlm().enqueue(FauxLlm.Response.content("first")).enqueue(FauxLlm.Response.content("second"));
@@ -543,7 +556,8 @@ class AgentLoopTest {
 
     @Test
     void compactionResetsTheStaleContextOverheadAnchor() throws Exception {
-        var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev, onPart) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev,
+                                        onPart) -> new SummaryResult("summary", null);
         var config = new AppConfig.CompactionConfig(true, 100, 1);
         var llm = new FauxLlm();
         var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").summaryGenerator(summarizer)
@@ -575,7 +589,7 @@ class AgentLoopTest {
         var ref = new AtomicReference<AgentLoop>();
         var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev, onPart) -> {
             ref.get().addCustomMessage(new Message.Custom("note", "during compaction"));
-            return "summary";
+            return new SummaryResult("summary", null);
         };
         var config = new AppConfig.CompactionConfig(true, 100, 1);
         var agent = AgentLoop.builder(new FauxLlm(), new ToolRegistry(), "/workspace").summaryGenerator(summarizer)
@@ -614,7 +628,7 @@ class AgentLoopTest {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            return "summary";
+            return new SummaryResult("summary", null);
         };
         var config = new AppConfig.CompactionConfig(true, 100, 1);
         var agent = AgentLoop.builder(new FauxLlm(), new ToolRegistry(), "/workspace").summaryGenerator(summarizer)
@@ -639,7 +653,8 @@ class AgentLoopTest {
     /** The other arm: /compact arriving while a turn is in flight must not rewrite the history under it. */
     @Test
     void compactionRefusesWhileATurnRuns() throws Exception {
-        var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev, onPart) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev,
+                                        onPart) -> new SummaryResult("summary", null);
         var config = new AppConfig.CompactionConfig(true, 100, 1);
         var llm = new FauxLlm().blockUntilAborted();
         var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").summaryGenerator(summarizer)
@@ -707,9 +722,164 @@ class AgentLoopTest {
                                         "and name a way out: " + thrown.getCause().getMessage());
     }
 
+    /** A 503 while summarizing is the same transient failure as one mid-turn, and gets the same retries. */
+    @Test
+    void aTransientSummaryFailureIsRetriedNotTurnedIntoADegradedCheckpoint() {
+        var attempts = new AtomicInteger();
+        var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev, onPart) -> {
+            if (attempts.incrementAndGet() == 1)
+                throw new RuntimeException("503 Service Unavailable");
+            return new SummaryResult("the real summary", null);
+        };
+        var agent = AgentLoop.builder(new FauxLlm(), new ToolRegistry(), "/workspace").summaryGenerator(summarizer)
+                                        .compactionConfig(new AppConfig.CompactionConfig(true, 100, 1))
+                                        .retryBaseDelayMs(1).build();
+        var events = EventRecorder.capture(agent);
+        agent.addSystemPrompt("sys");
+        agent.sendUserMessage("old");
+        agent.sendUserMessage("middle");
+        agent.sendUserMessage("recent big " + "x".repeat(4000));
+
+        assertTrue(agent.compactWithResult("compact").compacted());
+
+        assertEquals(2, attempts.get());
+        assertTrue(events.stream().anyMatch(e -> e instanceof AgentEvent.Retry), "the wait is shown, not silent");
+        assertTrue(agent.messages().stream().anyMatch(m -> m instanceof Message.CompactionSummary cs
+                                        && cs.summary().equals("the real summary")));
+    }
+
+    /**
+     * Overflow recovery is the one compaction a turn depends on. When its summary fails, the turn fails with that
+     * reason; it used to install a message-count stub and carry on with the conversation gone.
+     */
+    @Test
+    void anOverflowWhoseCompactionFailsKeepsTheHistoryAndSaysWhy() {
+        var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev, onPart) -> {
+            throw new IllegalStateException("the summary hit the model's output limit");
+        };
+        var llm = new FauxLlm().enqueueError("maximum context length exceeded");
+        var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").summaryGenerator(summarizer)
+                                        .compactionConfig(new AppConfig.CompactionConfig(true, 100, 1)).build();
+        agent.addSystemPrompt("sys");
+        agent.sendUserMessage("old");
+        agent.sendUserMessage("middle " + "x".repeat(4000));
+
+        var thrown = assertThrows(ExecutionException.class, () -> agent.prompt("hi").get(2, TimeUnit.SECONDS));
+
+        assertTrue(thrown.getCause().getMessage().contains("compacting it failed"), thrown.getCause().getMessage());
+        assertTrue(thrown.getCause().getMessage().contains("output limit"), "and the summarizer's reason rides along");
+        assertTrue(agent.messages().stream().noneMatch(m -> m instanceof Message.CompactionSummary));
+        assertTrue(agent.messages().stream().anyMatch(m -> m instanceof Message.User u && u.content().equals("old")),
+                                        "nothing was deleted");
+    }
+
+    /**
+     * Esc during an auto-compaction settles the turn at once, and the user may prompt again while the old thread is
+     * still waiting on the summary. When that summary lands it must neither rewrite the new turn's history nor send a
+     * request of its own.
+     */
+    @Test
+    void aTurnAbortedDuringItsAutoCompactionStaysDeadWhenTheSummaryLands() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var summarized = new CountDownLatch(1);
+        var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev, onPart) -> {
+            entered.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            summarized.countDown();
+            return new SummaryResult("summary of the old turn", null);
+        };
+        var llm = new FauxLlm().enqueue(FauxLlm.Response.toolCall(new ToolCall("tc1", "fake", "{\"value\":\"ok\"}")))
+                                        .enqueue(FauxLlm.Response.content("answer to the new prompt"));
+        var registry = new ToolRegistry();
+        registry.register(TestTools.echoing("fake"));
+        var agent = AgentLoop.builder(llm, registry, "/workspace").summaryGenerator(summarizer)
+                                        .compactionConfig(new AppConfig.CompactionConfig(true, 100, 1))
+                                        .contextWindow(1000).build();
+        agent.addSystemPrompt("sys");
+        agent.sendUserMessage("old " + "x".repeat(4000));
+        agent.sendUserMessage("middle");
+
+        // FauxLlm answers synchronously, so the first turn runs (and blocks in its summary) on this thread of its own.
+        CompletableFuture.runAsync(() -> agent.prompt("go"));
+        assertTrue(entered.await(2, TimeUnit.SECONDS), "the tool batch should trigger an auto-compaction");
+        agent.abort();
+        agent.prompt("new question").get(2, TimeUnit.SECONDS);
+        var afterNewTurn = agent.messages();
+
+        release.countDown();
+        assertTrue(summarized.await(2, TimeUnit.SECONDS));
+        Thread.sleep(200); // the old thread's next step, if it wrongly takes one
+
+        assertEquals(2, llm.requests().size(), "the dead turn sent nothing more");
+        assertEquals(afterNewTurn, agent.messages(), "and rewrote nothing");
+    }
+
+    /** A reply the output limit cut off is asked to continue, and the continuation completes the turn. */
+    @Test
+    void aReplyCutOffByTheOutputLimitIsContinued() throws Exception {
+        var llm = new FauxLlm().enqueue(FauxLlm.Response.cutOff("The first half"))
+                                        .enqueue(FauxLlm.Response.content(" and the second half."));
+        var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").build();
+
+        var messages = agent.prompt("write it").get(2, TimeUnit.SECONDS);
+
+        assertEquals(2, llm.requests().size(), "the model was asked to go on");
+        assertEquals(" and the second half.", ((Message.Assistant) messages.getLast()).content());
+    }
+
+    /** A model that cannot finish inside its limit is not asked forever. */
+    @Test
+    void continuationAfterTheOutputLimitIsBounded() throws Exception {
+        var llm = new FauxLlm();
+        for (int i = 0; i < 5; i++)
+            llm.enqueue(FauxLlm.Response.cutOff("more"));
+        var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").build();
+
+        agent.prompt("write it").get(2, TimeUnit.SECONDS);
+
+        assertEquals(3, llm.requests().size(), "the reply and two continuations, then the turn ends");
+    }
+
+    /** A message typed mid-turn goes through the same input handlers as a prompt, once it runs. */
+    @Test
+    void aQueuedFollowUpPassesThroughTheInputHandlersWhenItRuns() throws Exception {
+        var registry = new ExtensionRegistry();
+        registry.register(new Extension() {
+            @Override
+            public String name() {
+                return "plan-like";
+            }
+
+            @Override
+            public String description() {
+                return "tags every user message";
+            }
+
+            @Override
+            public void init(ExtensionAPI api) {
+                api.onInput(text -> new ExtensionResult.InputResult(text + " [plan mode]", false));
+            }
+        });
+        var llm = new FauxLlm().enqueue(FauxLlm.Response.content("first")).enqueue(FauxLlm.Response.content("second"));
+        var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").extensionRegistry(registry).build();
+
+        agent.followUp("typed while busy");
+        assertEquals(List.of("typed while busy"), agent.queuedFollowUps(), "queued as typed, so a withdraw is exact");
+        var messages = agent.prompt("hi").get(2, TimeUnit.SECONDS);
+
+        assertTrue(messages.stream().anyMatch(m -> m instanceof Message.User u
+                                        && u.content().equals("typed while busy [plan mode]")), messages.toString());
+    }
+
     @Test
     void manualCompactionFiresCompactionEventAndInsertsSummary() {
-        var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev, onPart) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (msgs, instr, prev,
+                                        onPart) -> new SummaryResult("summary", null);
         var config = new AppConfig.CompactionConfig(true, 100, 1);
         var agent = AgentLoop.builder(new FauxLlm(), new ToolRegistry(), "/workspace").summaryGenerator(summarizer)
                                         .compactionConfig(config).contextWindow(1000).build();
@@ -873,6 +1043,20 @@ class AgentLoopTest {
             }
         });
         return registry;
+    }
+
+    @Test
+    void aFailedTurnLeavesNoEmptyAssistantForTheNextRequestToCarry() throws Exception {
+        var llm = new FauxLlm().enqueueError("400 Bad Request: invalid model").enqueue(FauxLlm.Response.content("ok"));
+        var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").build();
+
+        assertThrows(ExecutionException.class, () -> agent.prompt("first").get(2, TimeUnit.SECONDS));
+        agent.prompt("second").get(2, TimeUnit.SECONDS);
+
+        var sent = llm.requests().get(1).messages();
+        assertTrue(sent.stream().noneMatch(m -> m instanceof Message.Assistant a && a.content().isEmpty()
+                                        && a.toolCalls().isEmpty()),
+                                        "an empty assistant turn is a 400 on Anthropic: " + sent);
     }
 
     @Test

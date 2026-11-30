@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -59,6 +60,12 @@ public final class AgentLoop implements AgentContext {
     private final AtomicBoolean aborted = new AtomicBoolean(false);
     /** Consecutive compact-and-retry attempts for one prompt; reset once a request lands. See the overflow path. */
     private final AtomicInteger overflowRecoveries = new AtomicInteger();
+    /** Replies in a row cut off by the output limit and asked to continue; see continueOrFinish. */
+    private final AtomicInteger lengthContinuations = new AtomicInteger();
+    private static final int MAX_LENGTH_CONTINUATIONS = 2;
+    private static final String CONTINUE_AFTER_LENGTH = "<system-reminder>Your reply was cut off by the output token "
+                                    + "limit. Continue exactly where it stopped, without repeating what you already "
+                                    + "wrote. If it was going to be long, finish in smaller pieces.</system-reminder>";
     private volatile Consumer<Message.User> userMessageAppender = m -> {};
     private final AtomicReference<CompletableFuture<List<Message>>> activeResult = new AtomicReference<>();
     private final AtomicReference<CompletableFuture<StreamResult>> activeStream = new AtomicReference<>();
@@ -129,33 +136,35 @@ public final class AgentLoop implements AgentContext {
         }
 
         public AgentLoop build() {
-            CompactionManager cm;
-            if (summaryGenerator != null) {
-                cm = contextWindow > 0 || compactionConfig != null
-                                                ? new CompactionManager(contextWindow, compactionConfig,
-                                                                                summaryGenerator)
-                                                : new CompactionManager(summaryGenerator);
-            } else {
-                cm = new CompactionManager(null);
-            }
-            return new AgentLoop(llm, toolRegistry, cwd, cm, extensionRegistry, retryBaseDelayMs, maxTurns);
+            return new AgentLoop(this);
         }
     }
 
-    private AgentLoop(LlmClient llm, ToolRegistry toolRegistry, String cwd, CompactionManager compaction,
-                                    ExtensionRegistry extensionRegistry, long retryBaseDelayMs, int maxTurns) {
-        this.llm = llm;
-        this.toolRegistry = toolRegistry;
-        this.cwd = cwd;
+    private AgentLoop(Builder b) {
+        this.llm = b.llm;
+        this.toolRegistry = b.toolRegistry;
+        this.cwd = b.cwd;
         this.history = new MessageHistory();
-        this.compaction = compaction;
-        this.extensionRegistry = extensionRegistry;
-        this.retryBaseDelayMs = retryBaseDelayMs;
-        this.maxTurns = maxTurns;
+        this.compaction = new CompactionManager(b.contextWindow, b.compactionConfig, retrying(b.summaryGenerator));
+        this.extensionRegistry = b.extensionRegistry;
+        this.retryBaseDelayMs = b.retryBaseDelayMs;
+        this.maxTurns = b.maxTurns;
         this.toolExecutor = new ToolExecutor(toolRegistry, extensionRegistry, cwd, history, this::fireEvent, aborted);
         // Always-on diagnostic trace of the event stream (to the log file); first listener so it records before any
         // frontend reacts. Quiet at INFO (turn/tool/usage milestones); DEBUG/TRACE add detail when diagnosing.
         listeners.add(new AgentEventLogger()::onEvent);
+    }
+
+    /**
+     * A summary is a model request like any other, so it rides the turn's retry policy: a 503 mid-compaction is retried
+     * with backoff (and shown as a Retry event) instead of failing the compaction, and an abort stops the retries.
+     */
+    private CompactionManager.SummaryGenerator retrying(CompactionManager.SummaryGenerator generator) {
+        if (generator == null)
+            return null;
+        return (msgs, instructions, prior, onPartial) -> retry(() -> CompletableFuture
+                                        .supplyAsync(() -> generator.generate(msgs, instructions, prior, onPartial)))
+                                        .join();
     }
 
     public void addEventListener(Consumer<AgentEvent> l) {
@@ -345,6 +354,7 @@ public final class AgentLoop implements AgentContext {
     public CompactionManager.CompactionResult compactWithResult(String instructions) {
         if (isBusy() || !compacting.compareAndSet(false, true))
             return new CompactionManager.CompactionResult(false, 0, 0, 0);
+        aborted.set(false); // an Esc that ended an earlier turn must not stop this compaction's retries
         try {
             return runManualCompaction(instructions);
         } finally {
@@ -370,8 +380,17 @@ public final class AgentLoop implements AgentContext {
                                         (msgs, cb, partial) -> compaction.compactNow(msgs, instructions, cb, partial));
     }
 
+    /**
+     * The between-steps checkpoint. A summary that fails here costs nothing yet: the history is untouched and the turn
+     * goes on, so the failure is logged rather than ending the turn; a context that really is full overflows on the
+     * next request and takes the overflow path, which does report it.
+     */
     private void runAutoCompaction(String reason) {
-        runCompaction(reason, (msgs, cb, partial) -> compaction.checkAndCompact(msgs, llm.lastContextTokens(), cb));
+        try {
+            runCompaction(reason, (msgs, cb, partial) -> compaction.checkAndCompact(msgs, llm.lastContextTokens(), cb));
+        } catch (RuntimeException e) {
+            log.warn("Auto-compaction failed; continuing uncompacted: {}", ErrorUtil.message(e));
+        }
     }
 
     @FunctionalInterface
@@ -387,12 +406,23 @@ public final class AgentLoop implements AgentContext {
         int sizeBefore = messages.size();
         int estimatedChars = CompactionManager.estimateChars(messages);
         int estimatedTokens = CompactionManager.estimateTokens(messages);
-        var result = strategy.apply(messages, compacted -> {
-            resetContextAnchor(); // the message set the overhead was anchored to is gone; re-anchor on the next turn
-            fireEvent(new AgentEvent.CompactionStreamEnd());
-            fireEvent(new AgentEvent.Compaction(compacted, sizeBefore, estimatedChars, estimatedTokens,
-                                            compactionSummary(compacted), reason));
-        }, (content, thinking) -> fireEvent(new AgentEvent.CompactionStream(content, thinking)));
+        var streamEnded = new AtomicBoolean();
+        Runnable endStream = () -> {
+            if (streamEnded.compareAndSet(false, true))
+                fireEvent(new AgentEvent.CompactionStreamEnd());
+        };
+        CompactionManager.CompactionResult result;
+        try {
+            result = strategy.apply(messages, compacted -> {
+                resetContextAnchor(); // the message set the overhead was anchored to is gone; re-anchor on the next
+                                      // turn
+                endStream.run();
+                fireEvent(new AgentEvent.Compaction(compacted, sizeBefore, estimatedChars, estimatedTokens,
+                                                compactionSummary(compacted), reason));
+            }, (content, thinking) -> fireEvent(new AgentEvent.CompactionStream(content, thinking)));
+        } finally {
+            endStream.run(); // a failed summary streamed too; its partial text must not stay on screen as live
+        }
         if (extensionRegistry != null)
             extensionRegistry.fireSessionCompact();
         return result;
@@ -524,6 +554,7 @@ public final class AgentLoop implements AgentContext {
     public CompletableFuture<List<Message>> prompt(Message.User userMessage) {
         aborted.set(false);
         overflowRecoveries.set(0);
+        lengthContinuations.set(0);
         addUserMessage(userMessage);
         return runLoop();
     }
@@ -564,8 +595,9 @@ public final class AgentLoop implements AgentContext {
         String thinking = streamResult.thinking() != null && !streamResult.thinking().isBlank()
                                         ? streamResult.thinking()
                                         : null;
-        var assistantMsg = new Message.Assistant(content, toolCalls, thinking).withSource(requestProvider, requestModel)
-                                        .withUsage(streamResult.usage());
+        var assistantMsg = new Message.Assistant(content, toolCalls, null)
+                                        .withThinking(thinking, streamResult.thinkingSignature())
+                                        .withSource(requestProvider, requestModel).withUsage(streamResult.usage());
         fireEvent(new AgentEvent.AssistantMessage(assistantMsg, streamResult.usage()));
         history.set(history.size() - 1, assistantMsg);
         recordContextAnchor(streamResult.usage());
@@ -581,6 +613,18 @@ public final class AgentLoop implements AgentContext {
      * one place the context is allowed to stop being a pure prefix.
      */
     private void continueOrFinish(StreamResult streamResult, CompletableFuture<List<Message>> result, int turn) {
+        // A reply the output limit cut off is half an answer, and used to end the turn as if it were the whole one. The
+        // model is asked to go on, a bounded number of times: a server default of a few thousand tokens is common, and
+        // a model that cannot stop inside its limit must not loop. (A cut-off tool call is ToolExecutor's to report.)
+        if (!streamResult.hasToolCalls() && streamResult.lengthLimited()
+                                        && lengthContinuations.incrementAndGet() <= MAX_LENGTH_CONTINUATIONS) {
+            fireEvent(new AgentEvent.TurnEnd(turn));
+            addUserMessage(new Message.User(CONTINUE_AFTER_LENGTH));
+            runLoopRecursive(result, turn + 1);
+            return;
+        }
+        if (!streamResult.lengthLimited())
+            lengthContinuations.set(0);
         if (!streamResult.hasToolCalls()) {
             fireEvent(new AgentEvent.TurnEnd(turn));
             processFollowUp(result, turn);
@@ -632,6 +676,10 @@ public final class AgentLoop implements AgentContext {
     }
 
     private void runTurn(CompletableFuture<List<Message>> result, int turn) {
+        // Already settled: abort() completed this turn, and a new prompt may own the history by now. A step still in
+        // flight on the old turn's thread (an auto-compaction) must not start a request of its own beside it.
+        if (result.isDone())
+            return;
         if (aborted.get()) {
             fireEvent(new AgentEvent.Error(new RuntimeException("Aborted")));
             flushPendingCustomMessages();
@@ -701,7 +749,15 @@ public final class AgentLoop implements AgentContext {
                     }
                     log.warn("Context overflow, compacting and retrying");
                     history.remove(history.size() - 1);
-                    runManualCompaction("overflow: compacted to recover from context limit");
+                    try {
+                        runManualCompaction("overflow: compacted to recover from context limit");
+                    } catch (RuntimeException e) {
+                        failTurn(result, new IllegalStateException(
+                                                        "The context is full and compacting it failed: "
+                                                                                        + ErrorUtil.message(e),
+                                                        ErrorUtil.unwrap(e)));
+                        return null;
+                    }
                     runLoopRecursive(result, turn);
                     return null;
                 }
@@ -742,9 +798,14 @@ public final class AgentLoop implements AgentContext {
         }
     }
 
+    /**
+     * Queued text becomes user messages here, through the same input handlers a prompt goes through, so plan mode's
+     * reminder and inline-bash expansion reach a message typed mid-turn too. Filtered now, not when queued: until it
+     * runs, a queued message can be withdrawn back into the editor, and the user must get back what they typed.
+     */
     private void drainAndProcess(List<String> list) {
         for (String msg : drain(list)) {
-            addUserMessage(new Message.User(msg));
+            addUserMessage(new Message.User(extensionRegistry != null ? extensionRegistry.filterInput(msg) : msg));
         }
     }
 
@@ -777,6 +838,9 @@ public final class AgentLoop implements AgentContext {
         activeStream.set(null);
         if (!isActive(result))
             return;
+        // The placeholder the failed request never filled: left in, the next request carries an assistant message
+        // with no content, which Anthropic rejects -- and keeps rejecting, since every later request carries it too.
+        history.removeTrailingEmptyAssistant();
         Throwable cause = ErrorUtil.unwrap(ex);
         String message = ErrorUtil.message(cause);
         log.warn("Agent turn failed: {}", message, cause);
@@ -812,6 +876,9 @@ public final class AgentLoop implements AgentContext {
             // Exponential backoff, capped. (We don't honor a server Retry-After header: langchain4j drops response
             // headers (HttpException carries only a status code), so there is no header to read.)
             long delay = ErrorUtil.backoffMs(retryBaseDelayMs, attempt, ErrorUtil.MAX_BACKOFF_MS);
+            // Up to a fifth more, at random: sub-agents throttled by the same 429 otherwise retry in lockstep and
+            // collide again on every attempt.
+            delay += ThreadLocalRandom.current().nextLong(delay / 5 + 1);
             // An event, not a log line: the wait is otherwise indistinguishable from the model thinking, and the
             // always-on AgentEventLogger writes the same warning to the log file from the event.
             fireEvent(new AgentEvent.Retry(attempt + 1, MAX_RETRY_ATTEMPTS + 1, delay, ErrorUtil.message(ex)));

@@ -36,7 +36,6 @@ public final class CompactionManager {
     private final int triggerTokens; // absolute auto-compact threshold; 0 = "near the window" (contextWindow - reserve)
     private final SummaryGenerator summaryGenerator;
     private volatile CompactionAppender sessionAppender;
-    private volatile String previousSummary;
 
     public CompactionManager(SummaryGenerator summaryGenerator) {
         this(DEFAULT_CONTEXT_WINDOW, new AppConfig.CompactionConfig(), summaryGenerator);
@@ -44,7 +43,7 @@ public final class CompactionManager {
 
     public CompactionManager(int contextWindow, AppConfig.CompactionConfig config, SummaryGenerator summaryGenerator) {
         var cfg = config != null ? config : new AppConfig.CompactionConfig();
-        this.contextWindow = contextWindow;
+        this.contextWindow = contextWindow > 0 ? contextWindow : DEFAULT_CONTEXT_WINDOW;
         this.enabled = cfg.enabled();
         this.reserveTokens = cfg.reserveTokens() > 0 ? cfg.reserveTokens() : DEFAULT_RESERVE_TOKENS;
         this.keepRecentTokens = cfg.keepRecentTokens() > 0 ? cfg.keepRecentTokens() : DEFAULT_KEEP_RECENT_TOKENS;
@@ -117,41 +116,42 @@ public final class CompactionManager {
             return 0;
 
         // A prior summary at the head is fed via the previousSummary param (the incremental-update prompt), not
-        // re-summarized inline, so it's incorporated exactly once, and the update path also works after a reload
-        // (when the in-memory previousSummary is null but the loaded history still carries the CompactionSummary).
+        // re-summarized inline, so it's incorporated exactly once. The head of this history is the only source: the
+        // same manager outlives /new, /load, /fork and /tree, so a summary remembered from an earlier compaction would
+        // write another conversation's goals into this one's checkpoint.
         int from = 1;
-        String priorSummary = previousSummary;
+        String priorSummary = null;
         if (messages.get(1) instanceof Message.CompactionSummary cs) {
             priorSummary = cs.summary();
             from = 2;
         }
 
+        // Compaction deletes everything it summarizes, so a summary that failed is no reason to delete anything: the
+        // generator's exception propagates and the history stays as it was. Only a missing summarizer (null) falls
+        // back to the heuristic, because there no summary is ever coming.
+        List<Message> before = List.copyOf(messages);
         List<Message> toSummarize = sanitizedCopy(messages.subList(from, keepFrom));
-        String summary;
-        Usage usage = null;
-        if (summaryGenerator != null) {
-            try {
-                var generated = summaryGenerator.generateWithUsage(toSummarize, instructions, priorSummary, onPartial);
-                summary = generated != null ? generated.text() : null;
-                usage = generated != null ? generated.usage() : null;
-            } catch (Exception e) {
-                summary = null;
-            }
-        } else {
-            summary = null;
-        }
-        if (summary == null || summary.isBlank()) {
-            summary = "[degraded: LLM summarizer unavailable] " + summarize(toSummarize);
-        }
+        var generated = summaryGenerator != null
+                                        ? summaryGenerator.generate(toSummarize, instructions, priorSummary, onPartial)
+                                        : null;
+        String summary = generated != null
+                                        ? generated.text()
+                                        : "[degraded: LLM summarizer unavailable] " + summarize(toSummarize);
+        Usage usage = generated != null ? generated.usage() : null;
         summary = Util.stripSystemReminders(summary).strip();
-        previousSummary = summary;
 
         var compactedList = new ArrayList<Message>();
         compactedList.add(messages.getFirst()); // keep system prompt
         compactedList.add(new Message.CompactionSummary(summary));
-        compactedList.addAll(messages.subList(keepFrom, messages.size()));
+        compactedList.addAll(before.subList(keepFrom, before.size()));
 
+        // The summary took a network round trip, and an abort can hand the history to a new prompt meanwhile. Commit
+        // only onto the history that was summarized; anything else would erase messages the summary never saw.
         synchronized (messages) {
+            if (!messages.equals(before)) {
+                log.warn("History changed while compacting; discarding the summary");
+                return 0;
+            }
             messages.clear();
             messages.addAll(compactedList);
         }
@@ -305,15 +305,14 @@ public final class CompactionManager {
         return (int) Util.approxTokens(text.length());
     }
 
+    /**
+     * Summarizes the messages a compaction drops. Returns {@code null} when there is no summarizer at all (the
+     * heuristic stands in), and throws when one was asked and failed, which leaves the history untouched.
+     */
+    @FunctionalInterface
     public interface SummaryGenerator {
-        String generate(List<Message> toSummarize, String instructions, String previousSummary,
+        SummaryResult generate(List<Message> toSummarize, String instructions, String previousSummary,
                                         BiConsumer<String, String> onPartial);
-
-        default SummaryResult generateWithUsage(List<Message> toSummarize, String instructions, String previousSummary,
-                                        BiConsumer<String, String> onPartial) {
-            String text = generate(toSummarize, instructions, previousSummary, onPartial);
-            return text != null ? new SummaryResult(text, null) : null;
-        }
     }
 
     @FunctionalInterface

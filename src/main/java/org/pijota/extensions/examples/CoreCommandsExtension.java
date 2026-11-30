@@ -132,6 +132,8 @@ public final class CoreCommandsExtension implements Extension {
         } catch (RuntimeException e) {
             ui.alert("compact failed: " + ErrorUtil.message(e));
         }
+        // What the web queued while compacting has no turn end to carry it; a failed turn reports through its events.
+        session.takeQueuedFollowUps().ifPresent(queued -> session.prompt(queued).exceptionally(err -> List.of()));
     }
 
     private void cmdSessions() {

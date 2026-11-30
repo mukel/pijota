@@ -126,9 +126,16 @@ public final class FauxLlm implements LlmClient {
         this.model = model;
     }
 
+    private ThinkingLevel thinkingLevel = ThinkingLevel.OFF;
+
     @Override
     public void setThinkingLevel(ThinkingLevel level) {
-        // no-op for tests
+        this.thinkingLevel = level;
+    }
+
+    @Override
+    public ThinkingLevel thinkingLevel() {
+        return thinkingLevel;
     }
 
     @Override
@@ -168,6 +175,7 @@ public final class FauxLlm implements LlmClient {
         result.setThinking(thinking.toString());
         result.setToolCalls(response.toolCalls());
         result.setUsage(response.usage());
+        result.setFinishReason(response.finishReason());
         if (response.usage() != null)
             lastContextTokens = response.usage().inputTokens() + response.usage().outputTokens();
         return CompletableFuture.completedFuture(result);
@@ -182,7 +190,7 @@ public final class FauxLlm implements LlmClient {
     }
 
     public record Response(List<String> contentDeltas, List<String> thinkingDeltas, List<ToolCall> toolCalls,
-                                    Usage usage, Throwable error, boolean blockUntilAborted) {
+                                    Usage usage, Throwable error, boolean blockUntilAborted, String finishReason) {
         Response(List<String> contentDeltas, List<String> thinkingDeltas, List<ToolCall> toolCalls, Usage usage) {
             this(contentDeltas, thinkingDeltas, toolCalls, usage, null, false);
         }
@@ -190,6 +198,16 @@ public final class FauxLlm implements LlmClient {
         Response(List<String> contentDeltas, List<String> thinkingDeltas, List<ToolCall> toolCalls, Usage usage,
                                         boolean blockUntilAborted) {
             this(contentDeltas, thinkingDeltas, toolCalls, usage, null, blockUntilAborted);
+        }
+
+        Response(List<String> contentDeltas, List<String> thinkingDeltas, List<ToolCall> toolCalls, Usage usage,
+                                        Throwable error, boolean blockUntilAborted) {
+            this(contentDeltas, thinkingDeltas, toolCalls, usage, error, blockUntilAborted, null);
+        }
+
+        /** A reply the output token limit cut off. */
+        public static Response cutOff(String... deltas) {
+            return new Response(List.of(deltas), List.of(), List.of(), null, null, false, "LENGTH");
         }
 
         public static Response content(String... deltas) {

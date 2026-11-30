@@ -1,6 +1,7 @@
 package org.pijota.agent;
 
 import org.pijota.config.AppConfig;
+import org.pijota.llm.SummaryResult;
 import org.pijota.messages.Message;
 import org.pijota.messages.ToolCall;
 
@@ -16,6 +17,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CompactionManagerTest {
     private static final AppConfig.CompactionConfig TINY_RECENT = new AppConfig.CompactionConfig(true, 100, 1);
+
+    private static SummaryResult summary(String text) {
+        return new SummaryResult(text, null);
+    }
 
     @Test
     void estimateTokensAndCharsApproximateContentLength() {
@@ -45,7 +50,7 @@ class CompactionManagerTest {
     @Test
     void compactNowInsertsSummaryAndPreservesSystemPrompt() {
         var summarizer = (CompactionManager.SummaryGenerator) (toSummarize, instructions, prevSummary,
-                                        onPartial) -> "compacted-summary";
+                                        onPartial) -> summary("compacted-summary");
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
 
         var messages = new ArrayList<>(List.<Message>of(new Message.System("system prompt"),
@@ -62,7 +67,7 @@ class CompactionManagerTest {
     @Test
     void compactionResultReportsCompactedState() {
         var summarizer = (CompactionManager.SummaryGenerator) (toSummarize, instructions, prevSummary,
-                                        onPartial) -> "summary";
+                                        onPartial) -> summary("summary");
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
 
         var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("old msg 1"),
@@ -79,9 +84,9 @@ class CompactionManagerTest {
     void disabledManagerDoesNotCompactEvenWhenOverLimit() {
         var summarizer = new CompactionManager.SummaryGenerator() {
             @Override
-            public String generate(List<Message> m, String i, String p, BiConsumer<String, String> o) {
+            public SummaryResult generate(List<Message> m, String i, String p, BiConsumer<String, String> o) {
                 fail("should not be called");
-                return "";
+                return summary("");
             }
         };
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
@@ -98,7 +103,7 @@ class CompactionManagerTest {
     void checkAndCompactUnderLimitDoesNotCompact() {
         var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> {
             fail("should not be called");
-            return "";
+            return summary("");
         };
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
 
@@ -112,7 +117,7 @@ class CompactionManagerTest {
 
     @Test
     void checkAndCompactOverLimitCompacts() {
-        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> summary("summary");
         var manager = new CompactionManager(1000, TINY_RECENT, summarizer);
 
         var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("a".repeat(4000))));
@@ -124,7 +129,7 @@ class CompactionManagerTest {
 
     @Test
     void checkAndCompactTriggersOnRealContextTokensWhenByteEstimateIsUnderLimit() {
-        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> summary("summary");
         var manager = new CompactionManager(1000, TINY_RECENT, summarizer); // limit = 1000 - 100 = 900
         // A handful of tiny messages: the byte estimate is a few tokens, well under 900 → would NOT trigger alone.
         var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("a"),
@@ -139,7 +144,7 @@ class CompactionManagerTest {
 
     @Test
     void absoluteTriggerFiresBelowTheWindowDerivedLimit() {
-        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> summary("summary");
         // A 1M window with the default reserve would only auto-compact near ~1M; an absolute trigger of 1000 must
         // shrink that limit so a ~1200-token context compacts now.
         var cfg = new AppConfig.CompactionConfig(true, 16384, 1, 1000);
@@ -153,7 +158,7 @@ class CompactionManagerTest {
 
     @Test
     void noAbsoluteTriggerKeepsTheWindowDerivedLimit() {
-        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> summary("summary");
         // trigger_tokens = 0 (default): a 1200-token context is far below the 1M-window limit, so nothing happens.
         var cfg = new AppConfig.CompactionConfig(true, 16384, 1, 0);
         var manager = new CompactionManager(1_000_000, cfg, summarizer);
@@ -171,7 +176,7 @@ class CompactionManagerTest {
         var summarizer = (CompactionManager.SummaryGenerator) (toSummarize, instr, prev, onPartial) -> {
             seenPrev.set(prev);
             bodyHadSummary.set(toSummarize.stream().anyMatch(m -> m instanceof Message.CompactionSummary));
-            return "new summary";
+            return summary("new summary");
         };
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
         var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"),
@@ -199,25 +204,47 @@ class CompactionManagerTest {
     }
 
     @Test
-    void compactNowWithThrowingSummaryGeneratorFallsBackToDegradedSummary() {
+    void aFailedSummaryLeavesTheHistoryUntouched() {
         var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> {
-            throw new RuntimeException("llm down");
+            throw new RuntimeException("503 Service Unavailable");
         };
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
+        var persisted = new AtomicInteger();
+        manager.setSessionAppender((summary, count, firstKeptId, usage) -> persisted.incrementAndGet());
         var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("old"),
                                         new Message.User("middle"),
                                         new Message.User("recent big " + "x".repeat(4000))));
+        var before = List.copyOf(messages);
 
-        var result = manager.compactNow(messages, "compact", msgs -> {});
+        var thrown = assertThrows(RuntimeException.class, () -> manager.compactNow(messages, "compact", msgs -> {}));
 
-        assertTrue(result.compacted());
-        assertTrue(messages.stream().anyMatch(m -> m instanceof Message.CompactionSummary cs
-                                        && cs.summary().startsWith("[degraded")));
+        assertEquals("503 Service Unavailable", thrown.getMessage(), "the cause reaches the caller unchanged");
+        assertEquals(before, messages, "nothing the summary was meant to cover may be deleted");
+        assertEquals(0, persisted.get(), "and no checkpoint is written");
+    }
+
+    @Test
+    void aHistoryChangedWhileSummarizingIsNotOverwritten() {
+        var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("old"),
+                                        new Message.User("middle"),
+                                        new Message.User("recent big " + "x".repeat(4000))));
+        var arrivedMeanwhile = new Message.User("typed after an abort, while the summary was in flight");
+        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> {
+            messages.add(arrivedMeanwhile);
+            return summary("summary");
+        };
+        var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
+
+        var result = manager.compactNow(messages, "compact", msgs -> fail("nothing was compacted"));
+
+        assertFalse(result.compacted());
+        assertEquals(arrivedMeanwhile, messages.getLast(), "the newer message survives");
+        assertEquals(5, messages.size());
     }
 
     @Test
     void ensureToolCallOwnersKeepsOwningAssistantInContext() {
-        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> summary("summary");
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
         var tc = new ToolCall("tc1", "read", "{}");
         var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("first"),
@@ -238,7 +265,7 @@ class CompactionManagerTest {
                 if (msg instanceof Message.User u && u.content().contains("<system-reminder>"))
                     fail("system reminders should be stripped before summarization");
             }
-            return "summary";
+            return summary("summary");
         };
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
         var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"),
@@ -250,11 +277,11 @@ class CompactionManagerTest {
     }
 
     @Test
-    void previousSummaryIsPassedToSummarizer() {
-        var capturedPrev = new AtomicReference<String>();
+    void aSummaryFromAnEarlierHistoryIsNotCarriedIntoTheNextOne() {
+        var capturedPrev = new ArrayList<String>();
         var summarizer = (CompactionManager.SummaryGenerator) (m, i, prev, o) -> {
-            capturedPrev.set(prev);
-            return "new summary";
+            capturedPrev.add(prev);
+            return summary("summary of the first conversation");
         };
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
         var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("old"),
@@ -262,17 +289,18 @@ class CompactionManagerTest {
                                         new Message.User("recent big " + "x".repeat(4000))));
         manager.compactNow(messages, "first", msgs -> {});
 
-        var messages2 = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("middle"),
+        // The same manager outlives /new, /load and /fork: the next history has no summary at its head.
+        var messages2 = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("other"),
                                         new Message.User("another"),
                                         new Message.User("recent big " + "x".repeat(4000))));
         manager.compactNow(messages2, "second", msgs -> {});
 
-        assertEquals("new summary", capturedPrev.get());
+        assertNull(capturedPrev.get(1), "another conversation's summary must not seed this one's checkpoint");
     }
 
     @Test
     void sessionAppenderIsInvokedAndExceptionsAreSwallowed() {
-        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> summary("summary");
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
         var callCount = new AtomicInteger(0);
         manager.setSessionAppender((summary, count, firstKeptId, usage) -> {
@@ -291,7 +319,7 @@ class CompactionManagerTest {
     void onPartialCallbackReceivesSummaryStream() {
         var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> {
             o.accept("partial", "thinking");
-            return "final";
+            return summary("final");
         };
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
         var content = new AtomicReference<String>();
@@ -311,7 +339,7 @@ class CompactionManagerTest {
 
     @Test
     void setContextWindowIgnoresNonPositiveValues() {
-        var manager = new CompactionManager(128_000, TINY_RECENT, (m, i, p, o) -> "summary");
+        var manager = new CompactionManager(128_000, TINY_RECENT, (m, i, p, o) -> summary("summary"));
         manager.setContextWindow(-1);
         manager.setContextWindow(0);
         // compact should still work after invalid setContextWindow calls
@@ -325,7 +353,7 @@ class CompactionManagerTest {
     void compactNowWithTooFewMessagesReturnsZero() {
         var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> {
             fail("should not be called");
-            return "";
+            return summary("");
         };
         var manager = new CompactionManager(128_000, TINY_RECENT, summarizer);
         var messages = new ArrayList<>(List.<Message>of(new Message.System("sys"), new Message.User("only")));
@@ -371,7 +399,7 @@ class CompactionManagerTest {
      */
     @Test
     void reserveTokensDecidesWhenTheWindowCountsAsFull() {
-        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> summary("summary");
         var messages = List.<Message>of(new Message.System("sys"), new Message.User("a".repeat(4000)));
 
         var roomy = new CompactionManager(4000, new AppConfig.CompactionConfig(true, 1, 200), summarizer);
@@ -386,7 +414,7 @@ class CompactionManagerTest {
     /** A zero or negative budget means "use the default", not "reserve nothing" -- which would compact forever. */
     @Test
     void nonPositiveBudgetsFallBackToTheDefaults() {
-        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> "summary";
+        var summarizer = (CompactionManager.SummaryGenerator) (m, i, p, o) -> summary("summary");
         var messages = List.<Message>of(new Message.System("sys"), new Message.User("hi"));
 
         for (var config : List.of(new AppConfig.CompactionConfig(true, 0, 0),

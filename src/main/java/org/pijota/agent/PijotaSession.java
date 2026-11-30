@@ -5,15 +5,18 @@ import org.pijota.extensions.ExtensionRegistry;
 import org.pijota.extensions.task.SubAgent;
 import org.pijota.llm.LlmClient;
 import org.pijota.llm.ModelRegistry;
-import org.pijota.llm.SummaryResult;
 import org.pijota.llm.ThinkingLevel;
 import org.pijota.messages.Message;
 import org.pijota.tools.Tool;
 import org.pijota.tools.ToolManifest;
 import org.pijota.tools.ToolRegistry;
+import org.pijota.util.ErrorUtil;
 import org.pijota.util.ProcessRunner;
 import org.pijota.util.SelfRespawn;
 import org.pijota.util.Util;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -22,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -31,6 +33,7 @@ import java.util.function.Consumer;
  * restarts.
  */
 public final class PijotaSession implements AutoCloseable {
+    private static final Logger log = LoggerFactory.getLogger(PijotaSession.class);
 
     private final AgentLoop agentLoop;
     private final SessionManager sessionManager;
@@ -60,21 +63,10 @@ public final class PijotaSession implements AutoCloseable {
         SelfRespawn.setSessionFile(this.sessionFile);
         // Compaction summaries go through the LlmClient (default: no summarizer → degraded heuristic). An optional
         // "summarize" sub-agent can override the model/system-prompt; null fields fall back to the main model.
-        CompactionManager.SummaryGenerator summaryGen = new CompactionManager.SummaryGenerator() {
-            @Override
-            public String generate(List<Message> msgs, String instr, String prev, BiConsumer<String, String> onPart) {
-                var result = generateWithUsage(msgs, instr, prev, onPart);
-                return result != null ? result.text() : null;
-            }
-
-            @Override
-            public SummaryResult generateWithUsage(List<Message> msgs, String instr, String prev,
-                                            BiConsumer<String, String> onPart) {
-                var summaryAgent = findSummarizeAgent(cwd);
-                return llm.summarizeWithUsage(msgs, instr, prev, onPart,
-                                                summaryAgent != null ? summaryAgent.model() : null,
-                                                summaryAgent != null ? summaryAgent.systemPrompt() : null);
-            }
+        CompactionManager.SummaryGenerator summaryGen = (msgs, instr, prev, onPart) -> {
+            var summaryAgent = findSummarizeAgent(cwd);
+            return llm.summarizeWithUsage(msgs, instr, prev, onPart, summaryAgent != null ? summaryAgent.model() : null,
+                                            summaryAgent != null ? summaryAgent.systemPrompt() : null);
         };
         this.agentLoop = AgentLoop.builder(llm, toolRegistry, cwd).summaryGenerator(summaryGen)
                                         .extensionRegistry(extensionRegistry).contextWindow(contextWindow)
@@ -208,6 +200,16 @@ public final class PijotaSession implements AutoCloseable {
         return agentLoop.drainFollowUps();
     }
 
+    /**
+     * Takes every queued follow-up as the one message they make together, or empty when nothing is queued. For a
+     * frontend whose busy spell was not a turn (a /compact): no turn end is coming to consume what was typed meanwhile,
+     * so the frontend sends it on itself, or hands it back to the editor after an abort.
+     */
+    public Optional<String> takeQueuedFollowUps() {
+        var pending = drainFollowUps();
+        return pending.isEmpty() ? Optional.empty() : Optional.of(String.join("\n\n", pending));
+    }
+
     public void followUp(String message) {
         agentLoop.followUp(message);
     }
@@ -226,9 +228,16 @@ public final class PijotaSession implements AutoCloseable {
     }
 
     public String summarizeCurrentBranch(String instructions) throws IOException {
-        var result = agentLoop.llm().summarizeWithUsage(agentLoop.messages(), instructions, null,
-                                        (ignoredKind, ignoredDelta) -> {}, null, null);
-        String summary = result != null ? result.text() : null;
+        // Unlike compaction, a branch summary deletes nothing, so a failed one still leaves a useful (crude) marker.
+        String summary;
+        try {
+            var result = agentLoop.llm().summarizeWithUsage(agentLoop.messages(), instructions, null,
+                                            (ignoredKind, ignoredDelta) -> {}, null, null);
+            summary = result != null ? result.text() : null;
+        } catch (RuntimeException e) {
+            log.warn("Branch summary failed; using the heuristic one: {}", ErrorUtil.message(e));
+            summary = null;
+        }
         if (summary == null || summary.isBlank())
             summary = fallbackBranchSummary(agentLoop.messages(), instructions);
         var msg = new Message.BranchSummary(summary.strip());

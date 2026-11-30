@@ -1276,12 +1276,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     }
 
     private void restoreQueuedFollowUpsAfterAbort() {
-        var pending = session.drainFollowUps();
-        if (pending.isEmpty())
-            return;
-        String restored = String.join("\n\n", pending);
-        promptEditor.setText(promptEditor.isEmpty() ? restored : promptEditor.text() + "\n\n" + restored);
-        setStatusOverride("Interrupted; restored queued messages to editor");
+        session.takeQueuedFollowUps().ifPresent(restored -> {
+            promptEditor.setText(promptEditor.isEmpty() ? restored : promptEditor.text() + "\n\n" + restored);
+            setStatusOverride("Interrupted; restored queued messages to editor");
+        });
     }
 
     private void handleCtrlC() {
@@ -1954,12 +1952,14 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
                                                     + "context limit")));
                 }
             } catch (Exception e) {
-                appendPlain(List.of(theme.styled("toolError", "compact failed: " + e.getMessage())));
+                appendPlain(List.of(theme.styled("toolError", "compact failed: " + ErrorUtil.message(e))));
             } finally {
                 streamRenderer.flush();
                 endBusy(gen);
                 redrawPrompt();
             }
+            // Typed while compacting: queued like any mid-turn message, but no turn end is coming to send it.
+            session.takeQueuedFollowUps().ifPresent(queued -> sendToModel(queued, List.of()));
         });
     }
 
