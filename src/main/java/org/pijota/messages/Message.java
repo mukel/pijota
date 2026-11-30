@@ -42,10 +42,23 @@ public sealed interface Message {
         }
     }
 
+    /**
+     * @param thinkingSignature
+     *            the provider's proof that {@code thinking} is what its model wrote (Anthropic, Gemini). Opaque, and
+     *            required to send the thinking back: Anthropic rejects an unsigned thinking block, and a tool-calling
+     *            turn must carry its thinking. It signs that exact text, so it goes wherever the thinking goes and is
+     *            dropped wherever the thinking changes.
+     */
     record Assistant(UUID id, Instant timestamp, String content, List<ToolCall> toolCalls, String thinking,
-                                    String sourceProvider, String sourceModel, Usage usage) implements Message {
+                                    String sourceProvider, String sourceModel, Usage usage,
+                                    String thinkingSignature) implements Message {
         public Assistant {
             toolCalls = toolCalls == null ? List.of() : List.copyOf(toolCalls);
+        }
+
+        public Assistant(UUID id, Instant timestamp, String content, List<ToolCall> toolCalls, String thinking,
+                                        String sourceProvider, String sourceModel, Usage usage) {
+            this(id, timestamp, content, toolCalls, thinking, sourceProvider, sourceModel, usage, null);
         }
 
         public Assistant(String content, List<ToolCall> toolCalls, String thinking) {
@@ -62,15 +75,23 @@ public sealed interface Message {
         }
 
         public Assistant withSource(String provider, String model) {
-            return new Assistant(id, timestamp, content, toolCalls, thinking, provider, model, usage);
+            return new Assistant(id, timestamp, content, toolCalls, thinking, provider, model, usage,
+                                            thinkingSignature);
+        }
+
+        /** Replaces the thinking; a signature signs the text it came with, so it is replaced along with it. */
+        public Assistant withThinking(String newThinking, String newSignature) {
+            return new Assistant(id, timestamp, content, toolCalls, newThinking, sourceProvider, sourceModel, usage,
+                                            newSignature);
         }
 
         public Assistant withThinking(String newThinking) {
-            return new Assistant(id, timestamp, content, toolCalls, newThinking, sourceProvider, sourceModel, usage);
+            return withThinking(newThinking, null);
         }
 
         public Assistant withUsage(Usage usage) {
-            return new Assistant(id, timestamp, content, toolCalls, thinking, sourceProvider, sourceModel, usage);
+            return new Assistant(id, timestamp, content, toolCalls, thinking, sourceProvider, sourceModel, usage,
+                                            thinkingSignature);
         }
     }
 

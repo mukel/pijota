@@ -3,6 +3,7 @@ package org.pijota.llm;
 import org.pijota.messages.Message;
 import org.pijota.messages.Usage;
 import org.pijota.tools.Tool;
+import org.pijota.util.ErrorUtil;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -22,7 +23,12 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -297,10 +303,10 @@ class LlmServiceTest {
         var fake = new FakeModel().withContent("summary");
         var service = serviceWithFake(fake);
 
-        var result = service.summarize(List.of(new Message.User("text")), "summarize", null,
+        var result = service.summarizeWithUsage(List.of(new Message.User("text")), "summarize", null,
                                         (ignoredChunk, ignoredType) -> {}, null, null);
 
-        assertEquals("summary", result);
+        assertEquals("summary", result.text());
     }
 
     @Test
@@ -308,10 +314,10 @@ class LlmServiceTest {
         var fake = new FakeModel().withContent("custom summary");
         var service = serviceWithFake(fake);
 
-        var result = service.summarize(List.of(new Message.User("text")), "summarize", null,
+        var result = service.summarizeWithUsage(List.of(new Message.User("text")), "summarize", null,
                                         (ignoredChunk, ignoredType) -> {}, null, "Custom system");
 
-        assertEquals("custom summary", result);
+        assertEquals("custom summary", result.text());
     }
 
     @Test
@@ -319,32 +325,100 @@ class LlmServiceTest {
         var fake = new FakeModel().withContent("override summary");
         var service = serviceWithFake(fake);
 
-        var result = service.summarize(List.of(new Message.User("text")), "summarize", null,
+        var result = service.summarizeWithUsage(List.of(new Message.User("text")), "summarize", null,
                                         (ignoredChunk, ignoredType) -> {}, "anthropic/claude-opus-4-5-20251101", null);
 
-        assertEquals("override summary", result);
+        assertEquals("override summary", result.text());
     }
 
     @Test
-    void summarizeReturnsNullOnFailure() {
+    void summarizeThrowsOnFailure() {
         var fake = new FakeModel().withError(new RuntimeException("boom"));
         var service = serviceWithFake(fake);
 
-        var result = service.summarize(List.of(new Message.User("text")), "summarize", null,
-                                        (ignoredChunk, ignoredType) -> {}, null, null);
+        var thrown = assertThrows(RuntimeException.class,
+                                        () -> service.summarizeWithUsage(List.of(new Message.User("text")), "summarize",
+                                                                        null, (ignoredChunk, ignoredType) -> {}, null,
+                                                                        null));
 
-        assertNull(result);
+        assertTrue(ErrorUtil.message(thrown).contains("boom"), "the provider's reason reaches the caller: " + thrown);
     }
 
     @Test
-    void summarizeReturnsNullWhenTruncated() {
+    void summarizeThrowsWhenTruncated() {
         var fake = new FakeModel().withContent("half a sum").withFinishReason(FinishReason.LENGTH);
         var service = serviceWithFake(fake);
 
-        var result = service.summarize(List.of(new Message.User("text")), "summarize", null,
-                                        (ignoredChunk, ignoredType) -> {}, null, null);
+        assertThrows(IllegalStateException.class, () -> service.summarizeWithUsage(List.of(new Message.User("text")),
+                                        "summarize", null, (ignoredChunk, ignoredType) -> {}, null, null),
+                                        "a length-stopped summary is partial and must not become a checkpoint");
+    }
 
-        assertNull(result, "a length-stopped summary is partial and must not become a checkpoint");
+    /**
+     * Esc during /compact: the summary request is abandoned at once, not after its deadline, and nothing comes back.
+     */
+    @Test
+    void abortReleasesASummaryInFlight() throws Exception {
+        var service = serviceWithFake(new FakeModel().withSilence());
+        var summary = CompletableFuture.supplyAsync(() -> service.summarizeWithUsage(List.of(new Message.User("text")),
+                                        "summarize", null, (ignoredChunk, ignoredType) -> {}, null, null));
+        Thread.sleep(100); // let the request go out
+
+        service.abort();
+
+        var thrown = assertThrows(ExecutionException.class, () -> summary.get(2, TimeUnit.SECONDS));
+        assertInstanceOf(CancellationException.class, ErrorUtil.unwrap(thrown));
+    }
+
+    /**
+     * The stream timeout bounds silence, not length. A 32k-token write at a steady pace outlasts any total cap, and a
+     * total cap killed it at the same point on every retry; here the stream runs past its allowance while never pausing
+     * that long.
+     */
+    @Test
+    void aStreamThatKeepsProducingMayOutlastTheTimeout() {
+        System.setProperty("pijota.llm.request-timeout", "1");
+        try {
+            var fake = new FakeModel().withChunkMillis(250);
+            for (int i = 0; i < 7; i++)
+                fake.withContent("x");
+            var result = serviceWithFake(fake).streamMessages(List.of(new Message.User("hi")), List.of(), (c, t) -> {})
+                                            .join();
+            assertEquals("xxxxxxx", result.content(), "1.5s of steady output under a 1s allowance");
+        } finally {
+            System.clearProperty("pijota.llm.request-timeout");
+        }
+    }
+
+    @Test
+    void aStreamThatGoesQuietIsAbandonedAsARetryableTimeout() {
+        System.setProperty("pijota.llm.request-timeout", "1");
+        try {
+            var fake = new FakeModel().withChunkMillis(1500).withContent("first").withContent("too late");
+            var stream = serviceWithFake(fake).streamMessages(List.of(new Message.User("hi")), List.of(), (c, t) -> {});
+
+            var thrown = assertThrows(CompletionException.class, stream::join);
+            assertInstanceOf(TimeoutException.class, thrown.getCause());
+            assertTrue(thrown.getCause().getMessage().contains("went quiet"), thrown.getCause().getMessage());
+            assertTrue(ErrorUtil.isRetryable(thrown));
+        } finally {
+            System.clearProperty("pijota.llm.request-timeout");
+        }
+    }
+
+    /** Gemini's prompt total includes the cache hit and its output total leaves the thinking out; billing does not. */
+    @Test
+    void geminiUsageSeparatesTheCacheAndCountsTheThinking() {
+        var reported = dev.langchain4j.model.googleai.GoogleAiGeminiTokenUsage.builder().inputTokenCount(1000)
+                                        .outputTokenCount(50).cachedContentTokenCount(800).thoughtsTokenCount(200)
+                                        .build();
+
+        var usage = LlmService.usageFrom(reported);
+
+        assertEquals(200, usage.inputTokens(), "the uncached part of the prompt");
+        assertEquals(800, usage.cacheReadTokens());
+        assertEquals(250, usage.outputTokens(), "thinking is output");
+        assertEquals(200, usage.reasoningTokens());
     }
 
     @Test
@@ -414,6 +488,8 @@ class LlmServiceTest {
         private FinishReason finishReason;
         private RuntimeException error;
         private long prefillMillis; // held before the first token, so time-to-first-token is measurable
+        private boolean silent;
+        private long chunkMillis; // pause before each content delta after the first
         private final List<FakeRequest> requests = new ArrayList<>();
 
         FakeModel withContent(String content) {
@@ -457,6 +533,18 @@ class LlmServiceTest {
             return this;
         }
 
+        /** Streams its content deltas this far apart, like a long answer arriving at a steady pace. */
+        FakeModel withChunkMillis(long millis) {
+            this.chunkMillis = millis;
+            return this;
+        }
+
+        /** Accepts the request and never answers, like a provider that hangs before its first token. */
+        FakeModel withSilence() {
+            this.silent = true;
+            return this;
+        }
+
         List<FakeRequest> requests() {
             return List.copyOf(requests);
         }
@@ -468,6 +556,8 @@ class LlmServiceTest {
                 handler.onError(error);
                 return;
             }
+            if (silent)
+                return;
             if (prefillMillis > 0) {
                 try {
                     Thread.sleep(prefillMillis);
@@ -480,6 +570,13 @@ class LlmServiceTest {
             }
             StringBuilder content = new StringBuilder();
             for (String delta : contentDeltas) {
+                if (chunkMillis > 0 && !content.isEmpty()) {
+                    try {
+                        Thread.sleep(chunkMillis);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
                 content.append(delta);
                 handler.onPartialResponse(new PartialResponse(content.toString()), null);
             }

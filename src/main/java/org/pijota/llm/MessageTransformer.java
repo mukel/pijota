@@ -45,7 +45,11 @@ public final class MessageTransformer {
                                     String targetModel, Map<String, String> idMap, Set<String> usedIds) {
         var calls = assistant.toolCalls();
         boolean sameModel = sameModel(assistant, targetProvider, targetModel);
-        assistant = sameModel ? assistant : assistant.withThinking("");
+        // Thinking goes back only to the model that wrote it, and to Anthropic only signed: a signature arrives when a
+        // thinking block completes, so an Esc mid-thought (or a session saved before signatures were kept) leaves
+        // thinking Anthropic rejects outright -- "thinking.signature: Field required", on every request after it.
+        boolean unsigned = assistant.thinkingSignature() == null && "anthropic".equals(targetProvider);
+        assistant = sameModel && !unsigned ? assistant : assistant.withThinking("");
         if (calls == null || calls.isEmpty() || sameModel) {
             return assistant;
         }

@@ -117,4 +117,19 @@ class SummarizerTest {
         var prompt = Summarizer.buildSummaryPrompt(msgs, "", null);
         assertFalse(prompt.contains("Additional focus"));
     }
+
+    /** Summarizing an overflowed context must not overflow too: past the budget the oldest messages go first. */
+    @Test
+    void theTranscriptIsHeldToTheBudgetOldestFirst() {
+        var msgs = new java.util.ArrayList<Message>();
+        for (int i = 0; i < 100; i++)
+            msgs.add(new Message.User("message " + i + " " + "x".repeat(900)));
+
+        var prompt = Summarizer.buildSummaryPrompt(msgs, null, null, 10_000);
+
+        assertTrue(prompt.contains("message 99 "), "the newest stays");
+        assertFalse(prompt.contains("message 0 "), "the oldest goes");
+        assertTrue(prompt.contains("earlier messages omitted"));
+        assertTrue(prompt.indexOf("</conversation>") < 12_000, "the transcript fits the budget");
+    }
 }

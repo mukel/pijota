@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -30,6 +31,9 @@ import java.util.stream.Collectors;
  * {@link LlmService} (same package) calls it.
  */
 final class MessageConverter {
+    /** langchain4j's attribute for a provider's thinking signature, on Anthropic and Gemini alike. */
+    static final String THINKING_SIGNATURE = "thinking_signature";
+
     private MessageConverter() {}
 
     /**
@@ -45,18 +49,20 @@ final class MessageConverter {
                                     Message.Assistant a) {
         String said = a.content() != null ? a.content() : "";
         if (a.toolCalls() == null || a.toolCalls().isEmpty()) {
-            out.add(assistantMessage(said, a.thinking()));
+            // A turn that said nothing (an interrupted one, its thinking dropped) is not sent: an empty assistant
+            // message is a 400 on Anthropic, repeated on every request that carries it.
+            if (hasText(a.content()) || hasText(a.thinking()))
+                out.add(assistantMessage(a, said, null));
             return new LinkedHashSet<>();
         }
         if (!hasCompleteImmediateToolResults(messages, i)) {
             if (hasText(a.content()) || hasText(a.thinking()))
-                out.add(assistantMessage(said, a.thinking()));
+                out.add(assistantMessage(a, said, null));
             return new LinkedHashSet<>();
         }
         var requests = a.toolCalls().stream().map(tc -> ToolExecutionRequest.builder().id(tc.id()).name(tc.name())
                                         .arguments(sendableArguments(tc.arguments())).build()).toList();
-        out.add(AiMessage.builder().text(nonBlank(a.content())).thinking(nonBlank(a.thinking()))
-                                        .toolExecutionRequests(requests).build());
+        out.add(assistantMessage(a, nonBlank(a.content()), requests));
         return a.toolCalls().stream().map(tc -> tc.id()).collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
@@ -88,8 +94,11 @@ final class MessageConverter {
                 case Message.Assistant a -> pendingToolResultIds = appendAssistant(chatMessages, messages, i, a);
                 case Message.ToolResult tr -> {
                     if (pendingToolResultIds.remove(tr.toolCallId())) {
+                        // Never blank: several providers reject an empty tool result, and since every later request
+                        // carries it, one silent command turns into a 400 on each turn after it.
+                        String text = hasText(tr.content()) ? tr.content() : "(no output)";
                         chatMessages.add(ToolExecutionResultMessage.builder().id(tr.toolCallId())
-                                                        .toolName(tr.toolName()).text(tr.content())
+                                                        .toolName(tr.toolName()).text(text)
                                                         .isError(tr.isError() ? true : null).build());
                     }
                 }
@@ -158,8 +167,37 @@ final class MessageConverter {
         };
     }
 
-    private static AiMessage assistantMessage(String text, String thinking) {
-        return AiMessage.builder().text(text).thinking(nonBlank(thinking)).build();
+    /**
+     * Marks the newest user turn or tool result as an Anthropic cache breakpoint, so the next request reads everything
+     * up to it from the cache. Only the system prompt and the tool schemas were marked, and every turn re-billed the
+     * whole conversation at the full input price. One breakpoint, so the four Anthropic allows are never exceeded.
+     */
+    static List<ChatMessage> withCacheBreakpoint(List<ChatMessage> messages) {
+        if (messages.isEmpty())
+            return messages;
+        var out = new ArrayList<>(messages);
+        var marked = Map.<String, Object>of("cache_control", "ephemeral");
+        switch (out.getLast()) {
+            case UserMessage u -> out.set(out.size() - 1, u.toBuilder().attributes(marked).build());
+            case ToolExecutionResultMessage t -> out.set(out.size() - 1, t.toBuilder().attributes(marked).build());
+            default -> {
+                return messages;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The assistant turn as langchain4j sends it back, thinking signature included: Anthropic rejects a thinking block
+     * without one, and Gemini rejects a function call whose thought signature is missing.
+     */
+    private static AiMessage assistantMessage(Message.Assistant a, String text, List<ToolExecutionRequest> requests) {
+        var builder = AiMessage.builder().text(text).thinking(nonBlank(a.thinking()));
+        if (a.thinkingSignature() != null)
+            builder.attributes(Map.of(THINKING_SIGNATURE, a.thinkingSignature()));
+        if (requests != null)
+            builder.toolExecutionRequests(requests);
+        return builder.build();
     }
 
     /**

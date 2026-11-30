@@ -1,7 +1,8 @@
 package org.pijota.llm;
 
-import org.pijota.config.ProviderCatalog;
 import org.pijota.messages.Message;
+import org.pijota.messages.ToolCall;
+import org.pijota.testkit.TestTools;
 import org.pijota.testkit.WireFixture;
 
 import org.junit.jupiter.api.AfterEach;
@@ -17,19 +18,9 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The third wire family cannot be replayed, and this records why rather than leaving a silent hole in the coverage.
- *
- * <p>
- * {@code ProviderFactory.GoogleProvider.create} accepts a {@code baseUrl} and never passes it on, so Gemini requests
- * always go to Google. That is deliberate: Google does not license these models to be served anywhere else, so there is
- * no endpoint to redirect to. A Gemini-compatible gateway that did exist would almost certainly speak the
- * OpenAI-compatible dialect, which pijota reaches through a different provider family entirely.
- *
- * <p>
- * The consequence for testing is the part worth knowing: with no way to point this family at a fixture, its request
- * building and response parsing are covered only by {@code make native-smoke}, which needs a real key. If that ever
- * changes, langchain4j defaults the family to {@code …/v1beta} while pijota's catalog records {@code
- * …googleapis.com} with no version segment, so the two would have to be reconciled before a base URL could be honoured.
+ * Replays recorded Gemini responses. This family streams whole candidate objects rather than deltas, reports usage in
+ * its own shape (cache hits inside the prompt count, thinking outside the output count), and signs its reasoning: a
+ * function call replayed without its {@code thoughtSignature} is rejected by Gemini 3.
  */
 @Timeout(value = 30, unit = TimeUnit.SECONDS)
 class GeminiWireReplayTest {
@@ -47,41 +38,73 @@ class GeminiWireReplayTest {
             wire.close();
     }
 
-    /**
-     * Pins the behaviour so it stays a decision rather than becoming an accident: the base URL is accepted and
-     * discarded. If this ever starts failing, someone has wired it up and this family can gain real replay coverage.
-     */
+    private LlmService service() {
+        return new LlmService("google", "gemini-3.1-pro-preview", p -> "test-key", wire.baseUrl(), List.of(), null);
+    }
+
+    private static Message.User user(String text) {
+        return new Message.User(UUID.randomUUID(), Instant.now(), text, List.of());
+    }
+
     @Test
-    void aCustomBaseUrlIsCurrentlyIgnoredForThisFamily() throws Exception {
-        var llm = new LlmService("google", "gemini-2.5-flash", p -> "test-key", wire.baseUrl(), List.of(), null);
+    void assemblesTheAnswerAndReportsUsageAsBilled() throws Exception {
+        wire.replaySse(WireFixture.sse("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hello \"}],\"role\":\"model\"}}]}",
+                                        "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"world\"}],\"role\":\"model\"},"
+                                                                        + "\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":10,"
+                                                                        + "\"candidatesTokenCount\":3,\"totalTokenCount\":15,"
+                                                                        + "\"cachedContentTokenCount\":4,\"thoughtsTokenCount\":2}}"));
 
-        // No fixture response is configured: if the request ever arrives here, the override started working.
-        try {
-            llm.streamMessages(List.of(new Message.User(UUID.randomUUID(), Instant.now(), "hello", List.of())),
-                                            List.of(), (a, b) -> {}).get(15, TimeUnit.SECONDS);
-        } catch (Exception expected) {
-            // Reaching the real endpoint without a valid key fails; that failure is the symptom, not the assertion.
-        }
+        StreamResult result = service().streamMessages(List.of(user("hello")), List.of(), (a, b) -> {}).get(20,
+                                        TimeUnit.SECONDS);
 
-        assertTrue(wire.requests().isEmpty(), "the custom base URL now reaches the fixture: GoogleProvider honours "
-                                        + "baseUrl, so this family can now be replayed like the other two");
+        assertEquals("Hello world", result.content());
+        assertTrue(wire.lastRequest().path().contains(":streamGenerateContent"), wire.lastRequest().path());
+        assertEquals(6, result.usage().inputTokens(), "the cache hit is not billed as fresh input");
+        assertEquals(4, result.usage().cacheReadTokens());
+        assertEquals(5, result.usage().outputTokens(), "thinking is billed as output");
+    }
+
+    /** A level other than off asks for that much thinking, and to see it; off leaves the model at its default. */
+    @Test
+    void theThinkingLevelIsRequested() throws Exception {
+        wire.replaySse(WireFixture.sse("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}],\"role\":\"model\"},"
+                                        + "\"finishReason\":\"STOP\"}]}"));
+        var llm = service();
+
+        llm.streamMessages(List.of(user("hi")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
+        assertFalse(wire.lastRequest().body().contains("thinkingConfig"), "off sends no thinking config");
+
+        llm.setThinkingLevel(ThinkingLevel.MEDIUM);
+        llm.streamMessages(List.of(user("hi")), List.of(), (a, b) -> {}).get(20, TimeUnit.SECONDS);
+        String sent = wire.lastRequest().body().replaceAll("\\s+", "");
+        assertTrue(sent.contains("\"thinkingBudget\":8192"), sent);
+        assertTrue(sent.contains("\"includeThoughts\":true"), sent);
     }
 
     /**
-     * The two facts anyone revisiting this would otherwise rediscover: the builder does support a base URL, and the two
-     * defaults disagree about the version segment.
+     * Gemini 3 signs the reasoning behind a function call and rejects the call replayed without that signature: the
+     * request after the first tool call of every Gemini 3 turn depended on it surviving the round trip.
      */
     @Test
-    void theBuilderSupportsABaseUrlAndTheDefaultsDisagreeAboutTheVersionSegment() throws Exception {
-        var builderType = Class.forName("dev.langchain4j.model.googleai.BaseGeminiChatModel$"
-                                        + "GoogleAiGeminiChatModelBaseBuilder");
-        assertDoesNotThrow(() -> builderType.getMethod("baseUrl", String.class),
-                                        "the builder does expose baseUrl; GoogleProvider simply does not call it");
+    void theThoughtSignatureOfAFunctionCallRoundTrips() throws Exception {
+        wire.replaySse(WireFixture.sse("{\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"ls\","
+                                        + "\"args\":{\"value\":\".\"}},\"thoughtSignature\":\"sig-g\"}],\"role\":\"model\"},"
+                                        + "\"finishReason\":\"STOP\"}]}"));
+        var llm = service();
+        var tools = List.of(TestTools.echoing("ls"));
 
-        String catalog = ProviderCatalog.baseUrl("google");
-        assertNotNull(catalog, "the catalog records a base URL that is currently unused");
-        assertFalse(catalog.contains("v1beta"), "the catalog value carries no version segment, while langchain4j's "
-                                        + "default is .../v1beta -- passing the catalog value through unchanged would "
-                                        + "break every Gemini request: " + catalog);
+        StreamResult first = llm.streamMessages(List.of(user("list")), tools, (a, b) -> {}).get(20, TimeUnit.SECONDS);
+        assertEquals("ls", first.toolCalls().getFirst().name());
+        assertEquals("sig-g", first.thinkingSignature());
+
+        var call = first.toolCalls().getFirst();
+        var replied = new Message.Assistant("", List.of(new ToolCall(call.id(), call.name(), call.arguments())), null)
+                                        .withThinking(null, first.thinkingSignature())
+                                        .withSource("google", "gemini-3.1-pro-preview");
+        llm.streamMessages(List.of(user("list"), replied, new Message.ToolResult(call.id(), "ls", "a.txt", false)),
+                                        tools, (a, b) -> {}).get(20, TimeUnit.SECONDS);
+
+        String sent = wire.lastRequest().body().replaceAll("\\s+", "");
+        assertTrue(sent.contains("\"thoughtSignature\":\"sig-g\""), "the call goes back signed: " + sent);
     }
 }

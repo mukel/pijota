@@ -178,4 +178,35 @@ class ToolSchemaTest {
         assertEquals(List.of("read", "write"), mode.get("enum"));
         assertEquals(List.of("mode"), schema.get("required"));
     }
+
+    /** The allowed values are the most useful thing a parameter's schema says; they used to be dropped. */
+    @Test
+    void anEnumReachesTheModelAsAnEnum() {
+        var schema = ToolSchema.objectFromMap(Map.of("type", "object", "properties",
+                                        Map.of("signal", Map.of("type", "string", "enum", List.of("TERM", "KILL")))));
+
+        var signal = assertInstanceOf(dev.langchain4j.model.chat.request.json.JsonEnumSchema.class,
+                                        schema.properties().get("signal"));
+        assertEquals(List.of("TERM", "KILL"), signal.enumValues());
+    }
+
+    /** A free-form map stays open; closed, it reached the model as an object that accepts no keys at all. */
+    @Test
+    void aFreeFormObjectStaysOpen() {
+        var schema = ToolSchema.objectFromMap(Map.of("type", "object", "properties", Map.of("env",
+                                        Map.of("type", "object", "additionalProperties", Map.of("type", "string")))));
+
+        var env = (dev.langchain4j.model.chat.request.json.JsonObjectSchema) schema.properties().get("env");
+        assertTrue(env.additionalProperties());
+        assertFalse(schema.additionalProperties(), "the tool's own arguments stay closed");
+    }
+
+    @Test
+    void aNullableTypeIsItsNonNullType() {
+        var schema = ToolSchema.objectFromMap(Map.of("type", "object", "properties",
+                                        Map.of("count", Map.of("type", List.of("integer", "null")))));
+
+        assertInstanceOf(dev.langchain4j.model.chat.request.json.JsonIntegerSchema.class,
+                                        schema.properties().get("count"));
+    }
 }

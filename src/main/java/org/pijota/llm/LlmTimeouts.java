@@ -12,8 +12,8 @@ import java.time.Duration;
  *
  * <ul>
  * <li>{@code -Dpijota.llm.request-timeout=SECONDS} / {@code PIJOTA_LLM_REQUEST_TIMEOUT} (default 300): how long a
- * request/stream may take before failing with a retryable timeout; applied to every provider and to LlmService's stream
- * safety-net.</li>
+ * stream may go quiet before failing with a retryable timeout; applied to every provider and to LlmService's stream
+ * watchdog. A stream that keeps producing is never cut off: a long answer is not a stalled one.</li>
  * <li>{@code -Dpijota.llm.first-token-timeout=SECONDS} / {@code PIJOTA_LLM_FIRST_TOKEN_TIMEOUT} (default 60): how long
  * a request may produce nothing at all before failing with a retryable timeout. A stalled prefill is a different
  * failure from a slow stream: nothing has arrived, so nothing is lost by asking again on a fresh connection, and
@@ -26,7 +26,7 @@ public final class LlmTimeouts {
 
     private LlmTimeouts() {}
 
-    /** Request/stream timeout, applied to every provider builder and LlmService's stream safety-net. */
+    /** How long a request may go quiet, applied to every provider builder and LlmService's stream watchdog. */
     public static Duration request() {
         return Duration.ofSeconds(Env.seconds("pijota.llm.request-timeout", "PIJOTA_LLM_REQUEST_TIMEOUT", 300));
     }
@@ -35,8 +35,8 @@ public final class LlmTimeouts {
      * How long a request may produce nothing before it is abandoned and retried.
      *
      * <p>
-     * Shorter than {@link #request()} on purpose: that one bounds a stream that is arriving, this one bounds silence.
-     * Kept below the request timeout, since a first-token deadline longer than the total would never fire.
+     * Shorter than {@link #request()} on purpose: that one bounds a pause in a stream that is arriving, this one bounds
+     * a stream that never starts. Kept at or below the request timeout, so a stall is never given longer than a pause.
      */
     public static Duration firstToken() {
         long seconds = Env.seconds("pijota.llm.first-token-timeout", "PIJOTA_LLM_FIRST_TOKEN_TIMEOUT", 60);

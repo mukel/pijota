@@ -130,4 +130,24 @@ class ToolCallIdNormalizerTest {
         var result = ToolCallIdNormalizer.normalize(longId, unknownProv);
         assertTrue(result.length() <= 64);
     }
+
+    /** An OpenAI-shaped route can end at Claude (OpenRouter), which accepts only [A-Za-z0-9_-]. */
+    @Test
+    void aKimiIdIsMadeSafeForAnOpenAiShapedRoute() {
+        assertEquals("functions_bash_0", ToolCallIdNormalizer.normalize("functions.bash:0", "openrouter"));
+    }
+
+    /** Mistral takes exactly nine letters and digits, and the call and its result must still pair up. */
+    @Test
+    void mistralIdsAreNineAlphanumerics() {
+        String id = ToolCallIdNormalizer.normalize("toolu_01ABCdef-ghi", "mistral");
+        assertTrue(id.matches("[a-zA-Z0-9]{9}"), id);
+        assertEquals(id, ToolCallIdNormalizer.normalize("toolu_01ABCdef-ghi", "mistral"), "deterministic");
+
+        var used = new java.util.HashSet<String>();
+        String first = ToolCallIdNormalizer.unique("same", "mistral", used);
+        String second = ToolCallIdNormalizer.unique("same", "mistral", used);
+        assertNotEquals(first, second);
+        assertTrue(second.matches("[a-zA-Z0-9]{9}"), second);
+    }
 }

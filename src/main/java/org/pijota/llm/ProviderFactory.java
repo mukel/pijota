@@ -7,6 +7,7 @@ import dev.langchain4j.http.client.HttpClientBuilder;
 import dev.langchain4j.http.client.jdk.JdkHttpClientBuilder;
 import dev.langchain4j.model.anthropic.AnthropicStreamingChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
+import dev.langchain4j.model.googleai.GeminiThinkingConfig;
 import dev.langchain4j.model.googleai.GoogleAiGeminiStreamingChatModel;
 import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
 
@@ -98,8 +99,22 @@ public interface ProviderFactory {
         @Override
         public StreamingChatModel create(String baseUrl, String apiKey, String modelName, String providerName,
                                         ThinkingLevel thinkingLevel) {
-            return GoogleAiGeminiStreamingChatModel.builder().apiKey(apiKey).modelName(modelName)
-                                            .timeout(LlmTimeouts.request()).build();
+            var builder = GoogleAiGeminiStreamingChatModel.builder().apiKey(apiKey).modelName(modelName)
+                                            .timeout(LlmTimeouts.request())
+                                            // Gemini 3 signs its reasoning and rejects a function call replayed
+                                            // without that signature; langchain4j only attaches it, and the thinking,
+                                            // when told to send thinking back.
+                                            .returnThinking(true).sendThinking(true);
+            if (baseUrl != null && !baseUrl.isBlank())
+                builder.baseUrl(baseUrl);
+            applyProxy(builder::httpClientBuilder);
+            // Off leaves the model at its default: Gemini's Pro models cannot turn thinking off, and reject a budget of
+            // zero. Any other level asks for that much, shown as thinking, within the smallest model ceiling (24576).
+            if (thinkingLevel != null && thinkingLevel != ThinkingLevel.OFF)
+                builder.thinkingConfig(GeminiThinkingConfig.builder().includeThoughts(true)
+                                                .thinkingBudget(Math.min(thinkingLevel.budgetTokens(), 24_576))
+                                                .build());
+            return builder.build();
         }
 
         @Override

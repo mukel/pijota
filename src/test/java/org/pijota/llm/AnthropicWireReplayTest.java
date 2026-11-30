@@ -183,6 +183,53 @@ class AnthropicWireReplayTest {
         assertTrue(result.thinking().contains("Let me consider."), "thinking was dropped: " + result.thinking());
     }
 
+    /**
+     * Anthropic signs each thinking block and rejects one sent back without its signature, and a tool-calling turn must
+     * send its thinking back. The signature arrived and was thrown away, so with thinking on, the request after the
+     * first tool call was a 400. It has to survive the whole way: stream, history, and the next request.
+     */
+    @Test
+    void theThinkingSignatureRoundTripsIntoTheNextRequest() throws Exception {
+        wire.replaySse(WireFixture.sseNamed("message_start",
+                                        "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"content\":[],"
+                                                                        + "\"usage\":{\"input_tokens\":7,\"output_tokens\":0}}}",
+                                        "content_block_start",
+                                        "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":"
+                                                                        + "{\"type\":\"thinking\",\"thinking\":\"\"}}",
+                                        "content_block_delta",
+                                        "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":"
+                                                                        + "{\"type\":\"thinking_delta\",\"thinking\":\"Let me consider.\"}}",
+                                        "content_block_delta",
+                                        "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":"
+                                                                        + "{\"type\":\"signature_delta\",\"signature\":\"sig-abc\"}}",
+                                        "content_block_stop", "{\"type\":\"content_block_stop\",\"index\":0}",
+                                        "content_block_start",
+                                        "{\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+                                        "content_block_delta",
+                                        "{\"type\":\"content_block_delta\",\"index\":1,\"delta\":"
+                                                                        + "{\"type\":\"text_delta\",\"text\":\"The answer.\"}}",
+                                        "content_block_stop", "{\"type\":\"content_block_stop\",\"index\":1}",
+                                        "message_delta",
+                                        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},"
+                                                                        + "\"usage\":{\"output_tokens\":20}}",
+                                        "message_stop", "{\"type\":\"message_stop\"}"));
+        var llm = service();
+        llm.setThinkingLevel(ThinkingLevel.MEDIUM);
+
+        StreamResult first = llm.streamMessages(List.of(user("hello")), List.of(), (a, b) -> {}).get(20,
+                                        TimeUnit.SECONDS);
+        assertEquals("sig-abc", first.thinkingSignature());
+
+        var replied = new Message.Assistant("The answer.", List.of(), null)
+                                        .withThinking(first.thinking(), first.thinkingSignature())
+                                        .withSource("anthropic", "claude-sonnet-4-20250514");
+        llm.streamMessages(List.of(user("hello"), replied, user("and then?")), List.of(), (a, b) -> {}).get(20,
+                                        TimeUnit.SECONDS);
+
+        String sent = wire.lastRequest().body().replaceAll("\\s+", "");
+        assertTrue(sent.contains("\"signature\":\"sig-abc\""), "the thinking goes back signed: " + sent);
+    }
+
     /** With thinking off, nothing is requested -- the default must not silently pay for reasoning tokens. */
     @Test
     void thinkingIsNotRequestedWhenItIsOff() throws Exception {
@@ -309,5 +356,51 @@ class AnthropicWireReplayTest {
         var counts = reports.stream().map(r -> Integer.parseInt(r.substring(r.indexOf(':') + 1))).toList();
         for (int i = 1; i < counts.size(); i++)
             assertTrue(counts.get(i) > counts.get(i - 1), "progress must grow: " + counts);
+    }
+
+    /**
+     * The conversation is cached up to its newest turn, so the next request re-reads it at the cache price. Only the
+     * system prompt and the tools were marked, and every turn re-billed the whole history at the full input price.
+     */
+    @Test
+    void theNewestTurnIsACacheBreakpoint() throws Exception {
+        wire.replaySse(WireFixture.sseNamed("message_start",
+                                        "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"content\":[],"
+                                                                        + "\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}",
+                                        "message_stop", "{\"type\":\"message_stop\"}"));
+        var earlier = new Message.Assistant("an answer", List.of(), null).withSource("anthropic",
+                                        "claude-sonnet-4-20250514");
+
+        service().streamMessages(List.of(user("first"), earlier, user("second")), List.of(), (a, b) -> {}).get(20,
+                                        TimeUnit.SECONDS);
+
+        String sent = wire.lastRequest().body().replaceAll("\\s+", "");
+        assertTrue(sent.contains("{\"type\":\"text\",\"cache_control\":{\"type\":\"ephemeral\"},\"text\":\"second\"}"),
+                                        "the newest turn is marked: " + sent);
+        assertEquals(1, sent.split("cache_control", -1).length - 1, "and only it: Anthropic allows four breakpoints");
+    }
+
+    /**
+     * Issue #1, "messages.1.content.0.thinking.signature: Field required", intermittently. Thinking is signed only when
+     * its block completes, so an Esc mid-thought left unsigned thinking in the history (as does a session saved before
+     * signatures were kept), and Anthropic rejected every request after it. Unsigned thinking cannot be sent back.
+     */
+    @Test
+    void unsignedThinkingIsNotSentBack() throws Exception {
+        wire.replaySse(WireFixture.sseNamed("message_start",
+                                        "{\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"role\":\"assistant\",\"content\":[],"
+                                                                        + "\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}",
+                                        "message_stop", "{\"type\":\"message_stop\"}"));
+        var interrupted = new Message.Assistant("", List.of(), "Let me think about th").withSource("anthropic",
+                                        "claude-sonnet-4-20250514");
+        var llm = service();
+        llm.setThinkingLevel(ThinkingLevel.MEDIUM);
+
+        llm.streamMessages(List.of(user("first"), interrupted, user("never mind, do this")), List.of(), (a, b) -> {})
+                                        .get(20, TimeUnit.SECONDS);
+
+        String sent = wire.lastRequest().body().replaceAll("\\s+", "");
+        assertFalse(sent.contains("Letmethinkaboutth"), "unsigned thinking stays home: " + sent);
+        assertFalse(sent.contains("\"role\":\"assistant\",\"content\":[]"), "and no empty turn is left: " + sent);
     }
 }

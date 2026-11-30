@@ -2,6 +2,7 @@ package org.pijota.llm;
 
 import dev.langchain4j.model.chat.request.json.JsonArraySchema;
 import dev.langchain4j.model.chat.request.json.JsonBooleanSchema;
+import dev.langchain4j.model.chat.request.json.JsonEnumSchema;
 import dev.langchain4j.model.chat.request.json.JsonIntegerSchema;
 import dev.langchain4j.model.chat.request.json.JsonNumberSchema;
 import dev.langchain4j.model.chat.request.json.JsonObjectSchema;
@@ -127,7 +128,11 @@ public final class ToolSchema {
 
     @SuppressWarnings("unchecked")
     public static JsonObjectSchema objectFromMap(Map<String, Object> schema) {
-        var builder = JsonObjectSchema.builder().additionalProperties(false);
+        // Closed unless the schema says otherwise: a free-form map (additionalProperties: {type: string}, like a
+        // tool's env) closed off here reached the model as an object that accepts no keys at all.
+        Object additional = schema.get("additionalProperties");
+        var builder = JsonObjectSchema.builder()
+                                        .additionalProperties(additional instanceof Boolean b ? b : additional != null);
         Object description = schema.get("description");
         if (description instanceof String s)
             builder.description(s);
@@ -148,8 +153,17 @@ public final class ToolSchema {
 
     @SuppressWarnings("unchecked")
     public static JsonSchemaElement elementFromMap(Map<String, Object> schema) {
-        String type = schema.get("type") instanceof String s ? s : "string";
+        String type = typeOf(schema.get("type"));
         String description = schema.get("description") instanceof String s ? s : null;
+        // The allowed values are the most useful thing a parameter's schema says; dropped, a signal name or a mode
+        // reached the model as a free string to guess at.
+        if (schema.get("enum") instanceof List<?> values && !values.isEmpty()
+                                        && values.stream().allMatch(String.class::isInstance)) {
+            var builder = JsonEnumSchema.builder().enumValues(values.stream().map(String.class::cast).toList());
+            if (description != null)
+                builder.description(description);
+            return builder.build();
+        }
         return switch (type) {
             case "object" -> objectFromMap(schema);
             case "array" -> {
@@ -189,5 +203,16 @@ public final class ToolSchema {
                 yield builder.build();
             }
         };
+    }
+
+    /** The type a schema names; of a nullable union ({@code ["integer", "null"]}) the one that is not null. */
+    private static String typeOf(Object type) {
+        if (type instanceof String s)
+            return s;
+        if (type instanceof List<?> union)
+            for (Object t : union)
+                if (t instanceof String s && !s.equals("null"))
+                    return s;
+        return "string";
     }
 }

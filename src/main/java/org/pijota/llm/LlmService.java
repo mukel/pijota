@@ -18,6 +18,7 @@ import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.PartialThinkingContext;
 import dev.langchain4j.model.chat.response.PartialToolCall;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import dev.langchain4j.model.googleai.GoogleAiGeminiTokenUsage;
 import dev.langchain4j.model.openai.OpenAiTokenUsage;
 import dev.langchain4j.model.output.TokenUsage;
 import org.slf4j.Logger;
@@ -32,6 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -54,6 +56,7 @@ public final class LlmService implements LlmClient {
     // A single cancel hook for the in-flight stream; abort() runs it. langchain4j models register their
     // StreamingHandle::cancel once streaming starts; the custom Codex model registers its own abort() up front.
     private final AtomicReference<Runnable> activeCancel = new AtomicReference<>();
+    private volatile CompletableFuture<StreamResult> summaryStream; // the summary in flight, for abort()
     private volatile LlmClient.RequestSpeed lastRequestSpeed;
 
     @Override
@@ -186,58 +189,57 @@ public final class LlmService implements LlmClient {
                                     BiConsumer<String, Integer> onToolCallProgress) {
         // The custom Codex model runs its own virtual-thread SSE loop that langchain4j's StreamingHandle never reaches,
         // so register its abort() up front; langchain4j models register their handle's cancel once streaming starts.
-        // (cancelRef is null for internal, non-cancellable calls like summarization.)
         if (cancelRef != null)
             cancelRef.set(model instanceof CodexStreamingChatModel c ? c::abort : null);
         log.debug("LLM request → {}/{} · {} message(s) · {} tool(s)", providerName, modelName, messages.size(),
                                         tools == null ? 0 : tools.size());
         var future = new CompletableFuture<StreamResult>();
         var result = new StreamResult();
-        // Safety net: if the provider stalls (no HTTP-level timeout fires), fail with a retryable timeout so AgentLoop
-        // retries, never silently returning a truncated response as a successful turn. orTimeout cancels its timer once
-        // the stream settles (nothing lingers); the hook then aborts the now-leaked stream.
-        long streamTimeoutSeconds = LlmTimeouts.request().toSeconds();
         var settled = new AtomicBoolean(false);
         // Per tool call in this stream: arguments stream as deltas, and only the running total is worth showing.
         var toolCallChars = new ConcurrentHashMap<Integer, Integer>();
-        // Silence has its own, shorter deadline. The safety net below bounds a stream that is arriving; this bounds
-        // one that never starts. They are different failures: a stalled prefill has produced nothing, so asking again
-        // on a fresh connection loses nothing, and waiting the full request timeout for it spends minutes per attempt
-        // discovering the same silence. Completed by the first token of any kind, so a stream that has begun is the
-        // other timeout's business.
-        var firstToken = new CompletableFuture<Void>();
-        long firstTokenSeconds = LlmTimeouts.firstToken().toSeconds();
-        firstToken.orTimeout(firstTokenSeconds, TimeUnit.SECONDS).exceptionally(ex -> {
-            if (ex instanceof TimeoutException && settled.compareAndSet(false, true)) {
-                log.warn("No response from {}/{} within {}s; abandoning and retrying", providerName, modelName,
-                                                firstTokenSeconds);
+        // One watchdog, and it bounds silence, not length: if the provider stalls (no HTTP-level timeout fires), fail
+        // with a retryable timeout so AgentLoop retries, never silently returning a truncated response as a successful
+        // turn. A stream that keeps producing may take as long as it needs -- a 32k-token write runs for minutes, and a
+        // cap on the total killed it at the same point on every retry. Before the first chunk the allowance is the
+        // shorter first-token deadline: a stalled prefill has produced nothing, so asking again on a fresh connection
+        // loses nothing, and waiting the full allowance spends minutes per attempt discovering the same silence.
+        var lastChunkNanos = new AtomicLong(); // 0 until the first chunk of any kind
+        long startNanos = System.nanoTime();
+        long firstTokenAllowance = LlmTimeouts.firstToken().toNanos();
+        long streamAllowance = LlmTimeouts.request().toNanos();
+        var watchdog = new Runnable() {
+            @Override
+            public void run() {
+                if (future.isDone())
+                    return;
+                long last = lastChunkNanos.get();
+                long allowance = last == 0 ? firstTokenAllowance : streamAllowance;
+                long idle = System.nanoTime() - (last == 0 ? startNanos : last);
+                if (idle < allowance) {
+                    CompletableFuture.delayedExecutor(allowance - idle, TimeUnit.NANOSECONDS).execute(this);
+                    return;
+                }
+                if (!settled.compareAndSet(false, true))
+                    return;
+                String silence = (last == 0 ? "no response from " : "the stream from ") + providerName + "/" + modelName
+                                                + (last == 0 ? " within " : " went quiet for ")
+                                                + TimeUnit.NANOSECONDS.toSeconds(allowance) + "s";
+                log.warn("{}; abandoning and retrying", silence);
                 Runnable cancel = cancelRef != null ? cancelRef.get() : null;
                 if (cancel != null)
-                    cancel.run();
-                future.completeExceptionally(new TimeoutException("no response from " + providerName + "/" + modelName
-                                                + " within " + firstTokenSeconds + "s"));
+                    cancel.run(); // stop the abandoned stream so it can't keep consuming in the background
+                future.completeExceptionally(new TimeoutException(silence));
             }
-            return null;
-        });
-        // However the request ends -- a token, an error, a refused connection -- the silence deadline is done with.
-        // Without this a request that failed in two seconds still had a timer that woke a minute later and reported
-        // silence that had already been explained.
-        future.whenComplete((ignored, ex) -> firstToken.complete(null));
-        future.orTimeout(streamTimeoutSeconds, TimeUnit.SECONDS).exceptionally(ex -> {
-            // Only orTimeout completes the future with a TimeoutException; providers report timeouts as IOExceptions.
-            if (ex instanceof TimeoutException && settled.compareAndSet(false, true)) {
-                log.warn("LLM stream stalled >{}s for {}/{}; aborting", streamTimeoutSeconds, providerName, modelName);
-                Runnable cancel = cancelRef != null ? cancelRef.get() : null;
-                if (cancel != null)
-                    cancel.run(); // stop the leaked stream so it can't keep consuming in the background
-            }
-            return null;
-        });
+        };
+        CompletableFuture.delayedExecutor(firstTokenAllowance, TimeUnit.NANOSECONDS).execute(watchdog);
 
         // Gate attachments to the active model's accepted modalities (unsupported media is dropped with a note), so we
         // never send an image/PDF/audio/video to a model that can't read it; langchain4j maps the rest natively.
         var chatMessages = MessageConverter.toLangChain4j(messages,
                                         ModelRegistry.inputModalities(providerName, modelName));
+        if ("anthropic".equals(ProviderCatalog.apiType(providerName)))
+            chatMessages = MessageConverter.withCacheBreakpoint(chatMessages);
         var requestBuilder = ChatRequest.builder().messages(chatMessages);
         if (tools != null && !tools.isEmpty())
             requestBuilder.toolSpecifications(tools);
@@ -248,9 +250,10 @@ public final class LlmService implements LlmClient {
             private long firstTokenNanos = 0; // time-to-first-token: marks the end of prefill / start of decode
 
             private void markFirstToken() {
+                long now = System.nanoTime();
                 if (firstTokenNanos == 0)
-                    firstTokenNanos = System.nanoTime();
-                firstToken.complete(null); // whatever arrived, the silence deadline no longer applies
+                    firstTokenNanos = now;
+                lastChunkNanos.set(now); // whatever arrived, the stream is alive: the watchdog's clock restarts
             }
 
             @Override
@@ -308,6 +311,7 @@ public final class LlmService implements LlmClient {
                         result.setContent(ai.text());
                     if (ai.thinking() != null && !ai.thinking().isBlank() && thinkingBuf.isEmpty())
                         result.setThinking(ai.thinking());
+                    result.setThinkingSignature(ai.attribute(MessageConverter.THINKING_SIGNATURE, String.class));
                     if (ai.toolExecutionRequests() != null)
                         result.setToolCalls(ai.toolExecutionRequests().stream()
                                                         .map(tc -> new ToolCall(tc.id(), tc.name(), tc.arguments()))
@@ -372,7 +376,7 @@ public final class LlmService implements LlmClient {
     // Anthropic reports its cache tokens apart from the input count already; OpenAI-compatible providers (OpenAI,
     // Mistral, xAI…) fold the cached read into prompt_tokens, so it's subtracted back out here to hold the invariant
     // and avoid double-counting in the context meter.
-    private static Usage usageFrom(TokenUsage u) {
+    static Usage usageFrom(TokenUsage u) {
         long input = nz(u.inputTokenCount());
         long output = nz(u.outputTokenCount());
         if (u instanceof AnthropicTokenUsage a)
@@ -381,6 +385,13 @@ public final class LlmService implements LlmClient {
             long cacheRead = o.inputTokensDetails() != null ? nz(o.inputTokensDetails().cachedTokens()) : 0;
             long reasoning = o.outputTokensDetails() != null ? nz(o.outputTokensDetails().reasoningTokens()) : 0;
             return new Usage(Math.max(0, input - cacheRead), output, cacheRead, 0, reasoning);
+        }
+        // Gemini counts cached tokens inside the prompt total and thinking outside the output total, the opposite of
+        // how both are billed: as reported, a cache hit cost full price and reasoning cost nothing.
+        if (u instanceof GoogleAiGeminiTokenUsage g) {
+            long cacheRead = nz(g.cachedContentTokenCount());
+            long thoughts = nz(g.thoughtsTokenCount());
+            return new Usage(Math.max(0, input - cacheRead), output + thoughts, cacheRead, 0, thoughts);
         }
         return new Usage(input, output);
     }
@@ -442,49 +453,60 @@ public final class LlmService implements LlmClient {
         if (cancel != null) {
             cancel.run();
         }
+        var summary = summaryStream; // a cancelled handle stops the tokens; this releases the caller waiting on them
+        if (summary != null)
+            summary.cancel(true);
         modelCache.clear();
     }
 
     /**
      * Summarize with optional model override and custom system prompt. If {@code modelOverride} is non-null, a one-off
      * model instance is created without affecting the cached model used for the main conversation.
+     * <p>
+     * Throws when no usable summary came back (a provider error, an abort, a truncated or empty answer): the caller is
+     * about to delete what this summarizes, and only it knows whether to retry, keep the history, or give up.
      */
     public SummaryResult summarizeWithUsage(List<Message> toSummarize, String instructions, String previousSummary,
                                     BiConsumer<String, String> onPartial, String modelOverride,
                                     String customSystemPrompt) {
-        String prompt = Summarizer.buildSummaryPrompt(toSummarize, instructions, previousSummary);
+        // The transcript has to fit the window of the model writing the summary, beside the instructions and the
+        // summary itself: about 3 characters a token, with 20k tokens set aside.
+        long window = ModelRegistry.resolveContextWindow(providerName, modelName);
+        int budget = window > 0
+                                        ? (int) Math.min(Integer.MAX_VALUE, Math.max(20_000, (window - 20_000) * 3))
+                                        : Integer.MAX_VALUE;
+        String prompt = Summarizer.buildSummaryPrompt(toSummarize, instructions, previousSummary, budget);
         String effectiveSystemPrompt = customSystemPrompt != null && !customSystemPrompt.isBlank()
                                         ? customSystemPrompt
                                         : "You are a context summarization assistant. Read the conversation and output only the structured summary requested.";
+        // Reuse the main conversation's model handle (same cached, fully-resolved provider+model+key) so
+        // summarization works for every provider, notably Codex/OAuth, where re-resolving from modelName alone
+        // loses the model. A summarize sub-agent can still force a different model via modelOverride.
+        var model = (modelOverride != null && !modelOverride.isEmpty())
+                                        ? lc4jModelForModel(modelOverride)
+                                        : lc4jModel();
+        var sysMsg = new Message.System(UUID.randomUUID(), Instant.now(), effectiveSystemPrompt);
+        var userMsg = new Message.User(prompt);
+        var messages = List.<Message>of(sysMsg, userMsg);
+        // Cancellable like a turn: Esc during a compaction stops the request instead of letting it rewrite the
+        // history a minute later. The stream's own deadlines bound how long it can take.
+        var stream = streamLangChain4j(model, messages, List.of(),
+                                        onPartial != null ? onPartial : (ignoredKind, ignoredDelta) -> {}, activeCancel,
+                                        (ignoredTool, ignoredChars) -> {}); // a summary has no tool calls to report
+        summaryStream = stream;
+        StreamResult result;
         try {
-            // Reuse the main conversation's model handle (same cached, fully-resolved provider+model+key) so
-            // summarization works for every provider, notably Codex/OAuth, where re-resolving from modelName alone
-            // loses the model. A summarize sub-agent can still force a different model via modelOverride.
-            var model = (modelOverride != null && !modelOverride.isEmpty())
-                                            ? lc4jModelForModel(modelOverride)
-                                            : lc4jModel();
-            var sysMsg = new Message.System(UUID.randomUUID(), Instant.now(), effectiveSystemPrompt);
-            var userMsg = new Message.User(prompt);
-            var messages = List.<Message>of(sysMsg, userMsg);
-            var result = streamLangChain4j(model, messages, List.of(),
-                                            onPartial != null ? onPartial : (ignoredKind, ignoredDelta) -> {}, null,
-                                            (ignoredTool, ignoredChars) -> {}) // a summary has no tool calls to report
-                                            .get(120, TimeUnit.SECONDS);
-            // A length stop means the text is partial, and a partial summary persisted as the session checkpoint
-            // silently drops the middle of the conversation. Refuse it: returning null falls back to the complete
-            // (crude) heuristic summary, which is lossy but never half a sentence.
-            if (result.lengthLimited()) {
-                log.warn("Summarization hit the output token cap; refusing the truncated summary");
-                return null;
-            }
-            return result.content() != null ? new SummaryResult(result.content().strip(), result.usage()) : null;
-        } catch (TimeoutException e) {
-            log.warn("Summarization timed out after 120s", e);
-            return null;
-        } catch (Exception e) {
-            log.warn("Summarization failed: {}", e.toString());
-            return null;
+            result = stream.join();
+        } finally {
+            summaryStream = null;
         }
+        // A length stop means the text is partial, and a partial summary persisted as the session checkpoint
+        // silently drops the middle of the conversation.
+        if (result.lengthLimited())
+            throw new IllegalStateException("the summary hit the model's output limit");
+        if (result.content() == null || result.content().isBlank())
+            throw new IllegalStateException("the model returned an empty summary");
+        return new SummaryResult(result.content().strip(), result.usage());
     }
 
     private StreamingChatModel lc4jModelForModel(String m) {

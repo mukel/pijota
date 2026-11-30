@@ -159,8 +159,15 @@ public final class FilterOutputExtension implements Extension {
             case Message.ToolResult r -> new Message.ToolResult(r.id(), r.timestamp(), r.toolCallId(), r.toolName(),
                                             newContent, r.isError(), r.details());
             case Message.User u -> new Message.User(u.id(), u.timestamp(), newContent, u.attachments());
-            case Message.Assistant a -> new Message.Assistant(a.id(), a.timestamp(), newContent, a.toolCalls(),
-                                            a.thinking(), a.sourceProvider(), a.sourceModel());
+            case Message.Assistant a ->
+                new Message.Assistant(a.id(), a.timestamp(), newContent, a.toolCalls(), a.thinking(),
+                                                a.sourceProvider(), a.sourceModel(), a.usage(), a.thinkingSignature()); // the
+                                                                                                                        // thinking
+                                                                                                                        // is
+                                                                                                                        // unchanged,
+                                                                                                                        // so
+                                                                                                                        // still
+                                                                                                                        // signed
             default -> msg;
         };
     }

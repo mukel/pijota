@@ -224,11 +224,13 @@ class MessageConverterTest {
         assertTrue(aiMsg.toolExecutionRequests().isEmpty());
     }
 
+    /** An assistant turn that said nothing is not sent: an empty assistant message is a 400 on Anthropic. */
     @Test
-    void assistantWithoutContentAndThinkingWhenNoToolCallsStillAdded() {
-        var msgs = List.<Message>of(new Message.Assistant("", List.of(), ""));
-        var result = MessageConverter.toLangChain4j(msgs);
-        assertEquals(1, result.size());
+    void anAssistantTurnThatSaidNothingIsNotSent() {
+        assertTrue(MessageConverter.toLangChain4j(List.<Message>of(new Message.Assistant("", List.of(), "")))
+                                        .isEmpty());
+        assertTrue(MessageConverter.toLangChain4j(List.<Message>of(new Message.Assistant(null, List.of(), null)))
+                                        .isEmpty());
     }
 
     @Test
@@ -246,8 +248,8 @@ class MessageConverterTest {
     }
 
     @Test
-    void nullAssistantContentTreatedAsEmpty() {
-        var msgs = List.<Message>of(new Message.Assistant(null, List.of(), ""));
+    void nullAssistantContentWithThinkingTreatedAsEmpty() {
+        var msgs = List.<Message>of(new Message.Assistant(null, List.of(), "reasoned"));
         var result = MessageConverter.toLangChain4j(msgs);
         var aiMsg = (AiMessage) result.get(0);
         assertEquals("", aiMsg.text());
@@ -292,5 +294,17 @@ class MessageConverterTest {
     void missingArgumentsBecomeAnEmptyObject() {
         assertEquals("{}", MessageConverter.sendableArguments(null));
         assertEquals("{}", MessageConverter.sendableArguments("   "));
+    }
+
+    @Test
+    void aBlankToolResultIsSentAsSaying() {
+        var messages = List.<Message>of(new Message.User("go"),
+                                        new Message.Assistant("", List.of(new ToolCall("t1", "bash", "{}")), null),
+                                        new Message.ToolResult("t1", "bash", "\r\n", true));
+
+        var converted = MessageConverter.toLangChain4j(messages);
+
+        var result = (ToolExecutionResultMessage) converted.getLast();
+        assertEquals("(no output)", result.text(), "several providers reject an empty tool result");
     }
 }

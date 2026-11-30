@@ -16,6 +16,7 @@ public final class StreamResult {
     private Usage usage;
     // Provider stop reason ("STOP", "LENGTH", …); null when the provider did not report one.
     private String finishReason;
+    private String thinkingSignature;
 
     public void appendContent(String text) {
         if (text != null) {
@@ -63,6 +64,15 @@ public final class StreamResult {
 
     public Usage usage() {
         return usage;
+    }
+
+    public void setThinkingSignature(String thinkingSignature) {
+        this.thinkingSignature = thinkingSignature;
+    }
+
+    /** The provider's signature over {@link #thinking()}, or null; see {@code Message.Assistant}. */
+    public String thinkingSignature() {
+        return thinkingSignature;
     }
 
     public void setFinishReason(String finishReason) {

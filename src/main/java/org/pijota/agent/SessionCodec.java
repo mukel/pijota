@@ -70,6 +70,8 @@ public final class SessionCodec {
                 }
                 if (a.thinking() != null)
                     entry.put("thinking", a.thinking());
+                if (a.thinkingSignature() != null)
+                    entry.put("thinking_signature", a.thinkingSignature());
                 if (a.sourceProvider() != null && !a.sourceProvider().isBlank())
                     entry.put("source_provider", a.sourceProvider());
                 if (a.sourceModel() != null && !a.sourceModel().isBlank())
@@ -234,7 +236,8 @@ public final class SessionCodec {
                     }).toList();
                 }
                 yield new Message.Assistant(id, ts, content, tcs, thinking, sourceProvider, sourceModel,
-                                                SessionUsage.usageFrom(entry.get("usage")));
+                                                SessionUsage.usageFrom(entry.get("usage")),
+                                                (String) entry.get("thinking_signature"));
             }
             case "tool", "tool_result" -> {
                 String tcId = (String) entry.get("tool_call_id");

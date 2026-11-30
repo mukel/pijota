@@ -20,7 +20,7 @@
       "id": "google",
       "displayName": "Google AI",
       "apiType": "google",
-      "baseUrl": "https://generativelanguage.googleapis.com",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
       "env": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
       "defaultModel": "gemini-3.1-pro-preview"
     },

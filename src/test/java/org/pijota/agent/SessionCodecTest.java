@@ -53,6 +53,14 @@ class SessionCodecTest {
         assertEquals("gpt-5.6-sol", back.sourceModel());
     }
 
+    /** A resumed Anthropic session sends its thinking back, and unsigned thinking is a 400 there. */
+    @Test
+    void anAssistantMessageKeepsItsThinkingSignature() {
+        var original = new Message.Assistant("the answer", List.of(), null).withThinking("the reasoning", "sig-abc");
+        var back = assertInstanceOf(Message.Assistant.class, SessionCodec.deserializeEntry(entryFor(original)));
+        assertEquals("sig-abc", back.thinkingSignature());
+    }
+
     @Test
     void toolCallsSurviveWithTheirIdsAndArguments() {
         var call = new ToolCall("call_1", "bash", "{\"command\":\"ls\"}");

@@ -10,16 +10,24 @@ import java.util.Set;
 final class ToolCallIdNormalizer {
     private ToolCallIdNormalizer() {}
 
+    /**
+     * A tool-call id another model wrote, made acceptable to {@code provider}. Always within {@code [A-Za-z0-9_-]}: an
+     * OpenAI-shaped route may lead to Claude (OpenRouter), which rejects anything else, and Kimi writes ids like
+     * {@code functions.bash:0}. Mistral takes exactly nine letters and digits, and nothing else.
+     */
     static String normalize(String id, String provider) {
-        String apiType = ProviderCatalog.apiType(provider);
-        return switch (apiType != null ? apiType : provider) {
-            case "anthropic", "google" -> constrained(id, 64, true);
-            case "openai" -> openAi(id);
-            default -> constrained(id, 64, false);
-        };
+        if ("mistral".equals(provider))
+            return mistral(id == null ? "" : id);
+        return "openai".equals(ProviderCatalog.apiType(provider)) ? openAi(id) : constrained(id, 64);
     }
 
     static String unique(String id, String provider, Set<String> used) {
+        if ("mistral".equals(provider)) { // no room for a suffix: re-hash until free
+            String candidate = mistral(id == null ? "" : id);
+            for (int n = 2; !used.add(candidate); n++)
+                candidate = mistral(id + "#" + n);
+            return candidate;
+        }
         String normalized = normalize(id, provider);
         if (used.add(normalized))
             return normalized;
@@ -42,12 +50,23 @@ final class ToolCallIdNormalizer {
         int pipe = value.indexOf('|');
         if (pipe >= 0)
             value = value.substring(0, pipe);
-        return constrained(value, 40, false);
+        return constrained(value, 40);
     }
 
-    private static String constrained(String id, int limit, boolean strict) {
+    /** Nine letters and digits, derived from the id so the call and its result still pair up. */
+    private static String mistral(String id) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8));
+            String alnum = new java.math.BigInteger(1, digest).toString(36);
+            return (alnum + "000000000").substring(0, 9);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e); // every JVM ships SHA-256
+        }
+    }
+
+    private static String constrained(String id, int limit) {
         String value = id == null ? "" : id.trim();
-        value = value.replaceAll(strict ? "[^a-zA-Z0-9_-]" : "[\\p{Cntrl}\\s]+", "_");
+        value = value.replaceAll("[^a-zA-Z0-9_-]", "_");
         value = value.replaceAll("_+", "_");
         value = trimUnderscores(value);
         if (value.isBlank())
