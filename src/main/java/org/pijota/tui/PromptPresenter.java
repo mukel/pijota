@@ -5,6 +5,7 @@ import org.pijota.theme.AnsiTheme;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Supplier;
 
 import static org.pijota.util.Util.fmtCount;
@@ -32,6 +33,9 @@ final class PromptPresenter {
         ThinkingLevel thinkingLevel();
 
         long contextWindow();
+
+        /** What the session has spent, as priced by the model catalog; 0 when the price is unknown. */
+        double sessionCost();
 
         int messageCount();
 
@@ -83,6 +87,11 @@ final class PromptPresenter {
         ThinkingLevel thinking = host.thinkingLevel();
         stats.append(theme.styled("commandMeta", TuiCopy.CHIP))
                                         .append(theme.styled(thinking.themeSlot(), thinking.label()));
+        // Spend at a glance, once there is a cent of it; /usage has the breakdown. Unpriced models say nothing rather
+        // than a $0.00 that reads as free.
+        double cost = host.sessionCost();
+        if (cost >= 0.01)
+            stats.append(theme.styled("statusText", TuiCopy.CHIP + String.format(Locale.ROOT, "$%.2f", cost)));
         if (activity.isBusy()) {
             stats.append(theme.styled("statusText", TuiCopy.GROUP + animation.frame()));
             String phase = activity.phase();

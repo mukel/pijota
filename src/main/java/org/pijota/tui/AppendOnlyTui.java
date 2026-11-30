@@ -599,6 +599,11 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         }
 
         @Override
+        public double sessionCost() {
+            return session.totalCost();
+        }
+
+        @Override
         public String sessionName() {
             return sessionName;
         }

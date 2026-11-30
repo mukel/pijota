@@ -19,6 +19,7 @@ class PromptPresenterTest {
     private ThinkingLevel level = ThinkingLevel.MEDIUM;
     private long tokens = 1000;
     private int messages = 3;
+    private double cost;
     private String sessionName;
     private List<String> extensionLines = List.of();
 
@@ -59,6 +60,11 @@ class PromptPresenterTest {
             @Override
             public long contextWindow() {
                 return 1_000_000;
+            }
+
+            @Override
+            public double sessionCost() {
+                return cost;
             }
 
             @Override
@@ -270,5 +276,18 @@ class PromptPresenterTest {
         extensionLines = List.of("⏸ plan", "⏸ plan", "one\ntwo", "  ");
         assertEquals(List.of("⏸ plan", "one two"), decorate().extensionLines(),
                                         "duplicates collapse, a newline would break the frame's row count, blanks go");
+    }
+
+    /**
+     * The spend sits on the bar once it is worth a cent; an unpriced model shows none rather than a free-looking $0.
+     */
+    @Test
+    void theBarShowsTheSessionCostOnceThereIsACent() {
+        for (double spent : new double[] {0, 0.004}) {
+            cost = spent;
+            assertFalse(statusBar().contains("$"), "nothing to show at " + spent + ": " + statusBar());
+        }
+        cost = 1.234;
+        assertTrue(statusBar().contains("$1.23"), statusBar());
     }
 }
