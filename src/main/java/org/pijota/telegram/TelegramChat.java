@@ -290,12 +290,19 @@ public final class TelegramChat implements ChatHandler {
         if (!requireIdle())
             return;
         tg.sendChatAction(chatId, "typing");
-        try {
-            session.compact("");
-            tg.sendMessage(chatId, "🗜 Context compacted.");
-        } catch (RuntimeException e) {
-            tg.sendMessage(chatId, "❌ " + ErrorUtil.message(e));
-        }
+        // Off the poll thread, as a turn is: run on it, the summary (with its retries, a minute or more) held every
+        // update behind it, /stop included, so a compaction could be neither stopped nor talked over.
+        Thread.ofVirtual().name("pijota-telegram-compact").start(() -> {
+            try {
+                tg.sendMessage(chatId, session.compact("")
+                                                ? "🗜 Context compacted."
+                                                : "Nothing to compact yet; compaction kicks in near the context limit.");
+            } catch (RuntimeException e) {
+                tg.sendMessage(chatId, "❌ Compaction failed: " + ErrorUtil.message(e));
+            }
+            // Queued while compacting ("➕ Queued"): no turn end is coming to send it.
+            session.takeQueuedFollowUps().ifPresent(queued -> runTurn(queued, List.of()));
+        });
     }
 
     /** Confirmed first, for parity with the TUI: an accidental /new tap must not drop the live conversation. */

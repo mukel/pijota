@@ -127,6 +127,20 @@ public final class FauxLlm implements LlmClient {
     }
 
     private ThinkingLevel thinkingLevel = ThinkingLevel.OFF;
+    private volatile java.util.function.Supplier<org.pijota.llm.SummaryResult> summary = () -> null;
+
+    /** What a compaction's summary request answers (by default nothing: the heuristic stands in). */
+    public FauxLlm summarizeWith(java.util.function.Supplier<org.pijota.llm.SummaryResult> summary) {
+        this.summary = summary;
+        return this;
+    }
+
+    @Override
+    public org.pijota.llm.SummaryResult summarizeWithUsage(List<Message> messages, String instructions,
+                                    String previousSummary, BiConsumer<String, String> onPartial, String modelOverride,
+                                    String systemPrompt) {
+        return summary.get();
+    }
 
     @Override
     public void setThinkingLevel(ThinkingLevel level) {

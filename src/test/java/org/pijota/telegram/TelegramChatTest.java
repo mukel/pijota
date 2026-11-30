@@ -321,4 +321,61 @@ class TelegramChatTest {
         assertFalse(names.contains("remote-control"), "hyphenated names are skipped (Telegram allows only [a-z0-9_])");
         assertEquals(1, names.stream().filter("help"::equals).count(), "a built-in isn't duplicated");
     }
+
+    /** /stop drops what was queued behind the turn, and says so, quoting it. */
+    @Test
+    void stopQuotesWhatWasQueuedAndNotSent(@TempDir Path tmp) throws Exception {
+        var api = new RecordingApi();
+        var ts = org.pijota.agent.TestSession.in(tmp).build();
+        var chat = new TelegramChat(1L, ts.session(), api, new SettingsManager(new AppConfig(), c -> {}));
+        ts.llm().blockUntilAborted();
+        chat.onText("start something long");
+        org.pijota.testkit.Await.until(ts.session()::isBusy);
+        chat.onText("and also this");
+
+        chat.onText("/stop");
+
+        String reply = api.sent.getLast();
+        assertTrue(reply.startsWith("⏹ Stopped."), reply);
+        assertTrue(reply.contains("Not sent") && reply.contains("and also this"), reply);
+        assertTrue(ts.session().queuedFollowUps().isEmpty());
+    }
+
+    /**
+     * /compact runs off the poll thread: on it, the summary held every update behind it, /stop included. A message sent
+     * meanwhile is answered when the compaction ends.
+     */
+    @Test
+    void compactDoesNotHoldThePollThread(@TempDir Path tmp) throws Exception {
+        var api = new RecordingApi();
+        var ts = org.pijota.agent.TestSession.in(tmp).compaction(new AppConfig.CompactionConfig(true, 100, 1)).build();
+        var chat = new TelegramChat(1L, ts.session(), api, new SettingsManager(new AppConfig(), c -> {}));
+        ts.session().agentLoop().restoreMessages(List.of(new org.pijota.messages.Message.System("sys"),
+                                        new org.pijota.messages.Message.User("oldest"),
+                                        new org.pijota.messages.Message.User("old"),
+                                        new org.pijota.messages.Message.User("middle"),
+                                        new org.pijota.messages.Message.User("recent " + "x".repeat(4000))));
+        var release = new java.util.concurrent.CountDownLatch(1);
+        ts.llm().summarizeWith(() -> {
+            try {
+                release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new org.pijota.llm.SummaryResult("the summary", null);
+        });
+        ts.llm().enqueue(org.pijota.testkit.FauxLlm.Response.contentWithUsage("the answer"));
+
+        var handled = java.util.concurrent.CompletableFuture.runAsync(() -> chat.onText("/compact"));
+        handled.get(2, java.util.concurrent.TimeUnit.SECONDS); // returns at once, the summary still pending
+        org.pijota.testkit.Await.until(ts.session()::isBusy); // the compaction is under way
+        chat.onText("are you there?"); // reaches the bot meanwhile, queued behind the compaction
+        assertTrue(api.sent.getLast().contains("Queued"), api.sent.getLast());
+
+        release.countDown();
+        org.pijota.testkit.Await.until(() -> api.sent.stream().anyMatch(m -> m.contains("Context compacted")));
+        org.pijota.testkit.Await.until(() -> ts.llm().requests().stream().flatMap(r -> r.messages().stream())
+                                        .anyMatch(m -> m instanceof org.pijota.messages.Message.User u
+                                                                        && u.content().equals("are you there?")));
+    }
 }
