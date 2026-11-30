@@ -143,6 +143,11 @@ public final class ArgParser {
                 case "--version", "-v" -> version = true;
                 case "--license", "--licence" -> license = true;
                 case "--agent" -> agent = true;
+                // End of options: what follows is the prompt, verbatim, even "-x is broken" or "--help me".
+                case "--" -> {
+                    while (cursor.hasNext())
+                        promptArgs.add(cursor.next());
+                }
                 case "--worker" -> worker = true;
                 default -> {
                     if (arg.startsWith("--") && arg.length() > 2) {
@@ -360,10 +365,8 @@ public final class ArgParser {
             case "text" -> OutputMode.TEXT;
             case "json" -> OutputMode.JSON;
             case "rpc" -> OutputMode.RPC;
-            default -> {
-                System.err.println("pijota: unknown --mode '" + mode + "' (expected: text, json, rpc), using text");
-                yield OutputMode.TEXT;
-            }
+            // An error, not a fallback: a wrapper that misspells json would otherwise parse prose as events.
+            default -> throw new ParseException("Unknown --mode '" + mode + "' (expected: text, json, rpc)");
         };
     }
 

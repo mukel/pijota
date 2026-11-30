@@ -111,13 +111,6 @@ class ArgParserTest {
     }
 
     @Test
-    void unknownModeFallsBackToText() {
-        // an unrecognized mode warns (stderr) but stays usable rather than blowing up
-        var args = ArgParser.parse(new String[] {"--mode", "jsn"});
-        assertEquals(Args.OutputMode.TEXT, args.outputMode());
-    }
-
-    @Test
     void thinkingValuePassesThroughVerbatim() {
         assertEquals("high", ArgParser.parse(new String[] {"--thinking", "high"}).thinkingLevel());
         // unknown value still passes through (warned, defaulted downstream); parser doesn't reject it
@@ -128,12 +121,6 @@ class ArgParserTest {
     void parseModeRpc() {
         var args = ArgParser.parse(new String[] {"--mode", "rpc"});
         assertEquals(Args.OutputMode.RPC, args.outputMode());
-    }
-
-    @Test
-    void parseModeUnknownDefaultsToText() {
-        var args = ArgParser.parse(new String[] {"--mode", "unknown"});
-        assertEquals(Args.OutputMode.TEXT, args.outputMode());
     }
 
     @Test
@@ -581,5 +568,22 @@ class ArgParserTest {
     @Test
     void refreshModelsAppearsInHelpBesideItsTwin() {
         assertTrue(help().contains("--refresh-models"), "a flag nobody can find is a flag nobody uses");
+    }
+
+    /** After "--" every word is the prompt, including ones that look like options. */
+    @Test
+    void doubleDashEndsTheOptions() {
+        var args = ArgParser.parse(new String[] {"-p", "--", "-x is broken", "--help", "me"});
+
+        assertEquals(List.of("-x is broken", "--help", "me"), args.promptArgs());
+        assertFalse(args.help());
+    }
+
+    /** A misspelled mode used to fall back to text: a wrapper expecting JSON events then parsed prose. */
+    @Test
+    void anUnknownModeIsAnError() {
+        var thrown = assertThrows(ArgParser.ParseException.class,
+                                        () -> ArgParser.parse(new String[] {"--mode", "jsno"}));
+        assertTrue(thrown.getMessage().contains("jsno"));
     }
 }

@@ -1,5 +1,7 @@
 package org.pijota.tui;
 
+import org.pijota.util.Util;
+
 /**
  * Rewrites the characters a terminal obeys rather than prints into the caret notation {@code less} and {@code git} show
  * them in.
@@ -44,21 +46,7 @@ final class TerminalText {
      * the reader carries whatever was in it, and a prompt can ask for the bytes directly.
      */
     static String printableMarkdown(String text) {
-        if (text == null)
-            return null;
-        StringBuilder out = null;
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (ch >= ' ' && ch != DEL || ch == '\t' || ch == '\n' || ch == '\r') {
-                if (out != null)
-                    out.append(ch);
-                continue;
-            }
-            if (out == null)
-                out = new StringBuilder(text.length() + 8).append(text, 0, i);
-            out.append('^').append((char) (ch ^ 0x40));
-        }
-        return out == null ? text : out.toString();
+        return Util.printableDocument(text);
     }
 
     private static String escape(String line, boolean keepColour) {

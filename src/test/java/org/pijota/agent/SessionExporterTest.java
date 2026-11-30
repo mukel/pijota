@@ -281,4 +281,22 @@ class SessionExporterTest {
 
         assertFalse(SessionExporter.toHtml(sessionFile).contains("sk-zzzzzzzzzzzzzzzz"));
     }
+
+    /** A command's colour codes are junk in a document, and its other escapes would run when the export is cat'ed. */
+    @Test
+    void toolOutputEscapesDoNotReachTheExport(@TempDir Path tmp) throws Exception {
+        var sessionFile = tmp.resolve("session.jsonl");
+        Files.writeString(sessionFile, """
+                                        {"type":"session","id":"abc12345","timestamp":"2025-01-15T10:30:00Z"}
+                                        {"type":"message","role":"user","id":"u1","parentId":null,"timestamp":"2025-01-15T10:31:00Z","content":"run it"}
+                                        {"type":"message","role":"tool_result","id":"t1","parentId":"u1","timestamp":"2025-01-15T10:31:05Z","tool_call_id":"c1","tool_name":"bash","content":"\\u001b[31mFAILED\\u001b[0m\\u001b[2J"}
+                                        """);
+
+        var md = SessionExporter.toMarkdown(sessionFile);
+
+        assertTrue(md.contains("FAILED"), md);
+        assertFalse(md.contains("\u001b"), "no raw escape survives: " + md);
+        assertFalse(md.contains("[31m"), "colour is dropped, not spelled out");
+        assertTrue(md.contains("^[[2J"), "a non-colour escape is shown, not obeyed");
+    }
 }

@@ -95,7 +95,9 @@ public final class SessionExporter {
         // machine, where the JSONL behind it sits under a 0700 home. If a key was pasted into a prompt it is in the
         // transcript, and this is the last point before it becomes a file someone attaches to an issue. The same
         // redactor the error path uses, so a credential shape is recognised in one place.
-        return ErrorUtil.sanitize(md.toString());
+        // Tool output carries whatever the command printed, terminal escapes included: as-is they showed up as junk in
+        // the HTML and ran as commands when the Markdown was cat'ed.
+        return Util.forDocument(ErrorUtil.sanitize(md.toString()));
     }
 
     // -- internal helpers --
@@ -246,7 +248,7 @@ public final class SessionExporter {
             // Truncate very large tool outputs
             if (content.length() > 10_000) {
                 md.append("```").append(lang).append("\n");
-                md.append(content.substring(0, 10_000)).append("\n");
+                md.append(Util.cut(content, 0, 10_000)).append("\n");
                 md.append("```\n\n");
                 md.append("*(output truncated, ").append(content.length()).append(" total characters)*\n\n");
             } else {

@@ -46,6 +46,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -217,7 +218,7 @@ public final class Main {
             // (`cat error.log | pj -p "what broke?"`). Reading stdin only when no prompt argument was given would
             // silently drop the piped content.
             String argPrompt = String.join(" ", parsedArgs.promptArgs());
-            String piped = stdinRedirected() ? Util.readStdin() : "";
+            String piped = pipedInput(argPrompt);
             String raw = piped.isBlank() ? argPrompt : argPrompt.isBlank() ? piped : piped + "\n\n" + argPrompt;
             String prompt = FileProcessor.processFileReferences(parsedArgs.fileArgs(), raw);
             if (prompt == null || prompt.isBlank())
@@ -615,6 +616,29 @@ public final class Main {
         int needKey = known - models.size();
         System.out.printf("%n%s%s%n", Util.plural(models.size(), "model"),
                                         needKey > 0 ? ", " + needKey + " more need a provider API key" : "");
+    }
+
+    /** What was piped to pijota, or "" when stdin is a terminal or says nothing. */
+    private static String pipedInput(String argPrompt) {
+        if (!stdinRedirected())
+            return "";
+        String piped = !argPrompt.isBlank() && stdinIsSocket()
+                                        ? Util.readStdinIfItSpeaks(Duration.ofSeconds(1))
+                                        : Util.readStdin();
+        return piped != null ? piped : "";
+    }
+
+    /**
+     * A socket on stdin is how Node and Bun spawn a child: the parent leaves it open and may never write to it. With a
+     * prompt argument that is no input at all, and waiting for its end hung {@code pj -p "…"} forever. A pipe or a file
+     * is input someone sent on purpose, and is read to the end however long its writer takes.
+     */
+    private static boolean stdinIsSocket() {
+        try {
+            return Files.readSymbolicLink(Path.of("/proc/self/fd/0")).toString().startsWith("socket:");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private static boolean stdinRedirected() {

@@ -56,6 +56,9 @@ public final class PrintMode {
         var textStarted = new AtomicBoolean(false);
 
         var events = outputMode == Args.OutputMode.JSON ? new JsonEventStream(System.out) : null;
+        // On a terminal the answer is text the model wrote, and an escape in it is a command to that terminal; piped,
+        // it is data, passed on byte for byte.
+        boolean toTerminal = Util.stdoutIsTerminal();
 
         Consumer<AgentEvent> listener = event -> {
             if (events != null)
@@ -69,7 +72,7 @@ public final class PrintMode {
                     String delta = content.substring(prev.length());
                     if (!delta.isEmpty()) {
                         textStarted.set(true);
-                        System.out.print(delta);
+                        System.out.print(toTerminal ? Util.printableDocument(delta) : delta);
                         try {
                             System.out.flush();
                         } catch (Exception ignored) {}

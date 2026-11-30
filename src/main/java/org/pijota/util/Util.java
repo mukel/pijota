@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -200,6 +201,49 @@ public final class Util {
             if (v != null && !v.isBlank())
                 return v;
         return null;
+    }
+
+    /**
+     * Whether stdout is a terminal rather than a pipe or a file. Asked of what fd 1 is where the OS says (Linux);
+     * elsewhere a console's presence is the best signal Java 21 offers.
+     */
+    public static boolean stdoutIsTerminal() {
+        try {
+            String target = Files.readSymbolicLink(Path.of("/proc/self/fd/1")).toString();
+            return target.startsWith("/dev/pts") || target.startsWith("/dev/tty");
+        } catch (Exception e) {
+            return System.console() != null;
+        }
+    }
+
+    /**
+     * {@code text} with every control character but tab and the line breaks in caret notation, as {@code less} and
+     * {@code git} show them ({@code ESC} becomes {@code ^[}): what a terminal would obey becomes what it prints.
+     */
+    public static String printableDocument(String text) {
+        if (text == null)
+            return null;
+        StringBuilder out = null; // stays null while nothing needs doing, which is the common case
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch >= ' ' && ch != '\177' || ch == '\t' || ch == '\n' || ch == '\r') {
+                if (out != null)
+                    out.append(ch);
+                continue;
+            }
+            if (out == null)
+                out = new StringBuilder(text.length() + 8).append(text, 0, i);
+            out.append('^').append((char) (ch ^ 0x40)); // NUL -> @, ESC -> [, DEL -> ?
+        }
+        return out == null ? text : out.toString();
+    }
+
+    /**
+     * Text bound for a file read later, like an export: colour dropped, since a document has none to show, and every
+     * other control character made printable, since {@code cat} on the file would obey it.
+     */
+    public static String forDocument(String text) {
+        return printableDocument(text.replaceAll("\u001b\\[[0-9;]*m", ""));
     }
 
     public static String stripSystemReminders(String text) {
@@ -399,6 +443,21 @@ public final class Util {
     }
 
     /** Reads all of stdin as UTF-8 and strips it; returns {@code null} on any read error. */
+    /**
+     * Stdin, if anything arrives on it within {@code grace}; otherwise nothing, without waiting for an end that a
+     * parent holding it open may never send.
+     */
+    public static String readStdinIfItSpeaks(Duration grace) {
+        long deadline = System.nanoTime() + grace.toNanos();
+        try {
+            while (System.in.available() == 0 && System.nanoTime() < deadline)
+                Thread.sleep(20);
+            return System.in.available() > 0 ? readStdin() : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     public static String readStdin() {
         try {
             return new String(System.in.readAllBytes(), StandardCharsets.UTF_8).strip();
