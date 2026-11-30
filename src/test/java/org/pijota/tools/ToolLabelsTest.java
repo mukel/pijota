@@ -131,7 +131,7 @@ class ToolLabelsTest {
     @Test
     void traceUnknownTool() {
         var trace = ToolLabels.trace("custom_tool", () -> "{\"key\":\"val\"}", "/cwd", PathDisplay.COMPACT);
-        assertEquals("→ custom_tool", trace);
+        assertEquals("→ custom_tool key=\"val\"", trace);
     }
 
     @Test
@@ -164,10 +164,22 @@ class ToolLabelsTest {
         assertTrue(detail.contains("out.txt"));
     }
 
+    /**
+     * A tool with no label of its own (an MCP server's, an extension's) shows what it was asked, not only its name:
+     * scalars as they are, a collection by its size, the whole line kept short.
+     */
     @Test
-    void detailUnknownReturnsEmpty() {
-        var detail = ToolLabels.detail("unknown", () -> "{\"x\":\"y\"}", "/cwd", PathDisplay.COMPACT);
-        assertEquals("", detail);
+    void anUnknownToolShowsItsArguments() {
+        var detail = ToolLabels.detail("linear_create_issue",
+                                        () -> "{\"title\":\"Fix login\",\"priority\":2,\"labels\":[\"bug\",\"auth\"],\"meta\":{\"a\":1}}",
+                                        "/cwd", PathDisplay.COMPACT);
+        assertEquals("title=\"Fix login\" priority=2 labels=[2] meta={1}", detail);
+        assertEquals("→ linear_create_issue title=\"Fix login\" priority=2 labels=[2] meta={1}", ToolLabels.trace(
+                                        "linear_create_issue",
+                                        () -> "{\"title\":\"Fix login\",\"priority\":2,\"labels\":[\"bug\",\"auth\"],\"meta\":{\"a\":1}}",
+                                        "/cwd", PathDisplay.COMPACT));
+        assertTrue(ToolLabels.detail("x", () -> "{\"q\":\"" + "word ".repeat(100) + "\"}", "/cwd", PathDisplay.COMPACT)
+                                        .length() <= ToolLabels.COMPACT_COMMAND + 1, "kept short");
     }
 
     @Test

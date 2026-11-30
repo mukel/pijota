@@ -42,7 +42,7 @@ public final class ToolLabels {
             case "task" -> "→ Task " + taskLabel(a);
             case "webfetch" -> "→ WebFetch " + shorten(a.getOrDefault("url", "").toString(), 80);
             case "websearch" -> "→ WebSearch " + quote(shorten(a.getOrDefault("query", "").toString(), 80));
-            default -> "→ " + toolName;
+            default -> "→ " + toolName + " " + argsSummary(a, 80);
         };
     }
 
@@ -80,7 +80,7 @@ public final class ToolLabels {
             case "task" -> taskDetail(a);
             case "webfetch" -> shorten(a.getOrDefault("url", "").toString(), 60);
             case "websearch" -> quote(shorten(a.getOrDefault("query", "").toString(), 60));
-            default -> "";
+            default -> argsSummary(a, maxCommand);
         };
     }
 
@@ -200,6 +200,23 @@ public final class ToolLabels {
                 parts.add(key + "=" + value);
         }
         return parts.isEmpty() ? "" : " [" + String.join(", ", parts) + "]";
+    }
+
+    /**
+     * What a tool with no label of its own was asked, as {@code key=value} pairs: an MCP server's or an extension's
+     * tool showed only its name, so a call could not be told from the next. A collection shows its size, not its
+     * contents.
+     */
+    static String argsSummary(Map<String, Object> args, int max) {
+        var parts = new ArrayList<String>();
+        args.forEach((key, value) -> parts.add(key + "=" + switch (value) {
+            case null -> "null";
+            case String s -> quote(s);
+            case List<?> list -> "[" + list.size() + "]";
+            case Map<?, ?> map -> "{" + map.size() + "}";
+            default -> value.toString();
+        }));
+        return shorten(String.join(" ", parts), max);
     }
 
     static String quote(Object value) {
