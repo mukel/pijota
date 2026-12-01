@@ -119,7 +119,7 @@ final class RichMarkdownRenderer implements MarkdownRenderer {
                 out.add(StyledLine.of(theme.styled("blockquote", "│"))); // empty quote line ("> " on its own)
             else
                 for (StyledLine line : inner)
-                    out.add(StyledLine.of(bar + line.text()));
+                    out.add(new StyledLine(bar + line.text(), bar + line.hanging()));
         } else if (node instanceof ThematicBreak) {
             // Same glyph, width, and colour as table divisions (the "hr" slot: soft grey, thin), and one column short
             // of the terminal for the same reason as PromptRegion.rule: a row that fills the last column is flagged
@@ -153,17 +153,18 @@ final class RichMarkdownRenderer implements MarkdownRenderer {
         String indent = "  ".repeat(depth);
         String box = checkbox(item); // task-list marker replaces the bullet, GitHub-style
         String lead = indent + (box != null ? box : theme.styled("mdListBullet", marker)) + " ";
+        String under = " ".repeat(AnsiWidth.visibleWidth(lead)); // a wrapped row continues under the item's text
         boolean first = true;
         for (Node child = item.getFirstChild(); child != null; child = child.getNext()) {
             if (child instanceof BulletList || child instanceof OrderedList) {
                 renderBlock(child, base, italic, depth + 1, out); // nested list
             } else if (first) {
-                out.add(StyledLine.of(lead + inline.children(child, base, italic)));
+                out.add(new StyledLine(lead + inline.children(child, base, italic), under));
                 first = false;
             } else {
                 String s = inline.children(child, base, italic);
                 if (!s.isEmpty())
-                    out.add(StyledLine.of(indent + "  " + s)); // continuation, aligned under the text
+                    out.add(new StyledLine(under + s, under)); // a further paragraph, aligned under the text
             }
         }
         if (first)

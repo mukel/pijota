@@ -196,4 +196,25 @@ class RichMarkdownRendererTest {
         assertFalse(visible("<!-- a whole block -->\n\nAfter.").contains("whole block"),
                                         visible("<!-- a whole block -->\n\nAfter."));
     }
+
+    /**
+     * A wrapped list item continues under its text and a wrapped quote keeps its bar: wrapped plainly, both broke at
+     * column zero and stopped reading as one item or one quote.
+     */
+    @Test
+    void wrappedListItemsHangAndWrappedQuotesKeepTheirBar() {
+        String words = "word ".repeat(30).strip();
+        var item = render("2. " + words).getFirst().rows(40).stream().map(RichMarkdownRendererTest::strip).toList();
+        assertTrue(item.size() > 2, item.toString());
+        assertTrue(item.getFirst().startsWith("2. word"), item.toString());
+        for (String row : item.subList(1, item.size()))
+            assertTrue(row.startsWith("   word"), "under the text, past the marker: " + item);
+
+        var quote = render("> " + words).getFirst().rows(40).stream().map(RichMarkdownRendererTest::strip).toList();
+        assertTrue(quote.size() > 2, quote.toString());
+        for (String row : quote)
+            assertTrue(row.startsWith("│ word"), "every row keeps the bar: " + quote);
+        for (String row : item)
+            assertTrue(AnsiWidth.visibleWidth(row) <= 40, row);
+    }
 }

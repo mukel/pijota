@@ -39,7 +39,7 @@ final class TerminalFrameRenderer {
         // Append committed lines write-then-trim, wrapping them to physical rows ourselves so no terminal auto-wrap can
         // leave stale content a per-line clear would miss. No frame blanks the region up front, so nothing strobes.
         for (var line : lines) {
-            for (var physical : AnsiWidth.wrapPreservingAnsi(line.text(), width)) {
+            for (var physical : line.rows(width)) {
                 out.print('\r');
                 out.print(physical);
                 // No EL after an exactly-full row: nothing to trim, and on xterm-family terminals the deferred-wrap
@@ -73,7 +73,7 @@ final class TerminalFrameRenderer {
         out.print("\r\n".repeat(height));
         out.print("\033[2J\033[H");
         for (var line : lines) {
-            for (var physical : AnsiWidth.wrapPreservingAnsi(line.text(), width)) {
+            for (var physical : line.rows(width)) {
                 out.print(physical);
                 if (AnsiWidth.visibleWidth(physical) < width)
                     out.print("\033[K");
