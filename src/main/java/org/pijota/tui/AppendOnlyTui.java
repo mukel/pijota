@@ -1571,7 +1571,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             redrawPrompt();
             return;
         }
-        appendPlain(promptEcho(payload));
+        echoPrompt(payload);
         exitGate.disarm();
         long gen = beginBusy("waiting for model");
         redrawPrompt();
@@ -2489,7 +2489,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             case AgentEvent.HistoryChanged ignored -> seedPromptHistoryFromSession(); // /load, /new, /undo, /fork
             case AgentEvent.FollowUpSent(String text) -> {
                 streamRenderer.flush();
-                appendPlain(promptEcho(text));
+                echoPrompt(text);
             }
             default -> {}
         }
@@ -2681,6 +2681,17 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     public void appendPlain(List<String> lines) {
         terminalUi.appendLines(lines.stream().map(StyledLine::of).toList());
+    }
+
+    /**
+     * The prompt as it goes to the model, set off from what came before and from whatever answers it: an answer or a
+     * tool call began on the very next row. The blank after it merges with any the next block brings (the coordinator
+     * collapses consecutive blanks).
+     */
+    private void echoPrompt(String text) {
+        var lines = new ArrayList<>(promptEcho(text));
+        lines.add("");
+        appendPlain(lines);
     }
 
     List<String> promptEcho(String text) { // package-private for tests
