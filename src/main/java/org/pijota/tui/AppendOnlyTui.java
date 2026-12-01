@@ -1295,7 +1295,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
                 session.takeBackUnansweredPrompt().ifPresent(prompt -> takeBack(prompt,
                                                 "interrupted before an answer: your prompt is back"));
         } else {
-            setTransientStatus("Press Esc again to interrupt", 2500);
+            setTransientStatus("Press Esc again to interrupt", INTERRUPT_WINDOW_MS); // as long as a press counts
         }
         redrawPrompt();
     }
@@ -1313,9 +1313,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         // invited exactly the loss it was warning about. Esc is the key for that, and it says so only while there is
         // a turn to stop. It promises no more than it does: the reply stays on screen and in context, but an
         // interrupted turn is not written to the session file, so it does not survive a restart either way.
+        // Shown exactly as long as it is true: it stayed up 2.5s while a second press counted for only the first 0.8.
         setTransientStatus(activity.isBusy()
                                         ? "Ctrl+C again exits pijota · Esc stops the turn without exiting"
-                                        : "Press Ctrl+C again to exit", 2500);
+                                        : "Press Ctrl+C again to exit", EXIT_WINDOW_MS);
         redrawPrompt();
     }
 
@@ -2600,7 +2601,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             return;
         }
         if (!backgroundGate.tryFire()) {
-            setTransientStatus("Press Ctrl+B again to move " + current.name() + " to the background", 2000);
+            setTransientStatus("Press Ctrl+B again to move " + current.name() + " to the background",
+                                            INTERRUPT_WINDOW_MS); // as long as a press counts
             return;
         }
         backgroundGate.disarm();
