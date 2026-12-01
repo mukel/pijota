@@ -219,4 +219,14 @@ class LogViewerTest {
         assertEquals(3, v.lineCount());
         assertTrue(visible(v).contains("empty log"), visible(v));
     }
+
+    /** A line cut to the width says so with an ellipsis: "Show cumulative t" read as a whole word. */
+    @Test
+    void aLineCutToTheWidthEndsInAnEllipsis() {
+        var v = new LogViewer();
+        v.show("help", List.of("/usage   Show cumulative tokens and cost", "short"));
+        var body = v.renderLines(AnsiTheme.dark(), 20).stream().map(AnsiStripper::strip).toList();
+        assertTrue(body.contains("/usage   Show cumul…"), body.toString());
+        assertTrue(body.contains("short"), "an uncut line has no ellipsis: " + body);
+    }
 }

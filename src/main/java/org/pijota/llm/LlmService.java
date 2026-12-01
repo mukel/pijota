@@ -352,9 +352,8 @@ public final class LlmService implements LlmClient {
                     return new IOException(providerName + " stream ended without a stop reason");
                 if ((fr == FinishReason.CONTENT_FILTER || fr == FinishReason.OTHER) && result.content().isBlank()
                                                 && result.toolCalls().isEmpty())
-                    return new IllegalStateException(modelName + " declined to answer (stop reason: "
-                                                    + fr.name().toLowerCase()
-                                                    + "; a safety filter or refusal). Rephrase the request, or try another model.");
+                    return new IllegalStateException(modelName + " declined to answer (a safety filter or a refusal). "
+                                                    + "Rephrase the request, or try another model.");
                 return null;
             }
 

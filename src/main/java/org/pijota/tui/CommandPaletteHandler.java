@@ -58,7 +58,7 @@ final class CommandPaletteHandler {
         String desc = selected.description();
         host.deactivatePalette();
         host.clearPrompt();
-        if (isCommandItem(desc)) {
+        if (name.startsWith("/")) { // a command; models, themes and sessions are tagged in their description
             host.handleCommand(commandToken(name));
         } else if (desc.startsWith("[model] ")) {
             switchModel(name);
@@ -73,7 +73,9 @@ final class CommandPaletteHandler {
     private List<CompletionItem> items() {
         var items = new ArrayList<CompletionItem>();
         for (var cmd : host.commands()) {
-            items.add(new CompletionItem(cmd.name(), commandCategory(cmd.name()) + " · " + cmd.description()));
+            // What it does before where it lives: a narrow row drops trailing chips, and the category alone ("Chat")
+            // said nothing about the command.
+            items.add(new CompletionItem(cmd.name(), cmd.description() + " · " + commandCategory(cmd.name())));
         }
         for (var model : host.availableModels().stream().sorted(Comparator.comparing(ModelInfo::id)).toList()) {
             items.add(new CompletionItem(model.id(), "[model] " + model.provider() + "  "
@@ -108,11 +110,5 @@ final class CommandPaletteHandler {
             case "/remote-control" -> "Remote";
             default -> "Chat";
         };
-    }
-
-    private static boolean isCommandItem(String description) {
-        return description.startsWith("Chat · ") || description.startsWith("Session · ")
-                                        || description.startsWith("Workspace · ")
-                                        || description.startsWith("Account · ") || description.startsWith("Remote · ");
     }
 }

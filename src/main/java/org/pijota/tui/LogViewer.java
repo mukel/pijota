@@ -304,7 +304,11 @@ final class LogViewer {
         // Body lines are rendered flush-left (no prefix/indent) so copy-and-paste yields the raw log text; the
         // current match and other matches are distinguished by colour only (ANSI styling is not copied).
         for (int i = top; i < top + rows && i < lines.size(); i++) {
-            String text = AnsiWidth.truncateVisual(lines.get(i), bodyWidth);
+            // A cut line says so: "Show cumulative t" read as the whole of a word.
+            String line = lines.get(i);
+            String text = AnsiWidth.visibleWidth(line) <= bodyWidth
+                                            ? line
+                                            : AnsiWidth.truncateVisual(line, bodyWidth - 1) + "…";
             if (i == current) {
                 out.add(theme.styled("heading", text));
             } else if (matches.contains(i)) {
