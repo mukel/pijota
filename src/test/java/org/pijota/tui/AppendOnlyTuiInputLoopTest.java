@@ -153,6 +153,19 @@ class AppendOnlyTuiInputLoopTest {
         assertTrue(out.contains("\033[?25h"), "cursor must be shown on exit");
     }
 
+    /**
+     * Ctrl+C on a draft clears it without arming the exit, so two reflexive presses lose the draft but not the session.
+     * It used to clear and arm at once, and the second press quit.
+     */
+    @Test
+    void ctrlCOnADraftClearsItWithoutArmingTheExit() throws Exception {
+        var ts = TestSession.in(tempDir).build();
+        // Both presses land in one frame, so the screen shows only the second's hint. Had the first armed the exit, the
+        // second would have quit and driveSession's next write would find the session gone.
+        String out = driveSession(ts, "a draft I care about\u0003\u0003".getBytes(StandardCharsets.UTF_8));
+        assertTrue(out.contains("Press Ctrl+C again to exit"), "the second press, on an empty prompt, arms it: " + out);
+    }
+
     @Test
     void typedPromptIsSubmittedAndRunsATurn() throws Exception {
         var ts = TestSession.in(tempDir).build();

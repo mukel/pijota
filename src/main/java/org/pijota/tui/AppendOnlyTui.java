@@ -1301,12 +1301,19 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     private void handleCtrlC() {
         if (cancelAuthTaskIfActive())
             return;
+        // A draft is cleared first and the exit is not armed: two reflexive presses to "stop that" quit and lost it,
+        // and the only feedback talked about exiting. The next press, on an empty prompt, arms the exit.
+        if (!promptEditor.text().isEmpty()) {
+            promptEditor.setText("");
+            setTransientStatus("draft cleared · Ctrl+C again to exit", EXIT_WINDOW_MS);
+            redrawPrompt();
+            return;
+        }
         if (exitGate.tryFire()) {
             running.set(false);
             close();
             return;
         }
-        promptEditor.setText("");
         // "Press Ctrl+C again to exit" reads, mid-turn, as the way to stop the thing that is running -- so the hint
         // invited exactly the loss it was warning about. Esc is the key for that, and it says so only while there is
         // a turn to stop. It promises no more than it does: the reply stays on screen and in context, but an
