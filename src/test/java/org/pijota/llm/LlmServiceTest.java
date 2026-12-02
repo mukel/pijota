@@ -13,8 +13,10 @@ import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.PartialResponse;
+import dev.langchain4j.model.chat.response.PartialResponseContext;
 import dev.langchain4j.model.chat.response.PartialThinking;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import dev.langchain4j.model.chat.response.StreamingHandle;
 import dev.langchain4j.model.openai.OpenAiTokenUsage;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
@@ -406,6 +408,25 @@ class LlmServiceTest {
         }
     }
 
+    /**
+     * The watchdog fails the stream even when cancelling it throws. It runs on a timer, where the exception vanished
+     * and the turn waited forever on a stream nobody was reading, with no retry and no error.
+     */
+    @Test
+    void aStreamThatCannotBeCancelledIsStillAbandoned() {
+        System.setProperty("pijota.llm.request-timeout", "1");
+        try {
+            var fake = new FakeModel().withCancelThatThrows().withChunkMillis(1500).withContent("first")
+                                            .withContent("too late");
+            var stream = serviceWithFake(fake).streamMessages(List.of(new Message.User("hi")), List.of(), (c, t) -> {});
+
+            var thrown = assertThrows(ExecutionException.class, () -> stream.get(5, TimeUnit.SECONDS));
+            assertInstanceOf(TimeoutException.class, thrown.getCause());
+        } finally {
+            System.clearProperty("pijota.llm.request-timeout");
+        }
+    }
+
     /** Gemini's prompt total includes the cache hit and its output total leaves the thinking out; billing does not. */
     @Test
     void geminiUsageSeparatesTheCacheAndCountsTheThinking() {
@@ -506,6 +527,7 @@ class LlmServiceTest {
         private long prefillMillis; // held before the first token, so time-to-first-token is measurable
         private boolean silent;
         private long chunkMillis; // pause before each content delta after the first
+        private PartialResponseContext context; // what each content delta carries; null like a model without one
         private final List<FakeRequest> requests = new ArrayList<>();
 
         FakeModel withContent(String content) {
@@ -555,6 +577,22 @@ class LlmServiceTest {
             return this;
         }
 
+        /** Streams with a handle whose cancel throws, as a transport that cannot cancel does. */
+        FakeModel withCancelThatThrows() {
+            this.context = new PartialResponseContext(new StreamingHandle() {
+                @Override
+                public void cancel() {
+                    throw new UnsupportedOperationException("cannot cancel");
+                }
+
+                @Override
+                public boolean isCancelled() {
+                    return false;
+                }
+            });
+            return this;
+        }
+
         /** Accepts the request and never answers, like a provider that hangs before its first token. */
         FakeModel withSilence() {
             this.silent = true;
@@ -594,7 +632,7 @@ class LlmServiceTest {
                     }
                 }
                 content.append(delta);
-                handler.onPartialResponse(new PartialResponse(content.toString()), null);
+                handler.onPartialResponse(new PartialResponse(content.toString()), context);
             }
             var ai = AiMessage.builder().text(content.toString())
                                             .thinking(thinkingDeltas.isEmpty() ? null : String.join("", thinkingDeltas))

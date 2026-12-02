@@ -228,10 +228,16 @@ public final class LlmService implements LlmClient {
                                                 + (last == 0 ? " within " : " went quiet for ")
                                                 + TimeUnit.NANOSECONDS.toSeconds(allowance) + "s";
                 log.warn("{}; abandoning and retrying", silence);
-                Runnable cancel = cancelRef != null ? cancelRef.get() : null;
-                if (cancel != null)
-                    cancel.run(); // stop the abandoned stream so it can't keep consuming in the background
+                // Settle first: this runs on a timer, where a cancel that throws vanishes and would leave the turn
+                // waiting forever on a stream nobody is reading.
                 future.completeExceptionally(new TimeoutException(silence));
+                Runnable cancel = cancelRef != null ? cancelRef.get() : null;
+                try {
+                    if (cancel != null)
+                        cancel.run(); // stop the abandoned stream so it can't keep consuming in the background
+                } catch (RuntimeException e) {
+                    log.debug("cancelling the abandoned stream failed", e);
+                }
             }
         };
         CompletableFuture.delayedExecutor(firstTokenAllowance, TimeUnit.NANOSECONDS).execute(watchdog);
