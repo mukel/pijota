@@ -102,4 +102,14 @@ class ExportSessionTest {
         assertTrue(said.contains(id), "must name the session it picked: " + said);
         assertTrue(said.contains("newest in this directory"), "and that nobody asked for it: " + said);
     }
+
+    /** The file name says the format, as it does for /export: an .html file used to get Markdown. */
+    @Test
+    void anHtmlFileGetsHtml() throws IOException {
+        Path html = out.resolve("o.html");
+        assertEquals(0, Main.run(new String[] {"--export", html.toString(), "--session", id}), stdio.err());
+        String written = Files.readString(html);
+        assertTrue(written.startsWith("<!doctype html>"), written.substring(0, Math.min(80, written.length())));
+        assertTrue(written.contains("hello there"));
+    }
 }

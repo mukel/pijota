@@ -424,14 +424,14 @@ public final class Main {
         if (!Files.exists(sessionFile))
             return CliErrorReporter.fatal("Session file not found: " + sessionFile);
 
-        String md = SessionExporter.toMarkdown(sessionFile);
         Path output = Path.of(args.exportPath());
-        Files.writeString(output, md);
+        String content = SessionExporter.forFile(sessionFile, output.getFileName().toString());
+        Files.writeString(output, content);
         // Name what was read, not only where it landed. Without --session this takes the newest session in the
         // directory, which for anyone working there is the conversation they are in the middle of -- and "Exported to
         // out.md" looked identical whether that was a finished session or the live one, copied out whole.
         System.out.println("Exported " + sessionFile.getFileName() + (chosenForYou ? " (newest in this directory)" : "")
-                                        + " to " + output + " -- " + Util.fmtCount(md.length()) + " chars");
+                                        + " to " + output + " -- " + Util.fmtCount(content.length()) + " chars");
         return 0;
     }
 

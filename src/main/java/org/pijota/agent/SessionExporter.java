@@ -11,6 +11,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -26,6 +27,11 @@ public final class SessionExporter {
 
     public static String toMarkdown(Path sessionFile) throws IOException {
         return toMarkdown(sessionFile, null);
+    }
+
+    /** The export a file name asks for: HTML for {@code .html}, Markdown otherwise. */
+    public static String forFile(Path sessionFile, String fileName) throws IOException {
+        return fileName.toLowerCase(Locale.ROOT).endsWith(".html") ? toHtml(sessionFile) : toMarkdown(sessionFile);
     }
 
     public static String toHtml(Path sessionFile) throws IOException {
