@@ -378,6 +378,8 @@ class TelegramChatTest {
         org.pijota.testkit.Await.until(() -> ts.llm().requests().stream().flatMap(r -> r.messages().stream())
                                         .anyMatch(m -> m instanceof org.pijota.messages.Message.User u
                                                                         && u.content().equals("are you there?")));
+        // Let that turn finish: it is still writing the session file, which would race @TempDir's cleanup.
+        org.pijota.testkit.Await.until(() -> !ts.session().isBusy());
     }
 
     /** An automatic compaction is reported too, once, the same way a /compact is. */
