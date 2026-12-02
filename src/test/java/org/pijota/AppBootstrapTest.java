@@ -544,4 +544,51 @@ class AppBootstrapTest {
         assertTrue(readOnlyPlus.allow().contains("read"), "the read-only set, not an empty allowlist");
         assertTrue(readOnlyPlus.keep("bash", true, true));
     }
+
+    @Test
+    void closingResultStopsJobsAndRunsExtensionShutdownOnce() throws Exception {
+        var result = AppBootstrap.bootstrap(ArgParser
+                                        .parse(new String[] {"--no-builtin-extensions", "--api-key", "sk-test"}),
+                                        settings(tempDir, Map.of(), "gpt-5.5"));
+        var shutdowns = new java.util.concurrent.atomic.AtomicInteger();
+        result.extensions().register(new org.pijota.extensions.Extension() {
+            @Override
+            public String name() {
+                return "shutdown-probe";
+            }
+
+            @Override
+            public String description() {
+                return "test probe";
+            }
+
+            @Override
+            public void onShutdown(org.pijota.extensions.ExtensionRuntime runtime) {
+                shutdowns.incrementAndGet();
+            }
+        });
+        var jobCmd = org.pijota.util.Platform.isWindows()
+                                        ? List.of("cmd", "/c", "ping -n 20 127.0.0.1 > nul")
+                                        : List.of("/bin/sh", "-c", "sleep 20");
+        String jobId = result.jobs().start(jobCmd, tempDir);
+        assertTrue(result.jobs().isRunning(jobId));
+
+        result.close();
+        result.close();
+
+        assertEquals(1, shutdowns.get(), "extension cleanup should be idempotent across repeated close()");
+        result.jobs().read(jobId);
+        assertFalse(result.jobs().isRunning(jobId), "closing bootstrap result must reap background jobs");
+    }
+
+    @Test
+    void extensionNotLoadedReasonExplainsNativeImageLimitation() throws Exception {
+        Path missing = tempDir.resolve("missing.jar");
+        assertEquals("no such file", AppBootstrap.extensionNotLoadedReason(missing, false));
+        assertEquals("no such file", AppBootstrap.extensionNotLoadedReason(missing, true));
+
+        Path jar = java.nio.file.Files.createTempFile(tempDir, "ext-", ".jar");
+        assertTrue(AppBootstrap.extensionNotLoadedReason(jar, false).contains("META-INF/services"));
+        assertTrue(AppBootstrap.extensionNotLoadedReason(jar, true).contains("native images cannot load bytecode"));
+    }
 }

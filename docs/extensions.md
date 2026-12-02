@@ -32,7 +32,6 @@ pj --suggest=~/prompts/suggest.md      # a readable path is read as the prompt
 |---|---|
 | `jobs` | lets the model run background jobs: `jobs_run`, `jobs_output`, `jobs_list`, `jobs_kill` |
 | `task` | sub-agents in separate processes, optionally in isolated worktrees |
-| `plan` | read-only plan mode; off unless `--plan` |
 | `mcp` | [MCP](project-files.md#mcp-servers) servers' tools |
 | `skills` | skill discovery |
 | `prompt-templates` | `/<name>` expansion |
@@ -44,6 +43,7 @@ pj --suggest=~/prompts/suggest.md      # a readable path is read as the prompt
 | `btw` | `/btw` side questions, off the main thread |
 | `inline-bash` | `!command` and `!!command` |
 | `whimsical` | livelier working status text |
+| `auto-title` | auto-generates a session title after the first turn (`--no-auto-title` disables) |
 
 ## Shipped, off
 
@@ -51,6 +51,7 @@ pj --suggest=~/prompts/suggest.md      # a readable path is read as the prompt
 |---|---|
 | `--browse[=chrome\|firefox\|safari]` | browse rendered pages, extract readable Markdown |
 | `--browse-headless` | force Chrome or Firefox headless; automatic without a display; `--no-browse-headless` forces visible; Safari stays visible |
+| `--plan` | read-only plan mode for safe code exploration |
 | `--suggest[=<text\|file>]` | offer the next message as ghost text; Tab accepts |
 | `--tmux` | supervise long-lived processes in tmux |
 | `--todo` | structured todo list with a live panel |

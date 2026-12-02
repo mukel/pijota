@@ -10,8 +10,12 @@ import java.util.Map;
  * @param name
  *            logical server name (the JSON key); used to namespace its tools as {@code mcp__<name>__<tool>}
  */
-public record McpServerConfig(String name, String command, List<String> args, Map<String, String> env,
-                                boolean enabled) {
+public record McpServerConfig(String name, String command, List<String> args, Map<String, String> env, boolean enabled,
+                                boolean deferred) {
+
+    public McpServerConfig(String name, String command, List<String> args, Map<String, String> env, boolean enabled) {
+        this(name, command, args, env, enabled, false);
+    }
 
     public McpServerConfig {
         args = args == null ? List.of() : List.copyOf(args);

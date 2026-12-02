@@ -126,6 +126,7 @@ final class UserKeybindings {
         m.put("ctrl+k", Key.Special.CTRL_K);
         m.put("ctrl+r", Key.Special.CTRL_R);
         m.put("ctrl+u", Key.Special.CTRL_U);
+        m.put("ctrl+v", Key.Special.CTRL_V);
         m.put("ctrl+w", Key.Special.CTRL_W);
         m.put("ctrl+y", Key.Special.CTRL_Y);
         m.put("ctrl+left", Key.Special.CTRL_LEFT);

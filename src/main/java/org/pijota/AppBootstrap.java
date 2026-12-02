@@ -33,6 +33,7 @@ import org.pijota.extensions.skills.SkillExtension;
 import org.pijota.extensions.suggest.SuggestExtension;
 import org.pijota.extensions.task.TaskExtension;
 import org.pijota.extensions.task.TaskTool;
+import org.pijota.extensions.title.AutoTitleExtension;
 import org.pijota.extensions.tmux.TmuxExtension;
 import org.pijota.extensions.transcend.TranscendenceExtension;
 import org.pijota.llm.LlmService;
@@ -44,10 +45,12 @@ import org.pijota.llm.ThinkingLevel;
 import org.pijota.tools.BashTool;
 import org.pijota.tools.ToolPolicy;
 import org.pijota.tools.ToolRegistry;
+import org.pijota.tools.ToolSearchTool;
 import org.pijota.tools.WhoamiTool;
 import org.pijota.util.Cli;
 import org.pijota.util.CliErrorReporter;
 import org.pijota.util.PijotaHome;
+import org.pijota.util.Platform;
 import org.pijota.util.ProcessRunner;
 import org.pijota.util.Proxies;
 import org.pijota.util.SelfRespawn;
@@ -79,7 +82,16 @@ public final class AppBootstrap {
     /** {@code jobs} is the shared background-job registry, or {@code null} when the jobs extension is disabled. */
     record Result(LlmService llm, ToolRegistry tools, ExtensionRegistry extensions, PijotaSession session,
                                     SessionManager sessions, SettingsManager settings, Args args, String cwd,
-                                    JobRegistry jobs) {
+                                    JobRegistry jobs) implements AutoCloseable {
+        @Override
+        public void close() {
+            if (extensions != null)
+                extensions.cleanup();
+            if (jobs != null)
+                jobs.killAll();
+            if (session != null)
+                session.close();
+        }
     }
 
     static Result bootstrap(Args parsedArgs) throws Exception {
@@ -120,6 +132,7 @@ public final class AppBootstrap {
         var bashTool = new BashTool(settings.effectiveShellPath(), settings.config().shellCommandPrefix(),
                                         () -> bashEnvironment(llm, sessionRef.get()));
         tools.registerBuiltin(bashTool);
+        tools.registerBuiltin(new ToolSearchTool(tools)); // hidden from activeTools unless deferred tools exist
         // One registry for all background jobs: jobs_run-launched AND user-backgrounded (ctrl+b ctrl+b) commands.
         // Shared with the jobs extension so jobs_output/jobs_kill see adopted processes.
         var jobRegistry = new JobRegistry();
@@ -180,6 +193,8 @@ public final class AppBootstrap {
         ext.setSessionFile(session::sessionFile);
         // Generic built-in commands (e.g. /model) usable by every frontend, registered once the session exists.
         ext.register(new CoreCommandsExtension(session, settings, jobRegistry));
+        if (!parsedArgs.noExtensions() && !parsedArgs.noBuiltinExtensions())
+            ext.register(new AutoTitleExtension(session));
         boolean loadedSession = false;
         try {
             loadedSession = openRequestedSession(parsedArgs, session);
@@ -354,12 +369,19 @@ public final class AppBootstrap {
         // directory stays quiet; an empty one is normal.)
         for (String path : args.extensionPaths()) {
             Path named = Path.of(path);
-            String why = Files.notExists(named)
-                                            ? "no such file"
-                                            : "a jar needs META-INF/services/org.pijota.extensions.Extension";
-            if (!ext.loadFromPath(named))
+            if (!ext.loadFromPath(named)) {
+                String why = extensionNotLoadedReason(named, Platform.isNativeImage());
                 CliErrorReporter.warn("no extension found at " + named + " (" + why + "); it was not loaded.");
+            }
         }
+    }
+
+    static String extensionNotLoadedReason(Path named, boolean nativeImage) {
+        if (Files.notExists(named))
+            return "no such file";
+        return nativeImage
+                                        ? "dynamic .jar/.class extensions require the JVM build; native images cannot load bytecode at runtime"
+                                        : "a jar needs META-INF/services/org.pijota.extensions.Extension";
     }
 
     private static void loadProjectExtensions(ExtensionRegistry ext, String cwd, boolean trusted, String dirName) {

@@ -159,4 +159,18 @@ class BrowserSessionCdpTest {
         assertFalse(confirmed.get(), "a launch with no window must not ask permission to open one");
         assertTrue(ex.getMessage().contains("/nonexistent/chrome"), ex.getMessage());
     }
+
+    @Test
+    void extractPdfUpdatesLastUseTimestamp() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(BrowserSession.class.getResource("/browser/pdf.min.js") != null,
+                                        "pdf.min.js not downloaded");
+        try (FakeChrome fake = new FakeChrome()) {
+            var s = session(fake);
+            long before = s.lastUseNanos;
+            Thread.sleep(2);
+            s.extractPdf("AA==");
+            assertTrue(s.lastUseNanos > before, "extractPdf must bump lastUseNanos to avoid early idle reap");
+            s.close();
+        }
+    }
 }

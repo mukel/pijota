@@ -28,11 +28,14 @@ final class TranscendenceOrchestrator {
     // Transcend progress is operation output (build/test/respawn status), not model output, so it goes to the terminal
     // scrollback via the TUI's cursor-bookkept append, never added to the conversation/session message log.
     private String styled(String slot, String text) {
-        return runtime.ui().theme().styled(slot, text);
+        var ui = runtime.ui();
+        return ui != null ? ui.theme().styled(slot, text) : text;
     }
 
     private void appendPlain(List<String> lines) {
-        runtime.ui().appendOutput(lines);
+        var ui = runtime.ui();
+        if (ui != null)
+            ui.appendOutput(lines);
     }
 
     private boolean busy() {

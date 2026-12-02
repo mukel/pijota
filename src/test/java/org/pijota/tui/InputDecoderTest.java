@@ -19,6 +19,7 @@ class InputDecoderTest {
         assertEquals(Key.Special.CTRL_G, InputDecoder.readKey(input(7)));
         assertEquals(Key.Special.CTRL_K, InputDecoder.readKey(input(11)));
         assertEquals(Key.Special.CTRL_U, InputDecoder.readKey(input(21)));
+        assertEquals(Key.Special.CTRL_V, InputDecoder.readKey(input(22)));
         assertEquals(Key.Special.CTRL_W, InputDecoder.readKey(input(23)));
         assertEquals(Key.Special.CTRL_R, InputDecoder.readKey(input(18)));
         assertEquals(Key.Special.CTRL_T, InputDecoder.readKey(input(20)), "Ctrl+T → fzf path completion");

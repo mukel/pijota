@@ -15,9 +15,11 @@ public final class BuiltinExtensions {
     public record Spec(String name, boolean enabledByDefault, String summary) {
     }
 
-    public static final List<Spec> TOGGLEABLE = List.of(new Spec("browse", false,
-                                    "Web browsing via a real browser (--browse=chrome|firefox|safari)"),
+    public static final List<Spec> TOGGLEABLE = List.of(new Spec("auto-title", true,
+                                    "Auto-generate a title for untitled sessions after the first turn"),
+                                    new Spec("browse", false, "Web browsing via a real browser (--browse=chrome|firefox|safari)"),
                                     new Spec("jobs", true, "Background shell jobs (jobs_run / jobs_output / jobs_list / jobs_kill)"),
+                                    new Spec("plan", false, "Read-only plan mode for safe code exploration"),
                                     new Spec("suggest", false, "Suggest the next message after a turn; Tab accepts (--suggest=<text|file> to customise)"),
                                     new Spec("tmux", false, "Supervise long-lived processes via tmux"),
                                     new Spec("todo", false, "Structured todo list with a live panel"),

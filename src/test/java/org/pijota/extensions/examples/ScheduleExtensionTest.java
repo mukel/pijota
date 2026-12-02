@@ -374,4 +374,49 @@ class ScheduleExtensionTest {
         assertEquals("0 0 12 * * 1", ScheduleExtension.humanSchedule("0 0 12 * * 1", ScheduleExtension.JobType.cron));
         assertEquals("weird", ScheduleExtension.humanSchedule("weird", ScheduleExtension.JobType.cron));
     }
+
+    @Test
+    void nextCronTimeReturnsFastForUnsatisfiableOrMalformedCron() {
+        long start = System.nanoTime();
+        assertEquals(-1, ScheduleExtension.nextCronTime("0 0 0 31 2 *"));
+        assertEquals(-1, ScheduleExtension.nextCronTime("0 */0 * * * *"));
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(elapsedMs < 500, "unsatisfiable cron should finish in <500ms, took " + elapsedMs + "ms");
+        assertTrue(ScheduleExtension.nextCronTime("0 30 14 15 6 *") > System.currentTimeMillis());
+    }
+
+    @Test
+    void updateAppliesPromptOnlyAndRejectsInvalidSchedule() throws Exception {
+        var api = api();
+        var ext = new ScheduleExtension();
+        ext.init(api);
+        var tool = api.tools().get(0);
+        var added = tool.execute().execute("tc",
+                                        new Tool.Args(Map.of("action", "add", "schedule", "+1h", "prompt", "old",
+                                                                        "name", "u1")),
+                                        tempDir.toString()).get(1, TimeUnit.SECONDS);
+        long initialNext = ((Number) added.details().get("next_run_ms")).longValue();
+
+        var promptOnly = tool.execute().execute("tc",
+                                        new Tool.Args(Map.of("action", "update", "job_id", "u1", "prompt", "new")),
+                                        tempDir.toString()).get(1, TimeUnit.SECONDS);
+        assertFalse(promptOnly.isError(), promptOnly.content());
+        assertTrue(api.sentMessages().stream().anyMatch(m -> m.content().contains("\tnew\t")),
+                                        api.sentMessages().toString());
+
+        var badSchedule = tool.execute().execute("tc",
+                                        new Tool.Args(Map.of("action", "update", "job_id", "u1", "schedule",
+                                                                        "0 0 0 31 2 *")),
+                                        tempDir.toString()).get(1, TimeUnit.SECONDS);
+        assertTrue(badSchedule.isError(), "invalid cron schedule should fail update");
+
+        var validSchedule = tool.execute()
+                                        .execute("tc", new Tool.Args(Map.of("action", "update", "job_id", "u1",
+                                                                        "schedule", "+3h")), tempDir.toString())
+                                        .get(1, TimeUnit.SECONDS);
+        assertFalse(validSchedule.isError(), validSchedule.content());
+        assertTrue(api.sentMessages().stream().anyMatch(m -> m.content().contains("\t+3h\t")
+                                        && !m.content().contains("\t" + initialNext + "\t")),
+                                        "nextRunMs should be recomputed on schedule change: " + api.sentMessages());
+    }
 }

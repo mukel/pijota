@@ -217,4 +217,16 @@ class MainTest {
         assertTrue(stdio.err().contains("nope"), stdio.err());
         assertFalse(stdio.err().contains("Pijota failed"), stdio.err());
     }
+
+    @Test
+    void logoutRemovesStoredOAuthToken() {
+        var store = new org.pijota.config.OAuthTokenStore();
+        store.save("openai-codex", "acc-tok", "ref-tok", System.currentTimeMillis() + 60_000, null, null, null);
+        assertNotNull(new org.pijota.config.OAuthTokenStore().getAccessToken("openai-codex"));
+
+        int code = Main.run(new String[] {"logout", "openai-codex"});
+        assertEquals(0, code);
+        assertNull(new org.pijota.config.OAuthTokenStore().getAccessToken("openai-codex"));
+        assertTrue(stdio.out().contains("Removed stored"), stdio.out());
+    }
 }

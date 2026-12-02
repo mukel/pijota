@@ -268,6 +268,7 @@ record GoalState(String objective, Status status, long tokenBudget, String compl
             case "budget-limited", "budget_limited" -> Status.BUDGET_LIMITED;
             case "iteration-limited", "iteration_limited" -> Status.ITERATION_LIMITED;
             case "time-limited", "time_limited" -> Status.TIME_LIMITED;
+            case "failed" -> Status.FAILED;
             default -> Status.IDLE;
         };
     }

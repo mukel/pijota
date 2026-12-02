@@ -276,10 +276,21 @@ public final class ScheduleExtension implements Extension {
             return Tool.ToolResult.error("Job not found: " + jobId);
         String newSchedule = (String) args.get("schedule");
         String newPrompt = (String) args.get("prompt");
-        if (newSchedule != null)
-            job = new ScheduledJob(job.id, job.name, job.type, newSchedule, newPrompt != null ? newPrompt : job.prompt,
-                                            job.description, job.enabled, job.runCount, job.lastRunMs, job.nextRunMs,
-                                            job.lastError, job.sessionId);
+        if (newSchedule == null && newPrompt == null)
+            return Tool.ToolResult.error("schedule or prompt is required for update");
+        JobType updatedType = job.type;
+        String updatedSchedule = job.schedule;
+        long nextRun = job.nextRunMs;
+        if (newSchedule != null) {
+            updatedType = parseType((String) args.get("type"), newSchedule);
+            nextRun = computeNextRun(newSchedule, updatedType);
+            if (nextRun < 0)
+                return Tool.ToolResult.error("Invalid schedule: " + newSchedule);
+            updatedSchedule = newSchedule;
+        }
+        job = new ScheduledJob(job.id, job.name, updatedType, updatedSchedule,
+                                        newPrompt != null ? newPrompt : job.prompt, job.description, job.enabled,
+                                        job.runCount, job.lastRunMs, nextRun, job.lastError, job.sessionId);
         jobs.put(job.id, job);
         if (job.enabled) {
             cancelFuture(job.id);
@@ -460,46 +471,69 @@ public final class ScheduleExtension implements Extension {
         return parseDuration(s);
     }
 
-    private static long nextCronTime(String cron) {
+    static long nextCronTime(String cron) {
         String[] fields = cron.trim().split("\\s+");
         if (fields.length < 6)
             return -1;
-        ZonedDateTime now = ZonedDateTime.now(ZoneId.systemDefault());
-        ZonedDateTime next = now.withNano(0).plusSeconds(1);
-        for (int i = 0; i < 366 * 24 * 60 * 60; i++) {
-            if (matchesCron(fields, next))
+        int[] mins = {0, 0, 0, 1, 1, 0}, maxs = {59, 59, 23, 31, 12, 6};
+        for (int i = 0; i < 6; i++) {
+            if (!anyMatch(fields[i], mins[i], maxs[i]))
+                return -1;
+        }
+        ZonedDateTime next = ZonedDateTime.now(ZoneId.systemDefault()).withNano(0).plusSeconds(1);
+        ZonedDateTime limit = next.plusYears(4); // spans leap years (Feb 29) without brute-forcing millions of seconds
+        while (next.isBefore(limit)) {
+            if (!matchField(fields[4], next.getMonthValue(), 1, 12)) {
+                next = next.plusMonths(1).withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0);
+            } else if (!matchField(fields[3], next.getDayOfMonth(), 1, 31)
+                                            || !matchField(fields[5], next.getDayOfWeek().getValue() % 7, 0, 6)) {
+                next = next.plusDays(1).withHour(0).withMinute(0).withSecond(0);
+            } else if (!matchField(fields[2], next.getHour(), 0, 23)) {
+                next = next.plusHours(1).withMinute(0).withSecond(0);
+            } else if (!matchField(fields[1], next.getMinute(), 0, 59)) {
+                next = next.plusMinutes(1).withSecond(0);
+            } else if (!matchField(fields[0], next.getSecond(), 0, 59)) {
+                next = next.plusSeconds(1);
+            } else {
                 return next.toInstant().toEpochMilli();
-            next = next.plusSeconds(1);
+            }
         }
         return -1;
     }
 
-    private static boolean matchesCron(String[] fields, ZonedDateTime dt) {
-        return matchField(fields[0], dt.getSecond(), 0, 59) && matchField(fields[1], dt.getMinute(), 0, 59)
-                                        && matchField(fields[2], dt.getHour(), 0, 23)
-                                        && matchField(fields[3], dt.getDayOfMonth(), 1, 31)
-                                        && matchField(fields[4], dt.getMonthValue(), 1, 12)
-                                        && matchField(fields[5], dt.getDayOfWeek().getValue() % 7, 0, 6);
+    private static boolean anyMatch(String field, int min, int max) {
+        for (int v = min; v <= max; v++) {
+            if (matchField(field, v, min, max))
+                return true;
+        }
+        return false;
     }
 
     static boolean matchField(String field, int value, int min, int max) {
         if ("*".equals(field))
             return true;
-        for (String part : field.split(",")) {
-            if (part.startsWith("*/")) {
-                if ((value - min) % Integer.parseInt(part.substring(2)) == 0)
+        try {
+            for (String part : field.split(",")) {
+                if (part.startsWith("*/")) {
+                    int step = Integer.parseInt(part.substring(2));
+                    if (step > 0 && (value - min) % step == 0)
+                        return true;
+                } else if (part.contains("-")) {
+                    String[] r = part.split("-");
+                    if (r.length == 2 && value >= Integer.parseInt(r[0]) && value <= Integer.parseInt(r[1]))
+                        return true;
+                } else if (part.contains("/")) {
+                    String[] p = part.split("/");
+                    int b = "*".equals(p[0]) ? min : Integer.parseInt(p[0]);
+                    int step = p.length > 1 ? Integer.parseInt(p[1]) : 0;
+                    if (step > 0 && value >= b && (value - b) % step == 0)
+                        return true;
+                } else if (part.matches("\\d+") && Integer.parseInt(part) == value) {
                     return true;
-            } else if (part.contains("-")) {
-                String[] r = part.split("-");
-                if (value >= Integer.parseInt(r[0]) && value <= Integer.parseInt(r[1]))
-                    return true;
-            } else if (part.contains("/")) {
-                String[] p = part.split("/");
-                int b = "*".equals(p[0]) ? min : Integer.parseInt(p[0]);
-                if (value >= b && (value - b) % Integer.parseInt(p[1]) == 0)
-                    return true;
-            } else if (part.matches("\\d+") && Integer.parseInt(part) == value)
-                return true;
+                }
+            }
+        } catch (NumberFormatException ignored) {
+            return false;
         }
         return false;
     }

@@ -18,6 +18,7 @@
 | `Ctrl+Y` | yank the last kill |
 | `Alt+Y` | yank-pop |
 | `Ctrl+G` | open the draft in `$EDITOR` |
+| `Ctrl+V` | paste an image from the clipboard |
 | `→` / `End` | at the end of the line, accept the ghost suggestion |
 
 ## Navigating
@@ -66,6 +67,7 @@ ignored.
 | `app.editor.external` | `ctrl+g` |
 | `app.file.pick` | `ctrl+t` |
 | `app.tools.expand` | `ctrl+o` |
+| `app.clipboard.pasteImage` | `ctrl+v` |
 
 Editor and selector actions remap the same way: `tui.input.submit`, `tui.input.newLine`,
 `tui.input.tab`, `tui.editor.cursorUp` / `cursorDown` / `cursorLeft` / `cursorRight` /
@@ -79,7 +81,7 @@ Not every `ctrl+` key can be bound: `ctrl+m` is Enter, `ctrl+h` is backspace, an
 `ctrl+z` are how a terminal interrupts, ends input and suspends. A name pijota cannot bind is
 reported on startup and the action keeps its default, rather than being dropped in silence.
 
-Key names: `ctrl+g`, `ctrl+l`, `ctrl+o`, `ctrl+p`, `ctrl+t`, `ctrl+shift+p`, `shift+tab`,
+Key names: `ctrl+g`, `ctrl+l`, `ctrl+o`, `ctrl+p`, `ctrl+t`, `ctrl+v`, `ctrl+shift+p`, `shift+tab`,
 `alt+up`, `alt+enter`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`,
 `enter`, `tab`, `backspace`.
 

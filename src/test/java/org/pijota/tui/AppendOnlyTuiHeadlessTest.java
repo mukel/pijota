@@ -17,9 +17,11 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -364,6 +366,35 @@ class AppendOnlyTuiHeadlessTest {
                                             "a width-forced wrap is the user talking too: " + wrapped);
 
             assertNotEquals("│", authored, "and the authored rail must differ from the body rail");
+        } finally {
+            tui.close();
+        }
+    }
+
+    @Test
+    void pasteClipboardImageInsertsAttachmentReferenceAndCleansTempFileOnClose() throws Exception {
+        var ts = TestSession.in(tempDir).build();
+        var tui = tui(ts);
+        Path clipDir = tempDir.resolve("clips");
+        try {
+            assertFalse(tui.pasteClipboardImage(Optional::empty, clipDir), "empty clipboard returns false");
+            assertEquals("", tui.promptEditor().text());
+
+            byte[] png = new byte[] {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10};
+            assertTrue(tui.pasteClipboardImage(() -> Optional
+                                            .of(new org.pijota.util.Clipboard.ClipboardImage(png, "image/png")),
+                                            clipDir));
+            String prompt = tui.promptEditor().text();
+            assertTrue(prompt.startsWith("@") && prompt.contains(".png"), prompt);
+
+            var expanded = new FileReferenceResolver(tempDir).expand(prompt.strip());
+            assertEquals(1, expanded.attachments().size());
+            assertEquals("image/png", expanded.attachments().getFirst().mime());
+
+            Path pastedFile = Files.list(clipDir).findFirst().orElseThrow();
+            assertTrue(Files.exists(pastedFile));
+            tui.close();
+            assertFalse(Files.exists(pastedFile), "close() must clean up pasted clipboard temp files");
         } finally {
             tui.close();
         }

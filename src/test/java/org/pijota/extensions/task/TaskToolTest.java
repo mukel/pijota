@@ -364,4 +364,10 @@ class TaskToolTest {
         assertEquals(1L, details.get("succeeded"));
         assertTrue(details.containsKey("logFiles"), details.toString());
     }
+
+    @Test
+    void createWorktreeReturnsNullWhenGitWorktreeAddFails(@TempDir Path nonGitDir) {
+        var tool = new TaskTool(List.of(ALPHA), null, List::of, () -> "", (a, l) -> {}, (a, s, t) -> {}, nonGitDir, 0);
+        assertNull(tool.createWorktree("alpha", 0), "failed git worktree add must return null, not empty dir");
+    }
 }

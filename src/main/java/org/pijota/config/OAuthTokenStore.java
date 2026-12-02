@@ -64,6 +64,10 @@ public final class OAuthTokenStore {
                                         clientId)));
     }
 
+    public synchronized boolean hasToken(String provider) {
+        return tokens.containsKey(provider);
+    }
+
     public void remove(String provider) {
         update(stored -> stored.remove(provider));
     }

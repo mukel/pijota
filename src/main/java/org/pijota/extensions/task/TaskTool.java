@@ -986,7 +986,7 @@ public final class TaskTool implements Tool, Tool.Detachable {
         return Path.of(System.getProperty("java.io.tmpdir"), "pijota-worktrees");
     }
 
-    private Path createWorktree(String agentName, int idx) {
+    Path createWorktree(String agentName, int idx) {
         try {
             Path tmp = worktreeRoot();
             Files.createDirectories(tmp);
@@ -995,7 +995,8 @@ public final class TaskTool implements Tool, Tool.Detachable {
                                             .discardStderr().run();
             if (result.success())
                 return wt;
-            return wt;
+            deleteRecursive(wt);
+            return null;
         } catch (Exception e) {
             return null;
         }

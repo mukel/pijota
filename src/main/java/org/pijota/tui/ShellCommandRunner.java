@@ -1,5 +1,6 @@
 package org.pijota.tui;
 
+import org.pijota.extensions.ExtensionResult;
 import org.pijota.util.Platform;
 import org.pijota.util.ProcessRunner;
 
@@ -14,7 +15,7 @@ import java.util.Map;
  */
 final class ShellCommandRunner {
     interface Host extends TuiHost {
-        void fireUserBash(String command, boolean noContext);
+        ExtensionResult.UserBashResult fireUserBash(String command, boolean noContext);
 
         default Map<String, String> shellEnvironment() {
             return Map.of();
@@ -48,24 +49,42 @@ final class ShellCommandRunner {
     void run(String command, boolean addToContext) {
         if (command.isBlank())
             return;
-        host.fireUserBash(command, !addToContext);
-
-        // No phase: the tail names the command, and "running shell" beside it was the vaguer half of the same thing
-        // said twice, with two timers between them.
-        long gen = host.beginBusy(null);
-        host.setRunningShellCommand(command);
-        long startedAt = System.currentTimeMillis();
-        host.redrawPrompt();
+        // Run fireUserBash off the input thread so a confirmation dialog (confirm().join()) cannot deadlock the reader
+        // that delivers y/n, and enter busy state only after the extension allows the command.
         commandThread = Thread.ofPlatform().name("pijota-shell-command").start(() -> {
+            ExtensionResult.UserBashResult decision;
             try {
-                var result = ProcessRunner.command(shell, Platform.shellCommandFlag(shell), command)
+                decision = host.fireUserBash(command, !addToContext);
+            } catch (Exception e) {
+                commandThread = null;
+                host.appendError("command check failed: " + e.getMessage());
+                host.redrawPrompt();
+                return;
+            }
+            if (decision != null && decision.blocked()) {
+                commandThread = null;
+                String reason = decision.reason();
+                host.appendError(reason != null && !reason.isBlank() ? reason : "command blocked");
+                host.redrawPrompt();
+                return;
+            }
+            String effective = decision != null && decision.replacementCommand() != null
+                                            ? decision.replacementCommand()
+                                            : command;
+
+            long gen = host.beginBusy(null);
+            host.setRunningShellCommand(effective);
+            long startedAt = System.currentTimeMillis();
+            host.redrawPrompt();
+            try {
+                var result = ProcessRunner.command(shell, Platform.shellCommandFlag(shell), effective)
                                                 .redirectErrorStream(true).noTimeout().onStart(p -> activeProcess = p)
                                                 .environment(host.shellEnvironment()).run();
-                host.appendPlain(host.shellBlock(marker(addToContext), command, result.stdout(), result.exitCode(),
+                host.appendPlain(host.shellBlock(marker(addToContext), effective, result.stdout(), result.exitCode(),
                                                 System.currentTimeMillis() - startedAt));
             } catch (Exception e) {
                 // A failure to even start is reported through the same block, so the header grammar has one owner.
-                host.appendPlain(host.shellBlock(marker(addToContext), command, "error: " + e.getMessage(), 1, 0));
+                host.appendPlain(host.shellBlock(marker(addToContext), effective, "error: " + e.getMessage(), 1, 0));
             } finally {
                 activeProcess = null;
                 commandThread = null;

@@ -49,7 +49,11 @@ public final class SkillExtension implements Extension {
                     lines.add("");
                 lines.add(s.name() + " · " + s.description());
             });
-            api.runtime().ui().viewer("skills (" + skills.size() + ")", lines);
+            var ui = api.runtime().ui();
+            if (ui != null)
+                ui.viewer("skills (" + skills.size() + ")", lines);
+            else
+                api.runtime().setStatus(String.join("\n", lines));
         }));
     }
 

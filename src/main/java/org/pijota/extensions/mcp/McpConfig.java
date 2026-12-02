@@ -69,8 +69,9 @@ final class McpConfig {
             if (raw == null || raw.command == null || raw.command.isBlank())
                 continue;
             boolean enabled = raw.enabled == null || raw.enabled;
+            boolean deferred = Boolean.TRUE.equals(raw.deferred);
             out.add(new McpServerConfig(entry.getKey(), expand(raw.command, env), expandAll(raw.args, env),
-                                            expandValues(raw.env, env), enabled));
+                                            expandValues(raw.env, env), enabled, deferred));
         }
         return out;
     }
@@ -122,6 +123,6 @@ final class McpConfig {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record RawServer(String command, List<String> args, Map<String, String> env, Boolean enabled) {
+    record RawServer(String command, List<String> args, Map<String, String> env, Boolean enabled, Boolean deferred) {
     }
 }

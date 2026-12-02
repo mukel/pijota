@@ -203,6 +203,27 @@ class ThemeManagerTest {
         }
     }
 
+    @Test
+    void switchToBuiltinThemeIgnoresLegacyThemeJson(@TempDir Path tmp) throws Exception {
+        var home = tmp.resolve(".pijota");
+        Files.createDirectories(home);
+        Files.writeString(home.resolve("theme.json"), "{\"name\":\"legacy\",\"enabled\":true,\"text\":\"#ffffff\"}");
+
+        String previousHome = System.getProperty("pijota.home");
+        System.setProperty("pijota.home", home.toString());
+        try {
+            var host = new FakeHost(AnsiTheme.dark());
+            var manager = new ThemeManager(host);
+            manager.switchTo("light");
+            assertEquals("light", host.theme.name);
+        } finally {
+            if (previousHome == null)
+                System.clearProperty("pijota.home");
+            else
+                System.setProperty("pijota.home", previousHome);
+        }
+    }
+
     private static final class FakeHost implements ThemeManager.Host {
         private final List<String> errors = new ArrayList<>();
         private final List<String> statuses = new ArrayList<>();

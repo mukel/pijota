@@ -42,6 +42,7 @@ public final class PijotaSession implements AutoCloseable {
     private final ExtensionRegistry extensionRegistry;
     private final String baseSystemPrompt;
     private volatile String sessionSystemPrompt;
+    private volatile String cachedSessionName;
     private final String cwd;
     private boolean disableSession;
     private volatile String sessionWarning;
@@ -491,7 +492,14 @@ public final class PijotaSession implements AutoCloseable {
     public void setSessionName(String name) throws IOException {
         if (sessionFile == null)
             throw new IOException("No active session");
-        sessionManager.appendSessionInfo(sessionFile, sanitizeName(name));
+        String clean = sanitizeName(name);
+        sessionManager.appendSessionInfo(sessionFile, clean);
+        cachedSessionName = clean;
+    }
+
+    /** Most recently set or loaded session title without re-reading the JSONL file. */
+    public String cachedSessionName() {
+        return cachedSessionName;
     }
 
     /**
@@ -629,6 +637,7 @@ public final class PijotaSession implements AutoCloseable {
     private void switchSession(Path newFile, String reason) throws IOException {
         this.sessionFile = newFile;
         this.disableSession = false;
+        this.cachedSessionName = sessionManager.sessionName(newFile);
         SelfRespawn.setSessionFile(newFile);
         var msgs = sessionManager.loadMessages(newFile);
         var metadata = sessionManager.latestCacheMetadata(newFile);

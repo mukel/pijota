@@ -135,4 +135,15 @@ class UnknownFlagsAreReportedTest {
         for (var spec : BuiltinExtensions.TOGGLEABLE)
             assertEquals("", warningsFor(Map.of(spec.name(), "true"), "todo"), spec.name());
     }
+
+    @Test
+    void realExtensionOwnedFlagsAreKnown() {
+        var registry = new ExtensionRegistry();
+        registry.setExtensionFlags(Map.of("no-filter-secrets", "true", "loop-max-iterations", "5", "loop-max-tokens",
+                                        "100k", "loop-max-time", "10m", "plan", "true"));
+        registry.register(new org.pijota.extensions.examples.FilterOutputExtension());
+        registry.register(new org.pijota.extensions.examples.GoalExtension());
+        registry.register(new org.pijota.extensions.examples.plan.PlanExtension());
+        assertEquals("", warningsFor(registry));
+    }
 }

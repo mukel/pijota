@@ -156,4 +156,13 @@ class TranscendenceOrchestratorTest {
     void stepHandlesErrorIcon() {
         assertEquals("✕ failed", TranscendenceOrchestrator.step("✕", "failed"));
     }
+
+    @Test
+    void handleDoesNotThrowWhenUiIsNull(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        var runtime = new org.pijota.extensions.testkit.FakeExtensionRuntime();
+        runtime.setCwd(dir);
+        var api = new org.pijota.extensions.testkit.FakeExtensionAPI(runtime);
+        var orchestrator = new TranscendenceOrchestrator(api);
+        assertDoesNotThrow(() -> orchestrator.handle(""));
+    }
 }

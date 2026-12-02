@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -62,10 +63,9 @@ public final class McpExtension implements Extension {
 
     private ExtensionAPI api;
     private ExtensionRuntime runtime;
-    // Two pools with distinct roles. lifecycle: a single thread that serializes every server mutation (startup
-    // connects + all /mcp commands), so ServerState is never raced. completion: where McpClient resolves its async
-    // request futures (handshake + tool calls). Kept separate so a connect() blocked awaiting a response can't
-    // deadlock against its own completion.
+    // Two pools with distinct roles. lifecycle: serializes /mcp commands (connect/disconnect/reconnect/reload).
+    // completion: cached pool used for parallel startup connects and McpClient async responses; per-server
+    // synchronization on ServerState prevents a late startup connect from racing with /mcp commands on that server.
     private volatile ExecutorService lifecycle;
     private volatile ExecutorService completion;
 
@@ -82,6 +82,11 @@ public final class McpExtension implements Extension {
     @Override
     public String name() {
         return "mcp";
+    }
+
+    @Override
+    public Set<String> additionalFlagNames() {
+        return Set.of("mcp-defer");
     }
 
     @Override
@@ -112,7 +117,7 @@ public final class McpExtension implements Extension {
             servers.put(cfg.name(), state);
             // Disabled servers are tracked (visible in /mcp, startable via /mcp connect) but never auto-started.
             if (cfg.enabled())
-                futures.add(CompletableFuture.runAsync(() -> connect(cfg, state, registry), lifecycle()));
+                futures.add(CompletableFuture.runAsync(() -> connect(cfg, state, registry), completion()));
         }
         try {
             CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new)).get(STARTUP_WAIT.toMillis(),
@@ -141,33 +146,38 @@ public final class McpExtension implements Extension {
     }
 
     private void connect(McpServerConfig cfg, ServerState state, ToolRegistry registry) {
-        state.config = cfg;
-        McpClient client = null;
-        McpTransport transport = null;
-        try {
-            transport = transports.open(cfg, runtime.cwd());
-            client = new McpClient(cfg.name(), transport, completion());
-            client.connect(CONNECT_TIMEOUT);
-            List<McpToolDescriptor> tools = client.listTools(LIST_TIMEOUT);
-            for (var descriptor : tools) {
-                var def = McpToolBridge.toDefinition(cfg.name(), descriptor, client, CALL_TIMEOUT);
-                registry.register(def.toTool());
-                state.toolNames.add(def.name());
+        synchronized (state) {
+            state.config = cfg;
+            if (state.connected())
+                return;
+            McpClient client = null;
+            McpTransport transport = null;
+            try {
+                transport = transports.open(cfg, runtime.cwd());
+                client = new McpClient(cfg.name(), transport, completion());
+                client.connect(CONNECT_TIMEOUT);
+                List<McpToolDescriptor> tools = client.listTools(LIST_TIMEOUT);
+                boolean defer = cfg.deferred() || runtime.getFlag("mcp-defer", false);
+                for (var descriptor : tools) {
+                    var def = McpToolBridge.toDefinition(cfg.name(), descriptor, client, CALL_TIMEOUT);
+                    registry.register(defer ? def.withDeferred(true).toTool() : def.toTool());
+                    state.toolNames.add(def.name());
+                }
+                state.client = client;
+                state.error = null;
+                log.info("MCP server {} connected: {} tool(s)", cfg.name(), tools.size());
+            } catch (Exception e) {
+                if (client != null)
+                    client.close(); // don't leak the process + reader thread when the handshake/listing fails
+                // The server's stderr usually names the actual cause (npm 404, missing binary, bad flag); without it
+                // the only visible symptom is an undebuggable "disconnected".
+                String tail = transport == null ? "" : transport.stderrTail();
+                state.error = e.getMessage() + (tail.isBlank() ? "" : " · stderr: " + Util.ellipsize(tail, 220));
+                log.warn("MCP server {} failed: {}", cfg.name(), state.error);
+            } finally {
+                // Connects finish asynchronously (startup, /mcp commands): repaint so the status lines reflect reality.
+                runtime.refresh();
             }
-            state.client = client;
-            state.error = null;
-            log.info("MCP server {} connected: {} tool(s)", cfg.name(), tools.size());
-        } catch (Exception e) {
-            if (client != null)
-                client.close(); // don't leak the process + reader thread when the handshake/listing fails
-            // The server's stderr usually names the actual cause (npm 404, missing binary, bad flag); without it the
-            // only visible symptom is an undebuggable "disconnected".
-            String tail = transport == null ? "" : transport.stderrTail();
-            state.error = e.getMessage() + (tail.isBlank() ? "" : " · stderr: " + Util.ellipsize(tail, 220));
-            log.warn("MCP server {} failed: {}", cfg.name(), state.error);
-        } finally {
-            // Connects finish asynchronously (startup, /mcp commands): repaint so the status lines reflect reality.
-            runtime.refresh();
         }
     }
 
@@ -288,17 +298,19 @@ public final class McpExtension implements Extension {
 
     /** Stops a server's process (failing in-flight calls) and removes its tools from the registry. */
     private void closeAndUnregister(ServerState state) {
-        var registry = runtime.tools();
-        McpClient client = state.client;
-        if (client != null)
-            client.close();
-        for (String toolName : state.toolNames)
-            registry.unregister(toolName);
-        state.toolNames.clear();
-        state.client = null;
+        synchronized (state) {
+            var registry = runtime.tools();
+            McpClient client = state.client;
+            if (client != null)
+                client.close();
+            for (String toolName : state.toolNames)
+                registry.unregister(toolName);
+            state.toolNames.clear();
+            state.client = null;
+        }
     }
 
-    /** Single thread that serializes all server mutations (startup connects and /mcp commands). */
+    /** Single thread that serializes /mcp commands (connect/disconnect/reconnect/reload). */
     private synchronized ExecutorService lifecycle() {
         if (lifecycle == null)
             lifecycle = Executors.newSingleThreadExecutor(daemonThreads("mcp-lifecycle"));

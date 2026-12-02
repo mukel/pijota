@@ -1,6 +1,7 @@
 package org.pijota.extensions;
 
 import org.pijota.extensions.examples.ContextFilesExtension;
+import org.pijota.extensions.examples.plan.PlanExtension;
 import org.pijota.extensions.jobs.JobsExtension;
 import org.pijota.extensions.prompts.PromptTemplateExtension;
 import org.pijota.extensions.skills.SkillExtension;
@@ -23,8 +24,9 @@ class BuiltinExtensionsTest {
      */
     @Test
     void catalogDefaultsMatchTheExtensionsThemselves() {
-        List<Extension> real = List.of(new JobsExtension(), new TmuxExtension(), new SkillExtension(List.of()),
-                                        new PromptTemplateExtension(List.of()), new ContextFilesExtension("/tmp"));
+        List<Extension> real = List.of(new JobsExtension(), new PlanExtension(), new TmuxExtension(),
+                                        new SkillExtension(List.of()), new PromptTemplateExtension(List.of()),
+                                        new ContextFilesExtension("/tmp"));
         var catalog = BuiltinExtensions.TOGGLEABLE.stream().collect(Collectors.toMap(BuiltinExtensions.Spec::name,
                                         BuiltinExtensions.Spec::enabledByDefault));
         for (var ext : real) {

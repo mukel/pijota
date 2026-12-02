@@ -248,10 +248,11 @@ public final class SettingsManager {
         if (!requiresApiKey(provider))
             return "";
 
-        var oauthStore = new OAuthTokenStore();
-        String oauthToken = oauthStore.getAccessToken(provider);
-        if (oauthToken != null && !oauthToken.isBlank())
-            return oauthToken;
+        if (ProviderCatalog.oauth(provider).isPresent()) {
+            String oauthToken = new OAuthTokenStore().getAccessToken(provider);
+            if (oauthToken != null && !oauthToken.isBlank())
+                return oauthToken;
+        }
 
         String key = resolveApiKeyOnly(provider);
         return key == null || key.isBlank() ? null : key;

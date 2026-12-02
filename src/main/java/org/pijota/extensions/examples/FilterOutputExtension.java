@@ -10,6 +10,7 @@ import org.pijota.modes.SlashCommand;
 import org.pijota.util.Emojis;
 
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,6 +44,11 @@ public final class FilterOutputExtension implements Extension {
     @Override
     public String name() {
         return "filter-output";
+    }
+
+    @Override
+    public Set<String> additionalFlagNames() {
+        return Set.of("filter-secrets");
     }
 
     @Override

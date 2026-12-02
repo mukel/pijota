@@ -219,4 +219,12 @@ class GoalStateTest {
         assertFalse(state.timeExceeded(1_000_000));
         assertEquals(-1, state.remainingMs(1000));
     }
+
+    @Test
+    void failedStatusRoundTripsThroughJson() {
+        var failed = GoalState.start("x", "", true, new GoalState.Limits(0, 0, 0), 0, 0, 0).markFailed(1000);
+        assertEquals(GoalState.Status.FAILED, failed.status());
+        var restored = GoalState.fromJson(failed.toJson());
+        assertEquals(GoalState.Status.FAILED, restored.status());
+    }
 }

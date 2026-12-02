@@ -85,9 +85,6 @@ final class ThemeManager {
             Path pijotaThemes = PijotaHome.resolve("themes", name + ".json");
             if (Files.isRegularFile(pijotaThemes))
                 return pijotaThemes;
-            Path pijotaTheme = PijotaHome.resolve("theme.json");
-            if (Files.isRegularFile(pijotaTheme))
-                return pijotaTheme;
         }
         return Files.isRegularFile(path) ? path : null;
     }

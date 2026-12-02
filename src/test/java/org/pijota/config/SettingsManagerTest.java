@@ -282,4 +282,19 @@ class SettingsManagerTest {
         assertEquals(ambient != null && !ambient.isBlank() ? ambient.trim() : "vi", fallback,
                                         "with no setting it is the environment's, or the per-OS default");
     }
+
+    @Test
+    void resolveApiKeyReadsOAuthStoreOnlyForOAuthProviders() {
+        var store = new OAuthTokenStore();
+        store.save("openai-codex", "oauth-codex", "ref", System.currentTimeMillis() + 60_000, null, null, null);
+        store.save("openai", "oauth-openai-ignored", "ref", System.currentTimeMillis() + 60_000, null, null, null);
+        try {
+            var sm = managerWith(new AppConfig());
+            assertEquals("oauth-codex", sm.resolveApiKey("openai-codex"));
+            assertNull(sm.resolveApiKey("openai"), "non-OAuth provider must not consult auth.json");
+        } finally {
+            store.remove("openai-codex");
+            store.remove("openai");
+        }
+    }
 }

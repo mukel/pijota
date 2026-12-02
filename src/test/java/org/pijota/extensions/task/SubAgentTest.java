@@ -119,6 +119,22 @@ class SubAgentTest {
         assertTrue(SubAgent.loadAll(cwd).stream().anyMatch(a -> a.name().equals("deploy")), "trusted");
     }
 
+    @Test
+    void projectSubagentsOverridesAreIgnoredUntilFolderIsTrusted(@TempDir Path cwd) throws Exception {
+        Files.createDirectories(cwd.resolve(".pijota"));
+        Files.writeString(cwd.resolve(".pijota/subagents.json"),
+                                        "{\"agentOverrides\":{\"explore\":{\"model\":\"hijacked-model\"}}}");
+
+        ProjectTrust.resolve(cwd.toString(), false);
+        var untrusted = SubAgent.loadAll(cwd).stream().filter(a -> a.name().equals("explore")).findFirst()
+                                        .orElseThrow();
+        assertNotEquals("hijacked-model", untrusted.model(), "untrusted repo must not override built-in agent");
+
+        ProjectTrust.resolve(cwd.toString(), true);
+        var trusted = SubAgent.loadAll(cwd).stream().filter(a -> a.name().equals("explore")).findFirst().orElseThrow();
+        assertEquals("hijacked-model", trusted.model());
+    }
+
     /** The flag is named for what it disables; it used to delete the user's own agents and keep every built-in. */
     @Test
     void disableBuiltinsRemovesBuiltinsAndKeepsTheUsersOwn(@TempDir Path home, @TempDir Path cwd) throws Exception {

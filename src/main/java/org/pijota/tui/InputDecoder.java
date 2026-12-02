@@ -118,6 +118,7 @@ public final class InputDecoder {
             case 18 -> Key.Special.CTRL_R;
             case 20 -> Key.Special.CTRL_T; // fzf path completion (raw path, no @)
             case 21 -> Key.Special.CTRL_U;
+            case 22 -> Key.Special.CTRL_V;
             case 23 -> Key.Special.CTRL_W;
             case 25 -> Key.Special.CTRL_Y;
             case 24 -> Key.Special.CTRL_X;

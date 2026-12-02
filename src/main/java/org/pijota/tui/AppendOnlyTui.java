@@ -8,6 +8,7 @@ import org.pijota.config.PathDisplay;
 import org.pijota.config.PromptGlyphs;
 import org.pijota.config.SettingsManager;
 import org.pijota.extensions.ExtensionKeybinding;
+import org.pijota.extensions.ExtensionResult;
 import org.pijota.extensions.KeyChord;
 import org.pijota.extensions.UiContext;
 import org.pijota.extensions.jobs.JobRegistry;
@@ -25,6 +26,7 @@ import org.pijota.tools.SlashCommandTool;
 import org.pijota.tools.Tool;
 import org.pijota.tools.ToolGlyphs;
 import org.pijota.tools.ToolLabels;
+import org.pijota.util.Clipboard;
 import org.pijota.util.ErrorUtil;
 import org.pijota.util.Platform;
 import org.pijota.util.ProcessRunner;
@@ -52,6 +54,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -231,8 +234,12 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         return session;
     }
 
+    PromptEditor promptEditor() {
+        return promptEditor;
+    }
+
     String sessionName() {
-        return sessionName;
+        return sessionName != null ? sessionName : session.cachedSessionName();
     }
 
     void sessionName(String name) {
@@ -296,6 +303,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     private final SettingsCommandHandler settingsCommands;
     private final LoginCommandHandler loginCommands;
     private final CommandPaletteHandler commandPalette;
+    private final List<Path> pastedImageFiles = new CopyOnWriteArrayList<>();
 
     public void requestSessionPicker() {
         showSessionPickerOnStart = true;
@@ -643,8 +651,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
         // ---- shell / agent execution ----
         @Override
-        public void fireUserBash(String command, boolean noContext) {
-            session.extensionRegistry().fireUserBash(command, noContext);
+        public ExtensionResult.UserBashResult fireUserBash(String command, boolean noContext) {
+            return session.extensionRegistry().fireUserBash(command, noContext);
         }
 
         @Override
@@ -986,6 +994,12 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         try {
             terminal.close();
         } catch (Exception | IOError ignored) {}
+        for (Path p : pastedImageFiles) {
+            try {
+                Files.deleteIfExists(p);
+            } catch (IOException ignored) {}
+        }
+        pastedImageFiles.clear();
     }
 
     private void restoreTerminalState() {
@@ -1208,6 +1222,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         bind(map, keys.keysFor("app.file.pick", Key.Special.CTRL_T), this::pickPathWithFzf);
         bind(map, keys.keysFor("app.tools.expand", Key.Special.CTRL_O), this::toggleStatusExpanded);
         bind(map, keys.keysFor("app.model.cycleBackward", Key.Special.CTRL_SHIFT_P), this::cycleModel);
+        bind(map, keys.keysFor("app.clipboard.pasteImage", Key.Special.CTRL_V), this::pasteClipboardImage);
         return map;
     }
 
@@ -1512,6 +1527,36 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             setStatusOverride("Editor error: " + e.getMessage());
         } finally {
             redrawPrompt();
+        }
+    }
+
+    private void pasteClipboardImage() {
+        pasteClipboardImage(Clipboard::readImage, Path.of(System.getProperty("java.io.tmpdir"), "pijota-clipboard"));
+    }
+
+    boolean pasteClipboardImage(Supplier<Optional<Clipboard.ClipboardImage>> reader, Path tempDir) {
+        var image = reader.get();
+        if (image.isEmpty()) {
+            setTransientStatus("no image in clipboard", 2000);
+            redrawPrompt();
+            return false;
+        }
+        try {
+            Files.createDirectories(tempDir);
+            Util.restrictToOwner(tempDir);
+            String ext = Clipboard.extensionForImageMime(image.get().mimeType());
+            Path file = tempDir.resolve("clip-" + Util.shortUuid(8) + "." + ext);
+            Files.write(file, image.get().bytes());
+            Util.restrictToOwner(file);
+            pastedImageFiles.add(file);
+            promptEditor.insertText(FileReferenceResolver.reference(file.toString()) + " ");
+            setTransientStatus("pasted image (" + Util.formatSize(image.get().bytes().length) + ")", 2500);
+            redrawPrompt();
+            return true;
+        } catch (Exception e) {
+            setStatusOverride("Clipboard image paste failed: " + ErrorUtil.message(e));
+            redrawPrompt();
+            return false;
         }
     }
 

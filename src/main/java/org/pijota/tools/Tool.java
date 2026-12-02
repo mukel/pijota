@@ -43,6 +43,11 @@ public interface Tool {
         return true;
     }
 
+    /** When true, omitted from the initial LLM tool manifest until discovered via {@link ToolSearchTool}. */
+    default boolean deferred() {
+        return false;
+    }
+
     /** SEQUENTIAL: tool must run alone; PARALLEL (default): may run concurrently with other tools. */
     enum ExecutionMode {
         SEQUENTIAL, PARALLEL
@@ -104,31 +109,44 @@ public interface Tool {
 
     /** Lightweight tool registration record; wraps name, description, schema, and an execute lambda. */
     record ToolDefinition(String name, String description, Map<String, Object> schema, Execute execute,
-                                    boolean defaultEnabled, ResultRenderer resultRenderer, String glyph) {
+                                    boolean defaultEnabled, ResultRenderer resultRenderer, String glyph,
+                                    boolean deferred) {
         public ToolDefinition(String name, String description, Map<String, Object> schema, Execute execute) {
-            this(name, description, schema, execute, true, null, ToolGlyphs.AGENT);
+            this(name, description, schema, execute, true, null, ToolGlyphs.AGENT, false);
         }
 
         public ToolDefinition(String name, String description, Map<String, Object> schema, Execute execute,
                                         ResultRenderer resultRenderer) {
-            this(name, description, schema, execute, true, resultRenderer, ToolGlyphs.AGENT);
+            this(name, description, schema, execute, true, resultRenderer, ToolGlyphs.AGENT, false);
         }
 
         public ToolDefinition(String name, String description, Map<String, Object> schema, Execute execute,
                                         boolean defaultEnabled) {
-            this(name, description, schema, execute, defaultEnabled, null, ToolGlyphs.AGENT);
+            this(name, description, schema, execute, defaultEnabled, null, ToolGlyphs.AGENT, false);
+        }
+
+        public ToolDefinition(String name, String description, Map<String, Object> schema, Execute execute,
+                                        boolean defaultEnabled, ResultRenderer resultRenderer, String glyph) {
+            this(name, description, schema, execute, defaultEnabled, resultRenderer, glyph, false);
         }
 
         /** Returns a copy with the given display glyph (the marker shown before the tool in the TUI). */
         public ToolDefinition withGlyph(String glyph) {
-            return new ToolDefinition(name, description, schema, execute, defaultEnabled, resultRenderer, glyph);
+            return new ToolDefinition(name, description, schema, execute, defaultEnabled, resultRenderer, glyph,
+                                            deferred);
+        }
+
+        /** Returns a copy marking whether this tool is deferred from the initial manifest. */
+        public ToolDefinition withDeferred(boolean deferred) {
+            return new ToolDefinition(name, description, schema, execute, defaultEnabled, resultRenderer, glyph,
+                                            deferred);
         }
 
         /** Adapts a full {@link Tool} into a definition; the inverse of {@link #toTool()}. */
         public static ToolDefinition from(Tool tool) {
             return new ToolDefinition(tool.name(), tool.description(), tool.schema(),
                                             (id, args, cwd) -> tool.execute(id, args, cwd), tool.defaultEnabled(),
-                                            tool::renderResult, tool.glyph());
+                                            tool::renderResult, tool.glyph(), tool.deferred());
         }
 
         public Tool toTool() {
@@ -151,6 +169,11 @@ public interface Tool {
                 @Override
                 public boolean defaultEnabled() {
                     return defaultEnabled;
+                }
+
+                @Override
+                public boolean deferred() {
+                    return deferred;
                 }
 
                 @Override
@@ -270,6 +293,7 @@ public interface Tool {
         private String description = "";
         private String glyph = ToolGlyphs.AGENT; // an unknown tool must not claim to have written
         private boolean defaultEnabled = true;
+        private boolean deferred;
         private ResultRenderer resultRenderer;
         private Map<String, Object> rawSchema; // when set, overrides the declared params
         private final ToolSchema.Builder schema = ToolSchema.object();
@@ -290,6 +314,11 @@ public interface Tool {
 
         public Builder defaultEnabled(boolean defaultEnabled) {
             this.defaultEnabled = defaultEnabled;
+            return this;
+        }
+
+        public Builder deferred(boolean deferred) {
+            this.deferred = deferred;
             return this;
         }
 
@@ -338,7 +367,7 @@ public interface Tool {
         /** Finish with a full async body, for streaming or long-running tools. */
         public ToolDefinition runAsync(Execute body) {
             return new ToolDefinition(name, description, rawSchema != null ? rawSchema : schema.build(), body,
-                                            defaultEnabled, resultRenderer, glyph);
+                                            defaultEnabled, resultRenderer, glyph, deferred);
         }
     }
 

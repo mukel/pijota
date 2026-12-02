@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +50,11 @@ public final class GoalExtension implements Extension {
     @Override
     public String name() {
         return "goal";
+    }
+
+    @Override
+    public Set<String> additionalFlagNames() {
+        return Set.of("loop-max-iterations", "loop-max-tokens", "loop-max-time");
     }
 
     @Override

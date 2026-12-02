@@ -93,4 +93,18 @@ class ClipboardTest {
         assertTrue(Clipboard.remote(Map.of("MOSH_CONNECTION", "1")::get));
         assertFalse(Clipboard.remote(Map.of("SSH_CONNECTION", " ")::get));
     }
+
+    @Test
+    void selectsPreferredImageMimeAndExtension() {
+        assertEquals("image/png", Clipboard.selectPreferredImageMime(
+                                        java.util.List.of("text/plain", "image/jpeg;q=0.9", "image/png")));
+        assertEquals("image/webp", Clipboard.selectPreferredImageMime(java.util.List.of("IMAGE/WEBP; charset=binary")));
+        assertNull(Clipboard.selectPreferredImageMime(java.util.List.of("text/plain", "text/html")));
+        assertNull(Clipboard.selectPreferredImageMime(java.util.List.of()));
+
+        assertEquals("png", Clipboard.extensionForImageMime("image/png"));
+        assertEquals("jpg", Clipboard.extensionForImageMime("image/jpeg"));
+        assertEquals("webp", Clipboard.extensionForImageMime("image/webp"));
+        assertEquals("gif", Clipboard.extensionForImageMime("image/gif"));
+    }
 }

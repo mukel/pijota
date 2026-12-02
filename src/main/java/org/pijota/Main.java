@@ -16,6 +16,7 @@ import org.pijota.config.OAuthTokenStore;
 import org.pijota.config.ProjectTrust;
 import org.pijota.config.ProviderCatalog;
 import org.pijota.config.SettingsManager;
+import org.pijota.extensions.jobs.JobRegistry;
 import org.pijota.extensions.prompts.PromptTemplateLoader;
 import org.pijota.llm.ModelDisplay;
 import org.pijota.llm.ModelInfo;
@@ -196,52 +197,60 @@ public final class Main {
     private static int runFrontend(Args parsedArgs) throws Exception {
         Warmup.start(); // overlap tool class-loading with the Jackson cold-start during bootstrap
         StartupTimer.mark("warmup started");
-        var b = AppBootstrap.bootstrap(parsedArgs);
-        StartupTimer.mark("bootstrap returned");
+        try (var b = AppBootstrap.bootstrap(parsedArgs)) {
+            StartupTimer.mark("bootstrap returned");
 
-        if (parsedArgs.agent())
-            return HeadlessAgentRunner.run(b.llm(), b.extensions());
+            if (parsedArgs.agent())
+                return HeadlessAgentRunner.run(b.llm(), b.extensions());
 
-        if (parsedArgs.extensionFlags().containsKey("telegram"))
-            return runTelegram(b);
+            if (parsedArgs.extensionFlags().containsKey("telegram"))
+                return runTelegram(b);
 
-        if (parsedArgs.extensionFlags().containsKey("web"))
-            return runWeb(b, parsedArgs.extensionFlags().get("web"));
+            if (parsedArgs.extensionFlags().containsKey("web"))
+                return runWeb(b, parsedArgs.extensionFlags().get("web"));
 
-        if (parsedArgs.extensionFlags().containsKey("acp"))
-            return runAcp(b);
+            if (parsedArgs.extensionFlags().containsKey("acp"))
+                return runAcp(b);
 
-        // Before the print branch, not after it. RPC speaks JSON-RPC on stdin, so stdin is always a pipe when the
-        // mode is used at all -- and the print branch claims any redirected stdin. That ordering made `--mode rpc`
-        // unreachable in the only way it can be driven: the request lines were concatenated into a prompt and sent to
-        // the model, which answered them in prose. The mode was only reachable from a terminal, where nothing can
-        // speak to it.
-        if (parsedArgs.outputMode() == Args.OutputMode.RPC) {
-            RpcMode.run(b.session()::prompt);
-            return 0;
+            // Before the print branch, not after it. RPC speaks JSON-RPC on stdin, so stdin is always a pipe when the
+            // mode is used at all -- and the print branch claims any redirected stdin. That ordering made `--mode rpc`
+            // unreachable in the only way it can be driven: the request lines were concatenated into a prompt and sent
+            // to the model, which answered them in prose. The mode was only reachable from a terminal, where nothing
+            // can
+            // speak to it.
+            if (parsedArgs.outputMode() == Args.OutputMode.RPC) {
+                RpcMode.run(b.session()::prompt);
+                return 0;
+            }
+
+            if (parsedArgs.print() || !parsedArgs.promptArgs().isEmpty() || stdinRedirected()) {
+                // Piped stdin and a prompt argument compose: the pipe carries the data, the argument the instruction
+                // (`cat error.log | pj -p "what broke?"`). Reading stdin only when no prompt argument was given would
+                // silently drop the piped content.
+                String argPrompt = String.join(" ", parsedArgs.promptArgs());
+                // A command is what was typed, never piped data. A prompt template expands, as in every frontend; any
+                // other command has no UI to answer through here, and sent on, the model made one up (`pj -p
+                // "/usage"`).
+                argPrompt = expandTemplate(argPrompt, b.extensions().slashCommands(), parsedArgs.promptTemplatePaths(),
+                                                b.session().cwd());
+                String refusal = commandRefusal(argPrompt);
+                if (refusal != null)
+                    return CliErrorReporter.fatal(refusal);
+                String piped = pipedInput(argPrompt);
+                String raw = piped.isBlank() ? argPrompt : argPrompt.isBlank() ? piped : piped + "\n\n" + argPrompt;
+                String prompt = FileProcessor.processFileReferences(parsedArgs.fileArgs(), raw);
+                if (prompt == null || prompt.isBlank())
+                    return CliErrorReporter.fatal("No prompt provided");
+                try {
+                    return PrintMode.run(prompt, b.session(), parsedArgs.outputMode());
+                } finally {
+                    // Warn before b.close() stops them: a background job outlives a turn, not a one-shot run.
+                    warnRunningJobsAtExit(b.jobs());
+                }
+            }
+
+            return runTui(parsedArgs, b);
         }
-
-        if (parsedArgs.print() || !parsedArgs.promptArgs().isEmpty() || stdinRedirected()) {
-            // Piped stdin and a prompt argument compose: the pipe carries the data, the argument the instruction
-            // (`cat error.log | pj -p "what broke?"`). Reading stdin only when no prompt argument was given would
-            // silently drop the piped content.
-            String argPrompt = String.join(" ", parsedArgs.promptArgs());
-            // A command is what was typed, never piped data. A prompt template expands, as in every frontend; any
-            // other command has no UI to answer through here, and sent on, the model made one up (`pj -p "/usage"`).
-            argPrompt = expandTemplate(argPrompt, b.extensions().slashCommands(), parsedArgs.promptTemplatePaths(),
-                                            b.session().cwd());
-            String refusal = commandRefusal(argPrompt);
-            if (refusal != null)
-                return CliErrorReporter.fatal(refusal);
-            String piped = pipedInput(argPrompt);
-            String raw = piped.isBlank() ? argPrompt : argPrompt.isBlank() ? piped : piped + "\n\n" + argPrompt;
-            String prompt = FileProcessor.processFileReferences(parsedArgs.fileArgs(), raw);
-            if (prompt == null || prompt.isBlank())
-                return CliErrorReporter.fatal("No prompt provided");
-            return PrintMode.run(prompt, b.session(), parsedArgs.outputMode());
-        }
-
-        return runTui(parsedArgs, b);
     }
 
     private static int runTui(Args parsedArgs, AppBootstrap.Result b) throws Exception {
@@ -265,15 +274,27 @@ public final class Main {
             tui.run(PijotaVersion.current(), b.cwd());
             return 0;
         } finally {
-            b.extensions().cleanup();
+            b.close();
             tui.close();
-            // Read before close; printed after it, once the terminal is the shell's again. A self-rebuild comes back on
-            // its own, so it is not told how to come back.
+            // Read after tui.close() restores the terminal, once nothing else writes to stdout. A self-rebuild comes
+            // back on its own, so it is not told how to come back.
             String hint = SelfRespawn.isPending() ? null : resumeHint(session.sessionFile(), session.messages());
-            session.close();
             if (hint != null)
                 System.out.println(hint);
         }
+    }
+
+    /**
+     * Warns when a non-interactive run ends with background jobs still running before teardown stops them.
+     */
+    static void warnRunningJobsAtExit(JobRegistry jobs) {
+        if (jobs == null)
+            return;
+        long running = jobs.list().stream().filter(JobRegistry.Status::running).count();
+        if (running > 0)
+            System.err.println("pijota: stopped " + running + " background job" + (running == 1 ? "" : "s")
+                                            + " still running when the run ended (a job outlives a turn, not a run;"
+                                            + " use the TUI, or read it before the last turn ends)");
     }
 
     /** The typed prompt with a prompt template it names expanded, as the terminal expands it; otherwise as typed. */
@@ -345,8 +366,7 @@ public final class Main {
             frontend.run();
             return 0;
         } finally {
-            b.extensions().cleanup();
-            session.close();
+            chat.close();
         }
     }
 
@@ -375,8 +395,6 @@ public final class Main {
             throw new RuntimeException("web server failed", e);
         } finally {
             server.close();
-            b.extensions().cleanup();
-            session.close();
         }
     }
 
@@ -395,13 +413,8 @@ public final class Main {
         Thread.ofPlatform().name("pijota-extensions-ready").daemon(true).start(b.extensions()::ready);
         SelfRespawn.markStartupHealthy();
         System.err.println("[acp] Pijota ACP mode active on stdio. Waiting for an editor client...");
-        try {
-            frontend.run(); // blocks reading stdin until the client disconnects (EOF)
-            return 0;
-        } finally {
-            b.extensions().cleanup();
-            session.close();
-        }
+        frontend.run(); // blocks reading stdin until the client disconnects (EOF)
+        return 0;
     }
 
     private static int exportSession(Args args) throws Exception {
@@ -502,15 +515,22 @@ public final class Main {
         }
         String provider = args.length > 1 ? args[1] : "kimi-coding";
         var settings = new SettingsManager();
+        var oauthStore = new OAuthTokenStore();
         // It reported a removal either way, so `pijota logout typo` cheerfully confirmed deleting a credential that
         // never existed -- and left the real one in place under its correct name.
-        boolean had = settings.config().apiKeys() != null && settings.config().apiKeys().containsKey(provider);
-        settings.removeApiKey(provider);
-        System.out.println(had
-                                        ? "Removed stored API key for " + provider + "."
-                                        : "No stored API key for " + provider + "; nothing to remove.");
-        if (had)
+        boolean hadKey = settings.config().apiKeys() != null && settings.config().apiKeys().containsKey(provider);
+        boolean hadOAuth = oauthStore.hasToken(provider);
+        if (hadKey)
+            settings.removeApiKey(provider);
+        if (hadOAuth)
+            oauthStore.remove(provider);
+        if (hadKey || hadOAuth) {
+            String what = hadKey && hadOAuth ? "credentials" : hadOAuth ? "OAuth token" : "API key";
+            System.out.println("Removed stored " + what + " for " + provider + ".");
             ModelRefresher.afterCredentialChange(settings);
+        } else {
+            System.out.println("No stored credentials for " + provider + "; nothing to remove.");
+        }
         return 0;
     }
 

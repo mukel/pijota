@@ -11,10 +11,11 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -37,7 +38,7 @@ class McpExtensionTest {
         var api = new FakeExtensionAPI(runtime);
         api.setUi(ui);
 
-        var created = new ArrayList<FakeMcpTransport>();
+        var created = new CopyOnWriteArrayList<FakeMcpTransport>();
         McpTransport.Factory factory = (cfg, cwd) -> {
             var t = new FakeMcpTransport(List.of(List.of(tools)), calls);
             created.add(t);
@@ -220,7 +221,7 @@ class McpExtensionTest {
         runtime.setToolRegistry(registry);
         var api = new FakeExtensionAPI(runtime);
 
-        var created = new ArrayList<FakeMcpTransport>();
+        var created = new CopyOnWriteArrayList<FakeMcpTransport>();
         McpTransport.Factory factory = (cfg, cwd) -> {
             var t = new FakeMcpTransport(List.of(List.of(FakeMcpTransport.tool("echo", "Echo"))),
                                             (x, a) -> FakeMcpTransport.Outcome.result("ok")).failHandshake();
@@ -346,6 +347,60 @@ class McpExtensionTest {
         // The "+1 -1 ~1" status is emitted at the end of the async reload, after the registry is reconciled,
         // so await it rather than asserting immediately (the registry Await above can win the race).
         Await.until(() -> runtime.statusCalls().stream().anyMatch(s -> s.contains("+1 -1 ~1")));
+        ext.onShutdown(runtime);
+    }
+
+    @Test
+    void startupConnectsServersInParallel() throws Exception {
+        var registry = new ToolRegistry();
+        var runtime = new FakeExtensionRuntime();
+        runtime.setToolRegistry(registry);
+        var api = new FakeExtensionAPI(runtime);
+
+        var bothStarted = new CountDownLatch(2);
+        McpTransport.Factory barrier = (cfg, cwd) -> {
+            bothStarted.countDown();
+            try {
+                if (!bothStarted.await(2, TimeUnit.SECONDS))
+                    throw new IOException("connects did not run in parallel");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+            }
+            return new FakeMcpTransport(List.of(List.of(FakeMcpTransport.tool("echo", "Echo"))),
+                                            (t, a) -> FakeMcpTransport.Outcome.result("ok"));
+        };
+        var ext = new McpExtension(cwd -> List.of(server("a", List.of()), server("b", List.of())), barrier);
+        ext.init(api);
+        ext.onReady(runtime);
+
+        assertTrue(registry.get("mcp__a__echo").isPresent(), "server a should connect");
+        assertTrue(registry.get("mcp__b__echo").isPresent(), "server b should connect");
+        ext.onShutdown(runtime);
+    }
+
+    @Test
+    void deferredServerOrFlagRegistersToolsAsDeferredUntilSearched() {
+        var registry = new ToolRegistry();
+        registry.registerBuiltin(new org.pijota.tools.ToolSearchTool(registry));
+        var runtime = new FakeExtensionRuntime();
+        runtime.setToolRegistry(registry);
+        runtime.setFlag("mcp-defer", "true");
+        var api = new FakeExtensionAPI(runtime);
+
+        var ext = new McpExtension(cwd -> List.of(new McpServerConfig("srv", "cmd", List.of(), Map.of(), true)),
+                                        (cfg, cwd) -> new FakeMcpTransport(List.of(List.of(FakeMcpTransport.tool("echo",
+                                                                        "Echo back text"))),
+                                                                        (t, a) -> FakeMcpTransport.Outcome
+                                                                                                        .result("ok")));
+        ext.init(api);
+        ext.onReady(runtime);
+
+        assertFalse(registry.activeToolNames().contains("mcp__srv__echo"),
+                                        "deferred MCP tool must stay out of initial activeTools");
+        assertTrue(registry.activeToolNames().contains(org.pijota.tools.ToolSearchTool.NAME));
+        assertTrue(registry.activateDeferred("mcp__srv__echo"));
+        assertTrue(registry.activeToolNames().contains("mcp__srv__echo"));
         ext.onShutdown(runtime);
     }
 

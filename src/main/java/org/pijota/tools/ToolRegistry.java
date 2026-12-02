@@ -1,6 +1,7 @@
 package org.pijota.tools;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,7 @@ public final class ToolRegistry {
     // synchronized.
     // A LinkedHashMap preserves registration order; the per-turn cost of these short critical sections is negligible.
     private final Map<String, ToolEntry> tools = new LinkedHashMap<>();
+    private final Set<String> activatedDeferred = new HashSet<>();
     private ToolPolicy policy = ToolPolicy.UNRESTRICTED;
     private Set<String> activeNames;
     private ToolManifest.Snapshot cachedManifestSnapshot;
@@ -52,8 +54,32 @@ public final class ToolRegistry {
     /** Removes a tool (and disables it). No-op if it was never registered. Used for dynamic tools (e.g. MCP). */
     public synchronized void unregister(String name) {
         tools.remove(name);
+        activatedDeferred.remove(name);
         pruneActiveNames();
         cachedManifestSnapshot = null;
+    }
+
+    /** Promotes a deferred tool into the active manifest for subsequent turns; returns true if newly activated. */
+    public synchronized boolean activateDeferred(String name) {
+        ToolEntry entry = tools.get(name);
+        if (entry == null || !available(entry) || !entry.tool().deferred())
+            return false;
+        boolean added = activatedDeferred.add(name);
+        boolean activeChanged = false;
+        if (activeNames != null && !activeNames.contains(name)) {
+            var next = new HashSet<>(activeNames);
+            next.add(name);
+            activeNames = Set.copyOf(next);
+            activeChanged = true;
+        }
+        if (added || activeChanged)
+            cachedManifestSnapshot = null;
+        return added;
+    }
+
+    /** Available deferred tools that have not been activated yet. */
+    public synchronized List<Tool> deferredTools() {
+        return availableTools().stream().filter(t -> t.deferred() && !activatedDeferred.contains(t.name())).toList();
     }
 
     public synchronized void setActiveTools(Set<String> names) {
@@ -71,9 +97,12 @@ public final class ToolRegistry {
     }
 
     public synchronized List<Tool> activeTools() {
-        if (activeNames == null)
-            return availableTools();
-        return availableTools().stream().filter(t -> activeNames.contains(t.name())).toList();
+        List<Tool> avail = availableTools();
+        boolean hasDeferred = avail.stream().anyMatch(t -> t.deferred() && !activatedDeferred.contains(t.name()));
+        return avail.stream().filter(t -> (activeNames == null
+                                        ? (!t.deferred() || activatedDeferred.contains(t.name()))
+                                        : activeNames.contains(t.name()))
+                                        && (!ToolSearchTool.NAME.equals(t.name()) || hasDeferred)).toList();
     }
 
     public synchronized List<Tool.ToolInfo> registeredToolInfo() {

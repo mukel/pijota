@@ -53,7 +53,7 @@ public final class BrowserSession {
 
     // Close the spawned browser after it sits idle this long (re-launched lazily on the next use); 0 disables it.
     private final long idleNanos = idleTimeoutNanos();
-    private volatile long lastUseNanos = System.nanoTime();
+    volatile long lastUseNanos = System.nanoTime();
     private final ScheduledExecutorService idleReaper = Executors.newSingleThreadScheduledExecutor(r -> {
         var t = new Thread(r, "pijota-browser-idle");
         t.setDaemon(true);
@@ -179,6 +179,7 @@ public final class BrowserSession {
         if (lib.isBlank())
             return "[pdf.js unavailable · it is downloaded at build time; see src/main/resources/browser/README.md]";
         cancelled = false;
+        lastUseNanos = System.nanoTime();
         backend.start();
         backend.navigate("about:blank");
         evaluate(lib); // defines the PDF.js UMD global

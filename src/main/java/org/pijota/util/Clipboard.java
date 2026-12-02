@@ -1,8 +1,13 @@
 package org.pijota.util;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -87,6 +92,204 @@ public final class Clipboard {
             if (Executables.isAvailable(cmd.get(0)) && write(cmd, text))
                 return true;
         return false;
+    }
+
+    /** Image bytes read from the OS clipboard alongside a normalized MIME type (e.g. {@code image/png}). */
+    public record ClipboardImage(byte[] bytes, String mimeType) {
+    }
+
+    public static final int MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+    private static final long IMAGE_TIMEOUT_MS = 2_000;
+    private static final List<String> PREFERRED_IMAGE_MIMES = List.of("image/png", "image/jpeg", "image/webp",
+                                    "image/gif");
+
+    /**
+     * Reads an image from the OS clipboard using native CLI tools ({@code pngpaste}/{@code osascript} on macOS,
+     * {@code wl-paste}/{@code xclip} on Linux, PowerShell on Windows/WSL). Returns empty when unavailable or when no
+     * supported image is on the clipboard. Never throws.
+     */
+    public static Optional<ClipboardImage> readImage() {
+        try {
+            if (Platform.isMac())
+                return readMacImage();
+            if (Platform.isWindows())
+                return readPowerShellImage(false);
+            return readLinuxImage();
+        } catch (Exception e) {
+            return Optional.empty();
+        }
+    }
+
+    static String selectPreferredImageMime(List<String> types) {
+        if (types == null || types.isEmpty())
+            return null;
+        var normalized = types.stream().map(Clipboard::baseMime).filter(s -> !s.isEmpty()).toList();
+        for (String preferred : PREFERRED_IMAGE_MIMES) {
+            if (normalized.contains(preferred))
+                return preferred;
+        }
+        return null;
+    }
+
+    public static String extensionForImageMime(String mimeType) {
+        return switch (baseMime(mimeType)) {
+            case "image/png" -> "png";
+            case "image/jpeg" -> "jpg";
+            case "image/webp" -> "webp";
+            case "image/gif" -> "gif";
+            default -> "png";
+        };
+    }
+
+    private static String baseMime(String raw) {
+        if (raw == null)
+            return "";
+        int semi = raw.indexOf(';');
+        return (semi >= 0 ? raw.substring(0, semi) : raw).strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static Optional<ClipboardImage> readMacImage() {
+        if (Executables.isAvailable("pngpaste")) {
+            byte[] bytes = readCommandBytes(List.of("pngpaste", "-"));
+            if (bytes != null && bytes.length > 0)
+                return Optional.of(new ClipboardImage(bytes, "image/png"));
+        }
+        if (!Executables.isAvailable("osascript"))
+            return Optional.empty();
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile("pijota-clip-", ".png");
+            String escaped = tmp.toAbsolutePath().toString().replace("\\", "\\\\").replace("\"", "\\\"");
+            String script = "set f to open for access POSIX file \"" + escaped
+                                            + "\" with write permission\nset eof f to 0\nwrite (the clipboard as «class PNGf») to f\nclose access f";
+            byte[] out = readCommandBytes(List.of("osascript", "-e", script));
+            if (out == null)
+                return Optional.empty();
+            return readTempPng(tmp);
+        } catch (Exception e) {
+            return Optional.empty();
+        } finally {
+            deleteQuietly(tmp);
+        }
+    }
+
+    private static Optional<ClipboardImage> readLinuxImage() {
+        boolean wayland = isWayland();
+        boolean wsl = isWsl();
+        if ((wayland || wsl) && Executables.isAvailable("wl-paste")) {
+            byte[] list = readCommandBytes(List.of("wl-paste", "--list-types"));
+            if (list != null) {
+                // Wayland answered; an empty or non-image Wayland clipboard must not fall through to stale X11.
+                String mime = selectPreferredImageMime(List.of(new String(list, StandardCharsets.UTF_8).split("\\R")));
+                if (mime == null)
+                    return Optional.empty();
+                byte[] bytes = readCommandBytes(List.of("wl-paste", "--type", mime, "--no-newline"));
+                return bytes != null && bytes.length > 0
+                                                ? Optional.of(new ClipboardImage(bytes, mime))
+                                                : Optional.empty();
+            }
+        }
+        if (Executables.isAvailable("xclip")) {
+            byte[] targets = readCommandBytes(List.of("xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"));
+            if (targets != null) {
+                String mime = selectPreferredImageMime(
+                                                List.of(new String(targets, StandardCharsets.UTF_8).split("\\R")));
+                if (mime != null) {
+                    byte[] bytes = readCommandBytes(List.of("xclip", "-selection", "clipboard", "-t", mime, "-o"));
+                    if (bytes != null && bytes.length > 0)
+                        return Optional.of(new ClipboardImage(bytes, mime));
+                }
+            }
+        }
+        return wsl ? readPowerShellImage(true) : Optional.empty();
+    }
+
+    private static Optional<ClipboardImage> readPowerShellImage(boolean wsl) {
+        String ps = wsl ? "powershell.exe" : "powershell";
+        if (!Executables.isAvailable(ps) || (wsl && !Executables.isAvailable("wslpath")))
+            return Optional.empty();
+        Path tmp = null;
+        try {
+            tmp = Files.createTempFile("pijota-clip-", ".png");
+            String winPath = tmp.toAbsolutePath().toString();
+            if (wsl) {
+                byte[] converted = readCommandBytes(List.of("wslpath", "-w", winPath));
+                if (converted == null)
+                    return Optional.empty();
+                winPath = new String(converted, StandardCharsets.UTF_8).strip();
+                if (winPath.isEmpty())
+                    return Optional.empty();
+            }
+            String quoted = winPath.replace("'", "''");
+            String script = "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; "
+                                            + "$img = [System.Windows.Forms.Clipboard]::GetImage(); "
+                                            + "if ($img) { $img.Save('" + quoted
+                                            + "', [System.Drawing.Imaging.ImageFormat]::Png); Write-Output 'ok' }";
+            byte[] out = readCommandBytes(List.of(ps, "-NoProfile", "-Command", script));
+            if (out == null || !"ok".equals(new String(out, StandardCharsets.UTF_8).strip()))
+                return Optional.empty();
+            return readTempPng(tmp);
+        } catch (Exception e) {
+            return Optional.empty();
+        } finally {
+            deleteQuietly(tmp);
+        }
+    }
+
+    private static Optional<ClipboardImage> readTempPng(Path tmp) throws Exception {
+        if (!Files.isRegularFile(tmp))
+            return Optional.empty();
+        long size = Files.size(tmp);
+        if (size <= 0 || size > MAX_IMAGE_BYTES)
+            return Optional.empty();
+        return Optional.of(new ClipboardImage(Files.readAllBytes(tmp), "image/png"));
+    }
+
+    private static void deleteQuietly(Path path) {
+        if (path != null)
+            try {
+                Files.deleteIfExists(path);
+            } catch (Exception ignored) {}
+    }
+
+    private static boolean isWayland() {
+        String wd = System.getenv("WAYLAND_DISPLAY");
+        if (wd != null && !wd.isBlank())
+            return true;
+        return "wayland".equalsIgnoreCase(System.getenv("XDG_SESSION_TYPE"));
+    }
+
+    private static boolean isWsl() {
+        String distro = System.getenv("WSL_DISTRO_NAME");
+        String interop = System.getenv("WSL_INTEROP");
+        return (distro != null && !distro.isBlank()) || (interop != null && !interop.isBlank());
+    }
+
+    private static byte[] readCommandBytes(List<String> cmd) {
+        Process p = null;
+        try {
+            p = new ProcessBuilder(cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            Process proc = p;
+            var read = CompletableFuture.supplyAsync(() -> {
+                try (var in = proc.getInputStream()) {
+                    return in.readNBytes(MAX_IMAGE_BYTES + 1);
+                } catch (Exception e) {
+                    return null;
+                }
+            });
+            byte[] bytes = read.get(IMAGE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            if (!proc.waitFor(IMAGE_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                proc.destroyForcibly();
+                return null;
+            }
+            if (proc.exitValue() != 0 || bytes == null || bytes.length > MAX_IMAGE_BYTES)
+                return null;
+            return bytes;
+        } catch (Exception e) {
+            if (p != null)
+                p.destroyForcibly();
+            return null;
+        }
     }
 
     private static boolean write(List<String> cmd, String text) {

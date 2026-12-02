@@ -103,13 +103,15 @@ public record SubAgent(String name, String description, String systemPrompt, Lis
             agents.put(agent.name(), agent);
         for (SubAgent agent : loadDir(PijotaHome.resolve("agents"), "user"))
             agents.put(agent.name(), agent);
-        if (ProjectTrust.isTrusted(cwd.toString()))
+        boolean trusted = ProjectTrust.isTrusted(cwd.toString());
+        if (trusted)
             for (SubAgent agent : loadDir(cwd.resolve(".pijota/agents"), "project"))
                 agents.put(agent.name(), agent);
 
         var list = new ArrayList<>(agents.values());
         applyOverrides(list, PijotaHome.resolve("subagents.json"));
-        applyOverrides(list, cwd.resolve(".pijota/subagents.json"));
+        if (trusted)
+            applyOverrides(list, cwd.resolve(".pijota/subagents.json"));
         return list;
     }
 
