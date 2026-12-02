@@ -45,7 +45,6 @@ final class StartupBanner {
         // every launch, and the version is trivia. They shared one slot, so the eye had nothing to land on.
         lines.add(wordmark(theme) + theme.styled("bannerMeta", " " + version) + TuiCopy.GROUP
                                         + theme.styled("commandMeta", PromptPresenter.modelLabel(provider, model)));
-        lines.add(theme.styled("dim", TuiCopy.START_HINT));
 
         // recent sessions
         try {

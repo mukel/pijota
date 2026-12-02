@@ -228,16 +228,21 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
         public Body compose(int width, AnsiTheme theme, PromptSnapshot ctx) {
             var rows = new ArrayList<String>();
 
-            // Workspace line FIRST (cwd · branch · session): always ONE row. A deep path used to spill over several
-            // rows, eating a tenth of a narrow terminal; eliding the middle keeps what identifies the workspace (the
-            // root and the project/branch tail) at a fixed cost. Stable within a turn, so no per-frame jitter.
-            if (hasText(ctx.cwd()))
-                rows.add(theme.styled("cwdLine", AnsiWidth.truncateMiddle(ctx.cwd(), width)));
-
-            // Stats line (token info · (provider) model · reasoning · activity): pre-styled per segment, wrapped so a
-            // narrow terminal spills to the next row instead of truncating.
-            if (hasText(ctx.status()))
-                rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.status(), width));
+            // When cwd + stats both fit within the rule width (width - 1), combine them into a single split footer:
+            // workspace/session flush-left, model/usage flush-right. Otherwise fall back cleanly to 2 rows.
+            boolean hasCwd = hasText(ctx.cwd());
+            boolean hasStatus = hasText(ctx.status());
+            int maxCols = Math.max(1, width - 1);
+            int leftW = hasCwd ? AnsiWidth.visibleWidth(ctx.cwd()) : 0;
+            int rightW = hasStatus ? AnsiWidth.visibleWidth(ctx.status()) : 0;
+            if (hasCwd && hasStatus && leftW + 2 + rightW <= maxCols) {
+                rows.add(theme.styled("cwdLine", ctx.cwd()) + " ".repeat(maxCols - leftW - rightW) + ctx.status());
+            } else {
+                if (hasCwd)
+                    rows.add(theme.styled("cwdLine", AnsiWidth.truncateMiddle(ctx.cwd(), width)));
+                if (hasStatus)
+                    rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.status(), width));
+            }
 
             // Wrapped, like the status line directly above, and for the same reason. This one truncated instead, so
             // at 30 columns "Sessions: Enter load, Ctrl+X delete" became "Sessions: Enter load, Ctrl+" -- losing the

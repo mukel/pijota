@@ -117,9 +117,13 @@ final class PromptPresenter {
         // Only into an empty box: the affordance shares the ghost slot with the editor's own suggestion, and the
         // editor's is the one that matters once there is something to complete.
         String affordance = dialogs.caretAffordance();
-        return affordance != null && snapshot.lines().stream().allMatch(String::isEmpty)
-                                        ? decorated.withSuggestion(affordance)
-                                        : decorated;
+        boolean emptySingleLine = snapshot.lines().size() == 1 && snapshot.lines().get(0).isEmpty();
+        if (affordance != null && snapshot.lines().stream().allMatch(String::isEmpty))
+            return decorated.withSuggestion(affordance);
+        if (!activity.isBusy() && (snapshot.suggestion() == null || snapshot.suggestion().isEmpty())
+                                        && host.messageCount() == 0 && emptySingleLine)
+            return decorated.withSuggestion("Ask anything…");
+        return decorated;
     }
 
     /**

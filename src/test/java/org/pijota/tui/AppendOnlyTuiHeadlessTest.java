@@ -399,4 +399,26 @@ class AppendOnlyTuiHeadlessTest {
             tui.close();
         }
     }
+
+    @Test
+    void promptEchoPaintsTintedCardWithinTerminalWidth() throws Exception {
+        var ts = TestSession.in(tempDir).build();
+        var settings = new SettingsManager(new AppConfig().withApiKey("openai", "sk-test"), c -> {});
+        var tui = new AppendOnlyTui(ts.session(), AnsiTheme.dark(), "openai", "gpt-x", List.of(), settings, List.of(),
+                                        List::of, List.of(), headlessTerminal());
+        try {
+            var rows = tui.promptEcho("hello user").stream().filter(l -> !l.isEmpty()).toList();
+            assertFalse(rows.isEmpty());
+            String bg = AnsiTheme.dark().style("userBg");
+            assertFalse(bg.isEmpty());
+            int termW = Math.max(20, headlessTerminal().getWidth());
+            for (String row : rows) {
+                assertTrue(row.contains(bg), "user turn card must carry userBg tint: " + row);
+                assertTrue(AnsiWidth.visibleWidth(row) < termW, "card row must fit inside width - 1 (" + termW
+                                                + "), was " + AnsiWidth.visibleWidth(row));
+            }
+        } finally {
+            tui.close();
+        }
+    }
 }

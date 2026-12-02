@@ -290,4 +290,16 @@ class PromptPresenterTest {
         cost = 1.234;
         assertTrue(statusBar().contains("$1.23"), statusBar());
     }
+
+    @Test
+    void emptySessionShowsCalmPlaceholderThatYieldsToTypingOrHistory() {
+        messages = 0;
+        assertEquals("Ask anything…", decorate().suggestion());
+        assertNull(decorate("hello").suggestion());
+        assertEquals("prior prompt", presenter().decorate(
+                                        new PromptSnapshot(List.of(""), 0, 0, List.of()).withSuggestion("prior prompt"))
+                                        .suggestion());
+        messages = 2;
+        assertNull(decorate().suggestion());
+    }
 }

@@ -492,7 +492,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
         @Override
         public int messageCount() {
-            return session.messages().size();
+            return session.userMessages().size();
         }
 
         @Override
@@ -2745,19 +2745,30 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     List<String> promptEcho(String text) { // package-private for tests
         var out = new ArrayList<String>();
         out.add(""); // breathing room: set each turn off from the previous answer instead of butting them together
-        // Wrap to the railed width ourselves before adding the rail, the same rule tool-result bodies follow: let the
-        // terminal wrap instead and the continuation rows dangle bare at column zero, breaking the block open so a
-        // long prompt stops looking like one thing the user said.
-        int width = Math.max(20, terminal.getWidth());
-        // One rail for both ways a prompt continues -- onto a second line the user typed, and onto a row the width
-        // forced -- because both are still the user talking. Sharing the value rather than styling it twice is what
-        // keeps them from drifting apart.
-        String rail = theme.styled("promptEcho", ToolResultLines.AUTHORED_RAIL);
-        String opener = theme.styled("promptEcho", "▸ ");
+        // Wrap 1 col short of terminal width before adding the rail/tint so resize never reflows and rows stay bounded.
+        int cardWidth = Math.max(20, terminal.getWidth()) - 1;
+        String bg = theme.style("userBg");
+        String promptFg = theme.style("prompt");
+        String textFg = theme.style("text");
+        String reset = theme.reset();
+        String openerGlyph = "▸ ";
+        String railGlyph = ToolResultLines.AUTHORED_RAIL;
+
         boolean first = true;
         for (String logical : text.split("\\R", -1)) {
-            out.addAll(AnsiWidth.wrapPrefixed(logical, width, first ? opener : rail, row -> rail + row));
-            first = false;
+            if (bg.isEmpty()) {
+                String opener = theme.styled("prompt", openerGlyph);
+                String rail = theme.styled("prompt", railGlyph);
+                out.addAll(AnsiWidth.wrapPrefixed(logical, cardWidth, first ? opener : rail, row -> rail + row));
+                first = false;
+            } else {
+                for (String seg : AnsiWidth.wrapPreservingAnsi(logical, Math.max(1, cardWidth - 2))) {
+                    String prefix = first ? openerGlyph : railGlyph;
+                    first = false;
+                    int pad = Math.max(0, cardWidth - 2 - AnsiWidth.visibleWidth(seg));
+                    out.add(bg + promptFg + prefix + bg + textFg + seg + " ".repeat(pad) + reset);
+                }
+            }
         }
         return out;
     }

@@ -147,4 +147,21 @@ class PromptRegionTest {
         assertTrue(AnsiStripper.strip(region.compose(40, THEME, new PromptSnapshot(List.of("/"), 0, 1, commands, 0))
                                         .rows().get(0)).startsWith("suggestions"));
     }
+
+    @Test
+    void statusBarSplitsCwdAndStatusOntoOneRowWhenRoomAllowsAndWrapsWhenNarrow() {
+        var region = new PromptRegion.StatusBar();
+        var snapshot = new PromptSnapshot(List.of(""), 0, 0, List.of()).withCwd("/proj").withStatus("1K/1M · gpt");
+
+        var wide = region.compose(60, THEME, snapshot).rows();
+        assertEquals(1, wide.size(), "cwd and status combine onto one split row when they fit");
+        assertEquals(59, AnsiWidth.visibleWidth(wide.get(0)), "aligned to width - 1: " + wide.get(0));
+        assertTrue(AnsiStripper.strip(wide.get(0)).startsWith("/proj"));
+        assertTrue(AnsiStripper.strip(wide.get(0)).endsWith("1K/1M · gpt"));
+
+        var narrow = region.compose(16, THEME, snapshot).rows();
+        assertTrue(narrow.size() >= 2, "narrow terminal falls back to separate rows: " + narrow);
+        for (String row : narrow)
+            assertTrue(AnsiWidth.visibleWidth(row) <= 16, "narrow row exceeds width 16: " + row);
+    }
 }
