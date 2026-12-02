@@ -11,6 +11,7 @@ import org.pijota.util.Util;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -39,13 +40,15 @@ public final class AcpFrontend {
     /** Highest ACP protocol version this agent implements. */
     private static final int PROTOCOL_VERSION = 1;
 
-    /** ACP session modes ↔ pijota thinking levels (a legitimate agent operating mode). */
-    private static final List<AcpMessages.Mode> THINKING_MODES = List.of(
-                                    new AcpMessages.Mode("off", "Off", "No extended thinking"),
-                                    new AcpMessages.Mode("minimal", "Minimal", "Minimal thinking budget"),
-                                    new AcpMessages.Mode("low", "Low", "Low thinking budget"),
-                                    new AcpMessages.Mode("medium", "Medium", "Medium thinking budget"),
-                                    new AcpMessages.Mode("high", "High", "High thinking budget"));
+    /**
+     * ACP session modes, one per thinking level. Built from the enum: a hand-written list left out xhigh and max, so
+     * {@code --thinking max} reported a current mode the client could not select.
+     */
+    static final List<AcpMessages.Mode> THINKING_MODES = Arrays.stream(ThinkingLevel.values()).map(level -> {
+        String id = level.label();
+        String description = level == ThinkingLevel.OFF ? "No extended thinking" : "Reasoning effort: " + id;
+        return new AcpMessages.Mode(id, Character.toUpperCase(id.charAt(0)) + id.substring(1), description);
+    }).toList();
 
     private final PijotaSession session;
     private final List<SlashCommand> commands;
