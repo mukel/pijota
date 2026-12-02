@@ -100,20 +100,26 @@ public final class ExtensionRegistry {
         }
     }
 
-    public void loadFromPath(Path path) {
+    /** Whether anything at {@code path} answered the Extension SPI; silence is right for a scanned directory. */
+    public boolean loadFromPath(Path path) {
+        int before = offeredNames.size();
         try {
             if (Files.notExists(path))
-                return;
+                return false;
             if (Files.isDirectory(path)) {
                 loadFromDirectory(path);
             } else if (path.getFileName().toString().endsWith(".jar")) {
                 loadJarExtensions(path);
             } else if (path.getFileName().toString().endsWith(".class")) {
                 loadClassFile(path);
+            } else {
+                return false;
             }
         } catch (Exception e) {
             log.warn("Failed to load extension from {}: {}", path, e.getMessage());
+            return false;
         }
+        return offeredNames.size() > before;
     }
 
     private void loadJarExtensions(Path jar) throws Exception {

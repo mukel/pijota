@@ -350,8 +350,16 @@ public final class AppBootstrap {
         // extensions is not the isolated home it claims to be.
         ext.loadFromDirectory(PijotaHome.resolve("extensions"));
         loadProjectExtensions(ext, cwd, projectTrusted, ".pijota");
-        for (String path : args.extensionPaths())
-            ext.loadFromPath(Path.of(path));
+        // Named, so finding nothing is a mistake to say: a typo, or a jar that is not an extension. (A scanned
+        // directory stays quiet; an empty one is normal.)
+        for (String path : args.extensionPaths()) {
+            Path named = Path.of(path);
+            String why = Files.notExists(named)
+                                            ? "no such file"
+                                            : "a jar needs META-INF/services/org.pijota.extensions.Extension";
+            if (!ext.loadFromPath(named))
+                CliErrorReporter.warn("no extension found at " + named + " (" + why + "); it was not loaded.");
+        }
     }
 
     private static void loadProjectExtensions(ExtensionRegistry ext, String cwd, boolean trusted, String dirName) {

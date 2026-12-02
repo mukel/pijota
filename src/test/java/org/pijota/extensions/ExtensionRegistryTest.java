@@ -848,6 +848,23 @@ class ExtensionRegistryTest {
         assertTrue(reg.slashCommands().stream().anyMatch(c -> c.name().equals("path-loaded")));
     }
 
+    /**
+     * {@code loadFromPath} says whether it found anything, so a {@code -e} naming a typo, a jar that is not an
+     * extension or a missing file can be reported instead of leaving the run silently without it.
+     */
+    @Test
+    void loadFromPathReportsWhetherAnythingWasFound() throws Exception {
+        var reg = new ExtensionRegistry();
+        Path jar = ExtensionJars.serviceLoaderJar(tempDir, "org.pijota.extensions.testkit.PathLoadedExtension");
+        assertTrue(reg.loadFromPath(jar), "a jar with the service file");
+
+        assertFalse(new ExtensionRegistry().loadFromPath(tempDir.resolve("absent.jar")), "nothing there");
+        Path notAnExtension = java.nio.file.Files.writeString(tempDir.resolve("plain.jar"), "not a jar");
+        assertFalse(new ExtensionRegistry().loadFromPath(notAnExtension), "a jar with no service file");
+        Path text = java.nio.file.Files.writeString(tempDir.resolve("notes.txt"), "x");
+        assertFalse(new ExtensionRegistry().loadFromPath(text), "not a jar or class at all");
+    }
+
     @Test
     void setExtensionFlagsNullBecomesEmpty() {
         var reg = new ExtensionRegistry();
