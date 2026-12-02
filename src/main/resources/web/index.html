@@ -338,7 +338,9 @@
   .act:focus-visible, .attach:focus-visible, .stopbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   body.offline #send { opacity: .5; } /* visual cue while the SSE connection is down (still functional once it's back) */
 
-  .slashmenu { max-width: var(--col); margin: 0 auto 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: none; box-shadow: 0 -6px 24px var(--shadow-color); }
+  /* Floats above the input box rather than taking space in the flow, capped and scrolling: in the flow, on a short or
+     landscape phone, every match pushed the composer itself off-screen. */
+  .slashmenu { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 5; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; max-height: min(45vh, 22rem); overflow-y: auto; display: none; box-shadow: 0 -6px 24px var(--shadow-color); }
   .slashmenu.show { display: block; animation: slashIn .16s cubic-bezier(.22,.61,.36,1) both; }
   @keyframes slashIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { .slashmenu.show { animation: none; } }
@@ -485,10 +487,10 @@
         </div>
       </details>
     </div>
-    <div class="slashmenu" id="slash"></div>
     <div class="attachments" id="attachments"></div>
     <div class="inner">
       <button class="scrollbtn" id="scrollbtn" title="Scroll to latest" aria-label="Scroll to latest">↓</button>
+      <div class="slashmenu" id="slash"></div>
       <div class="draft">
         <textarea id="input" placeholder="Message pijota…" rows="1" aria-label="Message pijota"></textarea>
         <!-- the --suggest extension's next-message offer, layered over the empty draft; Tab (or a tap) accepts it -->
