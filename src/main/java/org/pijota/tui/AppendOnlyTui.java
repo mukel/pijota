@@ -2377,9 +2377,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         streamRenderer.flush();
         if (toolCallId != null)
             // The running-tool tail draws this detail, and it is built from arguments the model chose.
-            inFlight.toolStarted(toolCallId, name, TerminalText.printable(ToolLabels.detail(name, args, rawCwd,
-                                            settings != null ? settings.pathDisplay() : PathDisplay.COMPACT,
-                                            ToolLabels.FULL_COMMAND)), args, System.currentTimeMillis());
+            inFlight.toolStarted(toolCallId, name,
+                                            TerminalText.printable(ToolLabels.detail(name, args, rawCwd, pathDisplay(),
+                                                                            ToolLabels.FULL_COMMAND)),
+                                            args, System.currentTimeMillis());
         pendingEdit.onToolStart(name, args);
         // No phase: the running-tool tail one row up already names the tool, with its arguments and its own
         // elapsed. "tool bash" beside it was the same word twice with two timers of different scope between
@@ -2388,8 +2389,9 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         if (pendingEdit.hasPath() && pendingEdit.oldText() != null && "edit".equals(name)
                                         && pendingEdit.newText() != null
                                         && !pendingEdit.oldText().equals(pendingEdit.newText())) {
-            appendPlain(new DiffRenderer(theme).render("edit preview", pendingEdit.filePath(), pendingEdit.oldText(),
-                                            pendingEdit.newText(), terminal.getWidth()));
+            appendPlain(new DiffRenderer(theme).render("edit preview",
+                                            ToolLabels.displayPath(pendingEdit.filePath(), rawCwd, pathDisplay()),
+                                            pendingEdit.oldText(), pendingEdit.newText(), terminal.getWidth()));
             pendingEdit.setPreviewShown(true);
         }
         redrawPrompt();
@@ -2410,13 +2412,13 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             if (rendered != null)
                 rendered = Tool.ToolResultView.of(rendered.summary());
             if (pendingEdit.hasEditResult() && !pendingEdit.previewShown())
-                appendPlain(new DiffRenderer(theme).render(msg.toolName(), pendingEdit.filePath(),
+                appendPlain(new DiffRenderer(theme).render(msg.toolName(),
+                                                ToolLabels.displayPath(pendingEdit.filePath(), rawCwd, pathDisplay()),
                                                 pendingEdit.oldText(), pendingEdit.newText(), terminal.getWidth()));
         }
         String glyph = session.tool(msg.toolName()).map(Tool::glyph).orElse(ToolGlyphs.AGENT);
-        appendPlain(ToolResultLines.compose(msg, rendered, args, theme, rawCwd,
-                                        settings != null ? settings.pathDisplay() : PathDisplay.COMPACT, elapsedMs,
-                                        glyph, blockWidth()));
+        appendPlain(ToolResultLines.compose(msg, rendered, args, theme, rawCwd, pathDisplay(), elapsedMs, glyph,
+                                        blockWidth()));
         streamRenderer.separateNextContent(); // the answer resumes with one blank line of air
         pendingEdit.clear();
     }
@@ -2799,6 +2801,11 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         // region. Otherwise repaint just the tail row in place, no whole-region erase, so streaming never strobes.
         if (tail != null && !tail.isBlank())
             terminalUi.updateStreamTail(tail);
+    }
+
+    /** How paths are shown: the setting, or the default before settings exist (tests, early startup). */
+    private PathDisplay pathDisplay() {
+        return settings != null ? settings.pathDisplay() : PathDisplay.COMPACT;
     }
 
     /** Sizes what scrolls inside the frame to the terminal: the log viewer to what is left, the pickers to a third. */

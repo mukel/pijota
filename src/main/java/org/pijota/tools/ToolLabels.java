@@ -104,7 +104,7 @@ public final class ToolLabels {
      * ~} when outside), COMPACT (relative with each intermediate dir shrunk to its first letter, e.g.
      * {@code s/m/j/util/File.java}), or NAME (filename only).
      */
-    static String displayPath(String path, String cwd, PathDisplay mode) {
+    public static String displayPath(String path, String cwd, PathDisplay mode) {
         if (path == null || path.isBlank())
             return ".";
         return switch (mode == null ? PathDisplay.COMPACT : mode) {
