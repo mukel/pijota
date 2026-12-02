@@ -353,7 +353,6 @@ public final class Main {
     private static int runWeb(AppBootstrap.Result b, String flagValue) {
         var addr = WebServer.parseAddress(flagValue);
         var session = b.session();
-        b.tools().unregister("question");
         // Secure by default on the network: a non-loopback bind is token-gated (the agent runs shell + edits files, so
         // an open LAN endpoint is dangerous). Loopback stays open; only the local user can reach it.
         String token = addr.isLoopback() ? null : WebServer.newPairingToken();
