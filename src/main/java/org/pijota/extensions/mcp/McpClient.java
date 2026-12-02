@@ -133,6 +133,13 @@ final class McpClient {
         var future = new CompletableFuture<JsonNode>();
         pending.put(id, future);
         future.whenComplete((r, ex) -> pending.remove(id));
+        // The reader may already have died and failed everything pending -- before this was pending. Checked after
+        // the put (the reader sets closed before failing), so either it fails this or this sees closed; otherwise
+        // the request waited out its whole timeout on a server that was gone.
+        if (closed) {
+            future.completeExceptionally(new IOException("MCP server " + serverName + " disconnected"));
+            return future;
+        }
         var message = new LinkedHashMap<String, Object>();
         message.put("jsonrpc", "2.0");
         message.put("id", id);

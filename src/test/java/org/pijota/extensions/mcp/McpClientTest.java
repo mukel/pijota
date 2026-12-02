@@ -177,4 +177,26 @@ class McpClientTest {
         assertFalse(client.alive());
     }
 
+    /**
+     * A server that died before the handshake fails the handshake at once. The reader failed everything pending before
+     * the handshake was pending, so it waited out its whole timeout on a server already gone.
+     */
+    @Test
+    void aRequestToAServerAlreadyGoneFailsAtOnce() {
+        var client = new McpClient("gone", new McpTransport() {
+            public void send(String line) {}
+
+            public String receive() throws java.io.IOException {
+                throw new java.io.IOException("server closed the stream");
+            }
+
+            public void close() {}
+        }, Runnable::run);
+        // The reader starts in connect, a moment before the handshake: either may go first, so this one may fail at
+        // once or time out. A request made once the reader is certainly gone is the case that must not wait.
+        assertThrows(Exception.class, () -> client.connect(Duration.ofSeconds(1)));
+        Await.until(() -> !client.alive());
+        assertTimeoutPreemptively(Duration.ofSeconds(3), () -> assertThrows(Exception.class,
+                                        () -> client.listTools(Duration.ofSeconds(15))));
+    }
 }
