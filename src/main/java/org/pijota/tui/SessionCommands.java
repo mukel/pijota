@@ -420,14 +420,30 @@ final class SessionCommands {
     }
 
     private void appendLastSummary(List<String> lines, List<Message> msgs) {
-        for (var m : msgs) {
-            if (m instanceof Message.CompactionSummary cs) {
-                lines.add(host.styled("hr", "─".repeat(40)));
-                lines.add(host.styled("statusText", "  last summary:"));
-                for (String line : cs.summary().lines().toList())
-                    lines.add(host.styled("statusText", "  " + line));
-            }
-        }
+        lines.add(host.styled("hr", "─".repeat(40)));
+        for (String line : summaryPreview(msgs))
+            lines.add(host.styled("statusText", line));
+    }
+
+    /** Lines of a summary /context shows before saying how much more there is. */
+    static final int SUMMARY_PREVIEW_LINES = 8;
+
+    /**
+     * The newest compaction summary, its first lines and a count of the rest. Every summary used to print in full under
+     * "last summary", so a long session's /context was mostly old summaries; /export has them whole.
+     */
+    static List<String> summaryPreview(List<Message> msgs) {
+        var last = msgs.stream().filter(Message.CompactionSummary.class::isInstance)
+                                        .map(Message.CompactionSummary.class::cast).reduce((a, b) -> b);
+        if (last.isEmpty())
+            return List.of();
+        var body = last.get().summary().strip().lines().toList();
+        var out = new ArrayList<String>();
+        out.add("  last summary:");
+        body.stream().limit(SUMMARY_PREVIEW_LINES).forEach(line -> out.add("  " + line));
+        if (body.size() > SUMMARY_PREVIEW_LINES)
+            out.add("  … " + plural(body.size() - SUMMARY_PREVIEW_LINES, "more line") + " (/export has it whole)");
+        return out;
     }
 
 }

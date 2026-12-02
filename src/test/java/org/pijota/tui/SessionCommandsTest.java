@@ -401,4 +401,18 @@ class SessionCommandsTest {
             sentToTerminal.add(sequence);
         }
     }
+
+    /** /context shows the newest summary only, and only its first lines: every summary used to print in full. */
+    @Test
+    void contextPreviewsOnlyTheNewestSummary() {
+        var older = new org.pijota.messages.Message.CompactionSummary("OLD SUMMARY");
+        var newer = new org.pijota.messages.Message.CompactionSummary(
+                                        "line\n".repeat(SessionCommands.SUMMARY_PREVIEW_LINES + 3).strip());
+        var preview = SessionCommands.summaryPreview(List.of(older, newer));
+
+        assertFalse(String.join("\n", preview).contains("OLD SUMMARY"), preview.toString());
+        assertEquals(1 + SessionCommands.SUMMARY_PREVIEW_LINES + 1, preview.size(), preview.toString());
+        assertTrue(preview.getLast().contains("3 more lines"), preview.getLast());
+        assertEquals(List.of(), SessionCommands.summaryPreview(List.of()));
+    }
 }
