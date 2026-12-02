@@ -7,6 +7,9 @@ import java.util.Arrays;
 import java.util.stream.Collectors;
 
 final class TuiCopy {
+    /** What a command that needs the session file says under --no-session, where the session is live but unsaved. */
+    static final String NOT_SAVED = "this session isn't saved (started with --no-session)";
+
     /**
      * The first line a new user reads after the name. Three of these say what they do by being read; two were bare keys
      * that could only be learned by pressing them, which is not a hint, it is a rebus. Words are added only where they

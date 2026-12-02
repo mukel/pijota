@@ -2080,7 +2080,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     void showTree(String arg) {
         if (session.sessionFile() == null) {
-            appendPlain(List.of(theme.styled("statusWarn", "no active session")));
+            appendPlain(List.of(theme.styled("statusWarn", TuiCopy.NOT_SAVED)));
             return;
         }
         if (arg != null && arg.strip().toLowerCase(Locale.ROOT).startsWith("summarize")) {
@@ -2235,7 +2235,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         if (refuseWhileBusy("/fork"))
             return;
         if (session.sessionFile() == null) {
-            appendPlain(List.of(theme.styled("statusWarn", "no active session")));
+            appendPlain(List.of(theme.styled("statusWarn", TuiCopy.NOT_SAVED)));
             return;
         }
         String arg = input.length() > 5 ? input.substring(5).trim() : "";

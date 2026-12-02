@@ -277,7 +277,7 @@ final class SessionCommands {
 
     void exportSession(String input) {
         if (host.session().sessionFile() == null) {
-            host.appendPlain(List.of(host.styled("statusWarn", "no active session")));
+            host.appendPlain(List.of(host.styled("statusWarn", TuiCopy.NOT_SAVED)));
             return;
         }
         String arg = input.startsWith("/export") ? input.substring("/export".length()).trim() : input.trim();
