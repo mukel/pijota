@@ -170,10 +170,6 @@ public final class FauxLlm implements LlmClient {
             return future;
         }
 
-        if (response.error() != null) {
-            return CompletableFuture.failedFuture(response.error());
-        }
-
         var result = new StreamResult();
         var content = new StringBuilder();
         var thinking = new StringBuilder();
@@ -185,6 +181,8 @@ public final class FauxLlm implements LlmClient {
             content.append(delta);
             onPartial.accept(content.toString(), thinking.toString());
         }
+        if (response.error() != null)
+            return CompletableFuture.failedFuture(response.error()); // after what it streamed, like a dropped stream
         result.setContent(content.toString());
         result.setThinking(thinking.toString());
         result.setToolCalls(response.toolCalls());
@@ -217,6 +215,11 @@ public final class FauxLlm implements LlmClient {
         Response(List<String> contentDeltas, List<String> thinkingDeltas, List<ToolCall> toolCalls, Usage usage,
                                         Throwable error, boolean blockUntilAborted) {
             this(contentDeltas, thinkingDeltas, toolCalls, usage, error, blockUntilAborted, null);
+        }
+
+        /** A stream that sends these deltas and then fails with {@code error}. */
+        public static Response failsAfter(Throwable error, String... deltas) {
+            return new Response(List.of(deltas), List.of(), List.of(), null, error, false);
         }
 
         /** A reply the output token limit cut off. */

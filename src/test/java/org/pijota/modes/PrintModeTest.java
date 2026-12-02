@@ -66,6 +66,19 @@ class PrintModeTest {
         assertEquals("Hello world", capturedOut.toString());
     }
 
+    /**
+     * A retry answers from the start. Printing only what went past the failed attempt's length spliced two answers
+     * together ("attempt 1 " + "done"); the retried answer now goes on a line of its own, whole.
+     */
+    @Test
+    void aRetriedAnswerIsPrintedWholeNotSplicedOntoTheFailedOne() {
+        var ts = TestSession.in(tmp).build();
+        ts.llm().enqueue(FauxLlm.Response.failsAfter(new java.io.IOException("stream dropped"), "attempt 1 "));
+        ts.llm().enqueue(FauxLlm.Response.content("attempt 2 ", "done"));
+        assertEquals(0, PrintMode.run("hi", ts.session(), Args.OutputMode.TEXT));
+        assertEquals("attempt 1 \nattempt 2 done", capturedOut.toString());
+    }
+
     /** Every non-blank line of the stream, parsed. Fails the test if any line is not valid JSON. */
     private List<JsonNode> lines() {
         return capturedOut.toString().lines().filter(l -> !l.isBlank()).map(

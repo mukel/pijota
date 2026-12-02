@@ -91,6 +91,10 @@ public final class PrintMode {
                 // reported here, and a silent minute reads as a hang.
                 if (outputMode != Args.OutputMode.JSON)
                     System.err.println(Util.retryLine(attempt, max, delayMs, why));
+                // The retry answers from the start. What the failed attempt printed cannot be taken back, so the new
+                // answer goes on a line of its own, whole, rather than spliced onto the old one past its length.
+                if (!lastContent.getAndSet("").isEmpty())
+                    System.out.println();
             } else if (event instanceof AgentEvent.Error(var t)) {
                 if (!done.isDone())
                     done.completeExceptionally(t);
