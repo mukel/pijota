@@ -33,7 +33,7 @@ public final class ArgParser {
     }
 
     public static final class ParseException extends IllegalArgumentException {
-        ParseException(String message) {
+        public ParseException(String message) {
             super(message);
         }
     }
@@ -158,11 +158,14 @@ public final class ArgParser {
                 case "--agent" -> agent = true;
                 // End of options: what follows is the prompt, verbatim, even "-x is broken" or "--help me".
                 case "--" -> {
-                    while (cursor.hasNext())
-                        promptArgs.add(cursor.next());
+                    while (cursor.hasNext()) {
+                        cursor.next();
+                        promptArgs.add(cursor.whole());
+                    }
                 }
                 case "--worker" -> worker = true;
                 default -> {
+                    arg = cursor.whole(); // not an option of ours: an extension flag keeps its "=value" whole
                     if (arg.startsWith("--") && arg.length() > 2) {
                         String name = arg.substring(2);
                         int eq = name.indexOf('=');
@@ -190,6 +193,8 @@ public final class ArgParser {
                     }
                 }
             }
+            if (cursor.inline != null)
+                throw new ParseException(arg + " takes no value");
         }
 
         return new Args(provider, model, apiKey, systemPrompt, appendSystemPrompts, thinkingLevel, outputMode,
@@ -251,7 +256,8 @@ public final class ArgParser {
                                           --prompt-template <path>  Load prompt template (repeatable)
                                           --approve, -a             Trust project-local resources for this run
                                           --no-approve, -na         Ignore project-local resources for this run
-                                        """.formatted(Cli.name()), width);
+                                        """
+                                        .formatted(Cli.name()), width);
         printHelpBlock("""
                                         COMMANDS (before any options):
                                           login [provider] [model]  Sign in to a provider (OAuth, else an API key)
@@ -321,6 +327,11 @@ public final class ArgParser {
     private static final class Cursor {
         private final String[] args;
         private int i = -1;
+        /**
+         * The value of a {@code --name=value} token, until an option takes it. Every option reads its value through
+         * this cursor, so each accepts both {@code --name value} and {@code --name=value} without a case of its own.
+         */
+        private String inline;
 
         Cursor(String[] args) {
             this.args = args;
@@ -330,8 +341,25 @@ public final class ArgParser {
             return i + 1 < args.length;
         }
 
+        /** The next option's name, its {@code =value} held back for whichever value method the option calls. */
         String next() {
-            return args[++i];
+            String token = args[++i];
+            int eq = token.startsWith("--") ? token.indexOf('=') : -1;
+            inline = eq > 2 ? token.substring(eq + 1) : null;
+            return eq > 2 ? token.substring(0, eq) : token;
+        }
+
+        /** The current token as typed, {@code =value} included, for what is not one of our options. */
+        String whole() {
+            inline = null;
+            return args[i];
+        }
+
+        /** Takes the inline value, if there is one. */
+        private String takeInline() {
+            String v = inline;
+            inline = null;
+            return v;
         }
 
         /**
@@ -339,6 +367,12 @@ public final class ArgParser {
          * option is missing-value evidence, but prose such as {@code "- rule"} is still a legitimate value.
          */
         String value(String flag) {
+            if (inline != null) {
+                String v = takeInline();
+                if (v.isEmpty())
+                    throw new ParseException("Missing value for " + flag);
+                return v;
+            }
             if (i + 1 >= args.length || looksLikeOption(args[i + 1]))
                 throw new ParseException("Missing value for " + flag);
             return args[++i];
@@ -354,6 +388,8 @@ public final class ArgParser {
          * Required integer value, including a leading minus so validation can report it as invalid rather than missing.
          */
         String signedIntegerValue(String flag) {
+            if (inline != null)
+                return value(flag);
             if (i + 1 >= args.length || (args[i + 1].startsWith("-") && !args[i + 1].matches("-\\d+")))
                 throw new ParseException("Missing value for " + flag);
             return args[++i];
@@ -371,6 +407,10 @@ public final class ArgParser {
          * {@code --flag=value} -- so the token that names a frontend always keeps its meaning.
          */
         String optionalValue() {
+            if (inline != null) {
+                String v = takeInline();
+                return v.isEmpty() ? null : v;
+            }
             if (i + 1 >= args.length || args[i + 1].startsWith("-") || FRONTEND_SUBCOMMANDS.contains(args[i + 1]))
                 return null;
             return args[++i];
@@ -378,6 +418,8 @@ public final class ArgParser {
 
         /** Like {@link #optionalValue} but for a prompt: rejects {@code @file} args, allows a literal {@code ---…}. */
         String optionalPromptValue() {
+            if (inline != null)
+                return takeInline();
             if (i + 1 >= args.length)
                 return null;
             String next = args[i + 1];

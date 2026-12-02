@@ -164,7 +164,7 @@ public final class AppBootstrap {
         // which AppBootstrap itself reads below.
         var alsoKnown = new HashSet<>(ArgParser.FRONTEND_SUBCOMMANDS);
         alsoKnown.addAll(SelfRespawn.MERGE_FLAGS);
-        ext.warnAboutUnknownFlags(alsoKnown);
+        ext.rejectUnknownFlags(alsoKnown);
 
         tools.applyPolicy(toolPolicy(parsedArgs));
 

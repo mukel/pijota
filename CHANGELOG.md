@@ -2,7 +2,7 @@
 
 ## v0.2.3
 
-112 commits since v0.2.2: 80 fixes, 16 features. The themes: every provider is current and is
+113 commits since v0.2.2: 81 fixes, 16 features. The themes: every provider is current and is
 sent the thinking level you chose, a stream that is cut off is an error rather than a short
 answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
 frontends catch up with the terminal, and the web UI and terminal both get a quieter look.
@@ -115,6 +115,11 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
   stopped by `--max-turns` says so and exits 1 instead of ending in silence.
 - **Every process a tool starts is in its own process group**, so stopping a command, a job or
   pijota itself stops everything it started, not just the shell.
+- **Every option takes `--name=value` as well as `--name value`**, and an unknown option is a
+  usage error (exit 2). `--thinking=low` was filed as an unknown flag, warned about and ignored,
+  and the run went on at the default level with exit 0; a typo such as `--readonyl` now stops
+  the run instead of starting one with full write access. A value given to an option that takes
+  none (`--no-session=1`) is an error too.
 - **The tests pass on macOS** (#2).
 
 ## v0.2.2

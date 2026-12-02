@@ -650,4 +650,46 @@ class ArgParserTest {
                                         () -> ArgParser.parse(new String[] {"--mode", "jsno"}));
         assertTrue(thrown.getMessage().contains("jsno"));
     }
+
+    /**
+     * Every option takes its value either way, as in opencode: {@code --thinking=low} was filed as an unknown extension
+     * flag, warned about, and ignored, so the run went on at the default level and exited 0.
+     */
+    @Test
+    void everyOptionTakesItsValueAfterAnEqualsSignToo() {
+        var args = ArgParser.parse(new String[] {"--thinking=low", "--max-turns=5",
+                "--model=anthropic/claude-haiku-5-5", "--mode=json", "--print=a=b"});
+        assertEquals("low", args.thinkingLevel());
+        assertEquals(5, args.maxTurns());
+        assertEquals("anthropic", args.provider());
+        assertEquals("claude-haiku-5-5", args.model());
+        assertEquals(Args.OutputMode.JSON, args.outputMode());
+        assertEquals(List.of("a=b"), args.promptArgs(), "only the first = splits");
+        assertEquals("openai", ArgParser.parse(new String[] {"--list-models=openai"}).listModelsFilter());
+    }
+
+    @Test
+    void anExtensionFlagKeepsItsValueWhole() {
+        var args = ArgParser.parse(new String[] {"--web=127.0.0.1:8080", "--todo"});
+        assertEquals("127.0.0.1:8080", args.extensionFlags().get("web"));
+        assertEquals("true", args.extensionFlags().get("todo"));
+    }
+
+    @Test
+    void aValueOnAnOptionThatTakesNoneIsAUsageError() {
+        var thrown = assertThrows(ArgParser.ParseException.class,
+                                        () -> ArgParser.parse(new String[] {"--no-session=1"}));
+        assertEquals("--no-session takes no value", thrown.getMessage());
+    }
+
+    @Test
+    void anEmptyValueAfterTheEqualsSignIsAMissingValue() {
+        var thrown = assertThrows(ArgParser.ParseException.class, () -> ArgParser.parse(new String[] {"--thinking="}));
+        assertEquals("Missing value for --thinking", thrown.getMessage());
+    }
+
+    @Test
+    void afterTheEndOfOptionsAnEqualsSignIsJustText() {
+        assertEquals(List.of("--x=y", "z"), ArgParser.parse(new String[] {"--", "--x=y", "z"}).promptArgs());
+    }
 }

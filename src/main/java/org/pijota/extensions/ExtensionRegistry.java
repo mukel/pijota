@@ -2,6 +2,7 @@ package org.pijota.extensions;
 
 import org.pijota.agent.AgentEvent;
 import org.pijota.agent.ChildEnvironment;
+import org.pijota.cli.ArgParser;
 import org.pijota.extensions.skills.SkillLoader;
 import org.pijota.llm.LlmClient;
 import org.pijota.messages.Message;
@@ -9,7 +10,6 @@ import org.pijota.modes.SlashCommand;
 import org.pijota.tools.SlashCommandTool;
 import org.pijota.tools.Tool;
 import org.pijota.tools.ToolRegistry;
-import org.pijota.util.Cli;
 import org.pijota.util.ErrorUtil;
 import org.pijota.util.Platform;
 import org.pijota.util.ProcessRunner;
@@ -205,27 +205,29 @@ public final class ExtensionRegistry {
     }
 
     /**
-     * Reports {@code --flags} that name no extension, after everything has had its chance to register.
+     * Refuses {@code --flags} that name no extension, after everything has had its chance to register.
      *
      * <p>
      * Any {@code --name} is accepted as an extension toggle, which is what makes extensions pluggable and what made a
-     * typo indistinguishable from a feature. {@code --readonyl} was silently filed as an extension flag and the session
-     * ran with full write and shell access; {@code --no-bash}, which has never been a flag, read as though it had
-     * worked. The parser already refuses to let an unknown {@code --mode} or {@code --thinking} value pass quietly;
-     * this is the same rule applied to the flag's name.
+     * typo indistinguishable from a feature. {@code --readonyl} was filed as an extension flag and the session ran with
+     * full write and shell access; {@code --no-bash}, which has never been a flag, read as though it had worked. A
+     * warning was not enough: {@code --thinking=low} (before the parser took {@code =value}) was warned about, ignored,
+     * and the run went on at the default level and exited 0, so a script never knew. An unknown option is a usage
+     * error, as an unknown {@code --mode} or {@code --thinking} value already is, and as it is in pi and opencode.
      *
      * @param alsoKnown
      *            names that are legitimately flags without being extensions, i.e. the frontend subcommands
      */
-    public void warnAboutUnknownFlags(Set<String> alsoKnown) {
+    public void rejectUnknownFlags(Set<String> alsoKnown) {
+        var unknown = new ArrayList<String>();
         for (String flag : extensionFlags.keySet()) {
             String name = flag.startsWith("no-") ? flag.substring(3) : flag;
             // The catalogue counts even where no Extension answers: --whoami gates a tool, and was reported as dead.
-            if (offeredNames.contains(name) || alsoKnown.contains(name) || CATALOGUE_NAMES.contains(name))
-                continue;
-            System.err.println(Cli.name() + ": unknown option '--" + flag + "' (no such extension); it does nothing"
-                                            + suggestion(name));
+            if (!offeredNames.contains(name) && !alsoKnown.contains(name) && !CATALOGUE_NAMES.contains(name))
+                unknown.add("unknown option '--" + flag + "'" + suggestion(name));
         }
+        if (!unknown.isEmpty())
+            throw new ArgParser.ParseException(String.join("; ", unknown) + " (see --help)");
     }
 
     /** Every flag {@code --help} lists as toggleable, whether or not an Extension answers to it. */

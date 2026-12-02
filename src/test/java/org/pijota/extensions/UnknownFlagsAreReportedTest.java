@@ -1,10 +1,9 @@
 package org.pijota.extensions;
 
+import org.pijota.cli.ArgParser;
+
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -53,23 +52,21 @@ class UnknownFlagsAreReportedTest {
         return warningsFor(registry);
     }
 
+    /** The usage error a set of flags is refused with, or "" when every one is known. */
     private static String warningsFor(ExtensionRegistry registry) {
-        PrintStream saved = System.err;
-        var captured = new ByteArrayOutputStream();
-        System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
         try {
-            registry.warnAboutUnknownFlags(Set.of("web", "telegram", "acp", "tui"));
-        } finally {
-            System.setErr(saved);
+            registry.rejectUnknownFlags(Set.of("web", "telegram", "acp", "tui"));
+            return "";
+        } catch (ArgParser.ParseException e) {
+            return e.getMessage();
         }
-        return captured.toString(StandardCharsets.UTF_8);
     }
 
     @Test
     void aTypoInASafetyFlagIsReportedRatherThanSilentlyIgnored() {
         String out = warningsFor(Map.of("readonyl", "true"), "todo");
         assertTrue(out.contains("--readonyl"), out);
-        assertTrue(out.contains("does nothing"), "it must say the flag had no effect: " + out);
+        assertTrue(out.contains("unknown option"), "a usage error, not a warning the run carries on past: " + out);
     }
 
     /** A near-miss is nearly always a typo, and the user cannot see the valid set from the error alone. */
