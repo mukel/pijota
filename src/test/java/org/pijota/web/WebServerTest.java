@@ -826,6 +826,18 @@ class WebServerTest {
                                                                         "and the input points at it"));
     }
 
+    /**
+     * A table fits its bubble and wraps its cells at whole words, scrolling sideways only past its longest words. At
+     * max-content a table of sentences never wrapped (9311 px in a 348 px phone column); with the bubble's "anywhere",
+     * a cramped column broke words mid-way.
+     */
+    @Test
+    void aTableWrapsItsCellsAtWholeWords() throws IOException {
+        String page = webPage();
+        assertFalse(page.contains("width: max-content"), "a table is laid out to its container, not to its content");
+        assertTrue(page.contains("text-align: left; overflow-wrap: break-word; }"), "cells keep their words whole");
+    }
+
     private static String webPage() throws IOException {
         return Files.readString(Path.of("src/main/resources/web/index.html"), StandardCharsets.UTF_8);
     }

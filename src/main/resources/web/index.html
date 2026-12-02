@@ -168,10 +168,12 @@
   .bubble code { font-family: var(--mono); font-size: 13px; }
   .bubble :not(pre) > code { background: var(--code-inline-bg); padding: 2px 6px; border-radius: 5px; }
   .bubble table { border-collapse: collapse; width: 100%; margin: 8px 0; }
-  /* a wide table scrolls horizontally instead of cramming/overflowing on a narrow (phone) screen */
+  /* A table fits its container and its cells wrap; it scrolls sideways only when its columns cannot fit even at their
+     longest word. Laid out at max-content, a table of sentences never wrapped and ran thousands of pixels wide. */
   .tablewrap { overflow-x: auto; margin: 8px 0; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
-  .tablewrap table { margin: 0; width: max-content; min-width: 100%; }
-  .bubble th, .bubble td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+  .tablewrap table { margin: 0; }
+  /* whole words: the bubble's "anywhere" let a cramped column break them mid-word, where scrolling is the better cost */
+  .bubble th, .bubble td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; overflow-wrap: break-word; }
   .bubble th { background: var(--panel-2); }
   .bubble blockquote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--border); color: var(--muted); }
   .bubble a { color: var(--accent); text-decoration: none; } .bubble a:hover { text-decoration: underline; }
