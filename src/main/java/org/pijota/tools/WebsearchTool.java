@@ -9,9 +9,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -203,33 +200,21 @@ public class WebsearchTool implements Tool {
                                         {"query":"%s","numResults":%d,"type":"auto","contents":{"text":true}}""",
                                         query.replace("\\", "\\\\").replace("\"", "\\\""), numResults);
 
-        HttpURLConnection conn = (HttpURLConnection) URI.create("https://api.exa.ai/search").toURL().openConnection();
-        conn.setRequestMethod("POST");
-        conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("x-api-key", key);
-        conn.setRequestProperty("User-Agent", WebTools.BROWSER_UA);
-        conn.setDoOutput(true);
-        conn.setConnectTimeout(10_000);
-        conn.setReadTimeout(25_000);
+        var request = HttpRequest.newBuilder(URI.create("https://api.exa.ai/search"))
+                                        .header("Content-Type", "application/json").header("x-api-key", key)
+                                        .header("User-Agent", WebTools.BROWSER_UA).timeout(Duration.ofSeconds(25))
+                                        .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return parseExaResults(okBody("exa", http.send(request, HttpResponse.BodyHandlers.ofString())));
+    }
 
-        try (OutputStream os = conn.getOutputStream()) {
-            os.write(body.getBytes(StandardCharsets.UTF_8));
-        }
-
-        int code = conn.getResponseCode();
-        InputStream stream = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
-        try {
-            String response = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            if (code != 200)
-                return ddgSearch(query, numResults);
-
-            return parseExaResults(response);
-        } finally {
-            try {
-                stream.close();
-            } catch (IOException ignored) {}
-            conn.disconnect();
-        }
+    /**
+     * The body of a keyed backend's answer, or a failure naming it. Throwing is what lets {@link #execute} fall through
+     * to the next backend and name this one if all fail; answering with another backend's results here hid the error.
+     */
+    static String okBody(String backend, HttpResponse<String> response) throws IOException {
+        if (response.statusCode() != 200)
+            throw new IOException(backend + " answered HTTP " + response.statusCode());
+        return response.body();
     }
 
     static List<SearchResult> parseExaResults(String json) throws Exception {
@@ -258,11 +243,7 @@ public class WebsearchTool implements Tool {
                                         .timeout(Duration.ofSeconds(25)).POST(HttpRequest.BodyPublishers.ofString(body))
                                         .build();
 
-        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-        if (response.statusCode() != 200)
-            return ddgSearch(query, numResults);
-
-        return parseParallelResults(response.body());
+        return parseParallelResults(okBody("parallel", http.send(request, HttpResponse.BodyHandlers.ofString())));
     }
 
     static List<SearchResult> parseParallelResults(String json) throws Exception {

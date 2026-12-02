@@ -646,4 +646,29 @@ class WebsearchToolTest {
         assertTrue(failed.content().contains("exa: out of credit") && failed.content().contains("ddg: blocked"),
                                         failed.content());
     }
+
+    /**
+     * A keyed backend that answers an error fails, so the search falls through to the next backend and names this one
+     * if every backend fails. It used to answer with DuckDuckGo's results itself, which hid the error.
+     */
+    @Test
+    void aKeyedBackendThatAnswersAnErrorFailsRatherThanAnsweringForAnother() throws Exception {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(503, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var request = java.net.http.HttpRequest.newBuilder(
+                                            java.net.URI.create("http://127.0.0.1:" + server.getAddress().getPort()))
+                                            .build();
+            var response = java.net.http.HttpClient.newHttpClient().send(request,
+                                            java.net.http.HttpResponse.BodyHandlers.ofString());
+            var thrown = assertThrows(java.io.IOException.class, () -> WebsearchTool.okBody("exa", response));
+            assertEquals("exa answered HTTP 503", thrown.getMessage());
+        } finally {
+            server.stop(0);
+        }
+    }
 }
