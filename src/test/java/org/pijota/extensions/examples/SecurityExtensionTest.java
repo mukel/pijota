@@ -94,6 +94,22 @@ class SecurityExtensionTest {
         assertTrue(((ExtensionResult.Block) result).reason().contains("recursive delete"));
     }
 
+    /**
+     * A single-pass removal followed by an unrelated command that happens to take {@code -r} is not a recursive delete.
+     * The pattern ran across the whole line, so {@code rm -f x && git log -r} was blocked.
+     */
+    @Test
+    void aLaterFlagIsNotReadAsRecursiveDelete() {
+        var api = new FakeExtensionAPI();
+        var ext = new SecurityExtension();
+        ext.init(api);
+        assertNull(api.fireToolCall("bash", "rm -f /tmp/out.txt && git log -r"), "single-file rm, later -r");
+        assertNull(api.fireToolCall("bash", "rm -f /tmp/out.txt; java -jar app.jar -r"), "single-file rm, later -r");
+        // The invocations themselves are still caught, wherever they sit on the line.
+        assertInstanceOf(ExtensionResult.Block.class, api.fireToolCall("bash", "cd /tmp && rm -rf build"));
+        assertInstanceOf(ExtensionResult.Block.class, api.fireToolCall("bash", "rm -f a; rm --recursive b"));
+    }
+
     @Test
     void toolCallAllowsSafeBashCommand() {
         var api = new FakeExtensionAPI();

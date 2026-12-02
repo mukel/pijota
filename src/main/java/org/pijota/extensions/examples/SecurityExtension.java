@@ -36,7 +36,9 @@ public final class SecurityExtension implements Extension {
     private static final List<Danger> DANGERS = List.of(
                                     new Danger(Pattern.compile("\\b(sudo|su|doas)\\b"),
                                                                     "privilege escalation (sudo/su/doas)"),
-                                    new Danger(Pattern.compile("\\brm\\s+.*(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dir)\\b"),
+                                    // Stops at a shell separator: `.*` reached flags in later commands, so
+                                    // `rm -f x && git log -r` was read as a recursive delete.
+                                    new Danger(Pattern.compile("\\brm\\s+[^;&|\n]*(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive|--dir)\\b"),
                                                                     "recursive delete (rm -r)"),
                                     new Danger(Pattern.compile("\\b(chmod|chown)\\b.*\\b777\\b",
                                                                     Pattern.CASE_INSENSITIVE),
