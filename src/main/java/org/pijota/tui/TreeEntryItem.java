@@ -6,8 +6,8 @@ import org.pijota.util.Util;
 import java.util.Map;
 import java.util.Set;
 
-record TreeEntryItem(String id, String parentId, String role, String content, String display,
-                                boolean current) implements SelectorItem {
+record TreeEntryItem(String id, String parentId, String role, String content, String display, boolean current,
+                                int turn) implements SelectorItem {
     // Pure internal state entries (no content of their own; they'd render as "type type" and are meaningless jump
     // targets). Conversation messages and content-bearing markers (branch_summary, compaction) are kept.
     private static final Set<String> INTERNAL_TYPES = Set.of("cache_metadata", "model_change", "thinking_level_change",
@@ -40,6 +40,14 @@ record TreeEntryItem(String id, String parentId, String role, String content, St
     }
 
     static TreeEntryItem from(Map<String, Object> entry, boolean current) {
+        return from(entry, current, 0, true);
+    }
+
+    /**
+     * As the printed tree names it: by turn number, and off the current branch said so. The picker listed bare roles in
+     * file order, so two branches' turns read as one sequence with no way to tell them apart.
+     */
+    static TreeEntryItem from(Map<String, Object> entry, boolean current, int turn, boolean onBranch) {
         String id = SessionCodec.entryId(entry) != null ? SessionCodec.entryId(entry) : "";
         String parentId = SessionCodec.parentId(entry);
         String type = SessionCodec.entryType(entry);
@@ -49,8 +57,8 @@ record TreeEntryItem(String id, String parentId, String role, String content, St
         String body = SessionCodec.entryContent(entry);
         String content = body != null && !body.isBlank() ? body : type;
         content = content.replace('\n', ' ').trim();
-        String display = Util.ellipsize(content, 90);
-        return new TreeEntryItem(id, parentId, role, content, display, current);
+        String display = Util.ellipsize((onBranch ? "" : "(other branch) ") + content, 90);
+        return new TreeEntryItem(id, parentId, role, content, display, current, turn);
     }
 
     boolean user() {
@@ -64,7 +72,7 @@ record TreeEntryItem(String id, String parentId, String role, String content, St
 
     @Override
     public String titleText() {
-        return role;
+        return turn > 0 ? turn + " " + role : role;
     }
 
     @Override

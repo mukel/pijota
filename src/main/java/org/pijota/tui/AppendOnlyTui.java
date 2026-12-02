@@ -2103,11 +2103,17 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         if (entries.isEmpty())
             return;
         String leaf = session.leafId();
+        var onBranch = new java.util.HashSet<String>();
+        for (var entry : session.branchEntries())
+            onBranch.add(SessionCodec.entryId(entry));
+        int turn = 0;
         var items = new ArrayList<TreeEntryItem>();
         for (var entry : entries) {
             String id = SessionCodec.entryId(entry);
+            if (SessionCodec.isUserEntry(entry))
+                turn++; // numbered as the tree printed above numbers them
             if (id != null && !TreeEntryItem.isInternalMetadata(entry) && !TreeEntryItem.isStep(entry))
-                items.add(TreeEntryItem.from(entry, id.equals(leaf)));
+                items.add(TreeEntryItem.from(entry, id.equals(leaf), turn, onBranch.contains(id)));
         }
         if (items.isEmpty())
             return;

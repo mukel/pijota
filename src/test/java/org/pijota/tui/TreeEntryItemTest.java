@@ -68,4 +68,15 @@ class TreeEntryItemTest {
         assertFalse(TreeEntryItem.isStep(Map.of("type", "message", "role", "user")), "a user turn, text or not");
         assertFalse(TreeEntryItem.isStep(Map.of("type", "compaction", "content", "")));
     }
+
+    /** A row is named as the printed tree names it: by turn, and marked when it is on another branch. */
+    @Test
+    void aRowCarriesItsTurnAndBranch() {
+        var entry = Map.<String, Object>of("id", "x1", "type", "message", "role", "user", "content", "fix it");
+        var here = TreeEntryItem.from(entry, false, 3, true);
+        assertEquals("3 user", here.titleText());
+        assertEquals("fix it", here.detailText());
+        var elsewhere = TreeEntryItem.from(entry, false, 3, false);
+        assertEquals("(other branch) fix it", elsewhere.detailText());
+    }
 }
