@@ -494,6 +494,9 @@ public final class ProcessRunner {
             if (grouped)
                 signalProcessGroup(pid, "KILL");
         }
+        // The handle can read dead before the JDK's reaper has collected the child, leaving process.isAlive()
+        // briefly true; wait for the reap so a caller checking right after killTree sees the truth.
+        waitGrace(() -> !process.isAlive());
     }
 
     public static void abortIfAlive(Process process) {

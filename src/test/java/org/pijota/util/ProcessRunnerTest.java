@@ -293,9 +293,12 @@ class ProcessRunnerTest {
 
     @Test
     void abortIfAliveKillsRunningProcess() throws IOException {
-        var process = new ProcessBuilder("/bin/sh", "-c", "sleep 30").start();
-        ProcessRunner.abortIfAlive(process);
-        assertFalse(process.isAlive());
+        // Repeated: the reaper race (handle dead, Process not yet reaped) only shows up now and then.
+        for (int i = 0; i < 20; i++) {
+            var process = new ProcessBuilder("/bin/sh", "-c", "sleep 30").start();
+            ProcessRunner.abortIfAlive(process);
+            assertFalse(process.isAlive());
+        }
     }
 
     @Test
