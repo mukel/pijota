@@ -196,4 +196,16 @@ class StreamRendererTest {
         assertTrue(sink.lines.stream().anyMatch(t -> t.contains("Done.")), sink.text());
     }
 
+    /** The live thinking line keeps the block's rail on every row, wrapped as it will be once it commits. */
+    @Test
+    void theLiveThinkingLineKeepsItsRail() {
+        var r = renderer(new CapturingSink(), true);
+        r.streamThinking("a thought long enough to wrap " + "word ".repeat(30)); // no newline: still in progress
+        var rows = AnsiStripper.strip(r.liveTail().orElseThrow()).split("\n");
+        assertTrue(rows.length > 1, "long enough to wrap: " + String.join("|", rows));
+        for (String row : rows) {
+            assertTrue(row.startsWith("│ "), "every row railed: [" + row + "]");
+            assertTrue(row.length() <= 80, "within the width: [" + row + "]");
+        }
+    }
 }

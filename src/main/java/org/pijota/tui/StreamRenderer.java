@@ -181,8 +181,11 @@ final class StreamRenderer {
             return contentLiveTail().map(t -> theme.styled("text", t));
         if (thinkingHeaderShown && !thinkingFooterShown) {
             String p = thinkingLines.partialView();
+            // Railed and wrapped as it will be once committed: bare, the block's edge broke at the live line, and the
+            // line reflowed when it committed at the narrower railed width.
             if (!p.isBlank() && !StreamProcessor.isReasoningMetaLine(p.strip()))
-                return Optional.of(thinkingTheme.styled("text", p));
+                return Optional.of(String.join("\n", railed(List.of(StyledLine.of(thinkingTheme.styled("text", p))))
+                                                .stream().map(StyledLine::text).toList()));
         }
         return Optional.empty();
     }
