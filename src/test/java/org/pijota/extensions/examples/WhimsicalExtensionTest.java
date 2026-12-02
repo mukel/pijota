@@ -40,4 +40,17 @@ class WhimsicalExtensionTest {
         var phrase = WhimsicalExtension.randomPhrase();
         assertTrue(Arrays.asList(phrases).contains(phrase), "unexpected phrase: " + phrase);
     }
+
+    /** The toggle says which way it went; it used to flip in silence. */
+    @Test
+    void theToggleSaysWhichWayItWent() {
+        var api = new org.pijota.extensions.testkit.FakeExtensionAPI();
+        new WhimsicalExtension().init(api);
+        var toggle = api.slashCommand("whimsical").handler();
+        toggle.accept("");
+        String first = api.status();
+        toggle.accept("");
+        assertNotEquals(first, api.status());
+        assertTrue(first.contains("whimsical") && api.status().contains("whimsical"), first + " / " + api.status());
+    }
 }

@@ -46,6 +46,7 @@ public final class WhimsicalExtension implements Extension {
                                             enabled = !enabled;
                                             if (enabled)
                                                 currentPhrase = randomPhrase();
+                                            runtime.setStatus("whimsical status phrases " + (enabled ? "on" : "off"));
                                         }));
 
         // Show only while a turn is in flight. Deriving from isIdle() (not TurnStart/TurnEnd bookkeeping) means the
