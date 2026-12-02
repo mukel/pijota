@@ -1,6 +1,7 @@
 package org.pijota.tui;
 
 import org.pijota.agent.PijotaSession;
+import org.pijota.extensions.BuiltinExtensions;
 import org.pijota.llm.ModelInfo;
 import org.pijota.llm.ModelRegistry;
 import org.pijota.modes.SlashCommand;
@@ -119,9 +120,12 @@ final class TuiCommandController {
             tui.appendError("ambiguous: " + cmd);
             tui.appendStatus("did you mean " + String.join(", ", matches) + "?");
         } else {
-            // One line, chip-separated like every other line in the interface, rather than an error followed by a
-            // separate status line the eye has to associate with it.
-            tui.appendError("unknown command " + input + " · /help lists them");
+            // One line, chip-separated like every other line in the interface. A command named after an extension
+            // that is off says how to turn it on: /help cannot list a command nothing registered.
+            String name = cmd.substring(1);
+            boolean offExtension = BuiltinExtensions.TOGGLEABLE.stream().anyMatch(s -> s.name().equals(name));
+            tui.appendError("unknown command " + input
+                                            + (offExtension ? " · enable it with --" + name : " · /help lists them"));
         }
     }
 

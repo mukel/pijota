@@ -173,6 +173,14 @@ class AppendOnlyTuiInputLoopTest {
         assertTrue(out.contains("nothing to take back: no queued message"), out);
     }
 
+    /** A command of an extension that is off says how to turn it on; /help cannot list what nothing registered. */
+    @Test
+    void anOffExtensionsCommandSaysHowToEnableIt() throws Exception {
+        String out = driveSession(TestSession.in(tempDir).build(), "/todo\r/nosuch\r".getBytes(StandardCharsets.UTF_8));
+        assertTrue(out.contains("unknown command /todo · enable it with --todo"), out);
+        assertTrue(out.contains("unknown command /nosuch · /help lists them"), out);
+    }
+
     @Test
     void typedPromptIsSubmittedAndRunsATurn() throws Exception {
         var ts = TestSession.in(tempDir).build();
