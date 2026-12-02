@@ -260,7 +260,10 @@ final class ToolResultLines {
      */
     private static void addHeader(List<String> lines, String prefix, String text, AnsiTheme theme, int width) {
         String rail = theme.styled("commandMeta", AUTHORED_RAIL);
-        lines.addAll(AnsiWidth.wrapPrefixed(text, width, prefix, row -> rail + row));
+        // Budgeted for the wider of the two prefixes: bash opens with none (its $ is the label), so its rows were
+        // sized for the full width and the rail pushed every continuation past the edge.
+        int overhang = Math.max(0, AnsiWidth.visibleWidth(AUTHORED_RAIL) - AnsiWidth.visibleWidth(prefix));
+        lines.addAll(AnsiWidth.wrapPrefixed(text, width - overhang, prefix, row -> rail + row));
     }
 
     /**

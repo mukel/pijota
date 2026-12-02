@@ -143,6 +143,20 @@ class ToolResultLinesTest {
         assertFalse(line.startsWith("$ $"), "one $, not two: " + line);
     }
 
+    /**
+     * A wrapped command keeps to the width. Bash opens with no prefix (its $ is the label), so rows were budgeted at
+     * the full width and the ┆ rail then pushed every continuation two columns past the edge.
+     */
+    @Test
+    void aWrappedBashCommandStaysWithinTheWidth() {
+        var msg = new Message.ToolResult("id", "bash", "ok", false, Map.of("exitCode", 0));
+        var lines = ToolResultLines.compose(msg, new Tool.ToolResultView("1 line", List.of("ok")),
+                                        () -> "{\"command\":\"echo " + "x".repeat(150) + "\"}", AnsiTheme.dark(),
+                                        "/cwd", PathDisplay.COMPACT, 0, "$", 60);
+        for (String line : lines)
+            assertTrue(AnsiWidth.visibleWidth(line) <= 60, AnsiWidth.visibleWidth(line) + " columns: " + line);
+    }
+
     @Test
     void headerUsesToolGlyphAndErrorMarker() {
         var ok = new Message.ToolResult("id", "bash", "done", false);
