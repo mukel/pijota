@@ -2318,7 +2318,9 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             return;
         var previous = session.undoLastUserTurn();
         if (previous.isEmpty()) {
-            appendPlain(List.of(theme.styled("statusText", "nothing to undo")));
+            // Both halves named: /dequeue, the old name for the queued one, read "nothing to undo" as not having run.
+            appendPlain(List.of(theme.styled("statusText",
+                                            "nothing to take back: no queued message, no earlier turn")));
             return;
         }
         takeBack(previous.get(), "undid last turn; edit and press Enter to resend");

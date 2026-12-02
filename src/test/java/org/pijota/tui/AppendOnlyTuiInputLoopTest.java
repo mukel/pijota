@@ -166,6 +166,13 @@ class AppendOnlyTuiInputLoopTest {
         assertTrue(out.contains("Press Ctrl+C again to exit"), "the second press, on an empty prompt, arms it: " + out);
     }
 
+    /** /dequeue, the old name for the queued half of /undo, gets an answer that covers it, not "nothing to undo". */
+    @Test
+    void anEmptyDequeueSaysThereIsNothingToTakeBack() throws Exception {
+        String out = driveSession(TestSession.in(tempDir).build(), "/dequeue\r".getBytes(StandardCharsets.UTF_8));
+        assertTrue(out.contains("nothing to take back: no queued message"), out);
+    }
+
     @Test
     void typedPromptIsSubmittedAndRunsATurn() throws Exception {
         var ts = TestSession.in(tempDir).build();
