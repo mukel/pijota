@@ -172,6 +172,19 @@ final class DialogHandler {
     }
 
     /**
+     * Esc dismisses a waiting question and the turn goes on: the model is told there was no answer. Only interrupting
+     * the whole turn (Esc twice) used to get out of one, and nothing said so. Ctrl+C keeps clearing a typed draft.
+     */
+    boolean handleQuestion(Key key) {
+        if (!questionSet.active() || key != Key.Special.ESC)
+            return false;
+        questionSet.fulfill("(nothing: the user dismissed the question)");
+        dialogClosed();
+        host.redrawPrompt();
+        return true;
+    }
+
+    /**
      * Hands the editor's line to whichever text dialog is waiting, and says whether one took it.
      *
      * <p>
@@ -222,11 +235,8 @@ final class DialogHandler {
             return pendingPromptDefault == null || pendingPromptDefault.isBlank()
                                             ? "type a value · Enter to confirm · Esc cancel"
                                             : "Enter for " + pendingPromptDefault + " · Esc cancel";
-        // No "Esc cancel" here, unlike the two above: a confirm and a prompt intercept the key themselves, but a
-        // question does not, so Esc arms the interrupt instead. Promising a cancel the key does not perform is worse
-        // than promising nothing.
         if (questionSet.active())
-            return answerHint(asked.get(answers.size()));
+            return answerHint(asked.get(answers.size())) + " · Esc dismisses";
         return null;
     }
 

@@ -345,4 +345,20 @@ class DialogHandlerTest {
         assertFalse(toAConfirm.submitAnswer("y", () -> fail("a confirm does not take typed lines")));
         assertFalse(confirm.isDone());
     }
+
+    /**
+     * Esc dismisses a waiting question and the turn goes on, and the caret says so. Only interrupting the whole turn
+     * used to get out of one.
+     */
+    @Test
+    void escDismissesAWaitingQuestion() throws Exception {
+        var handler = new DialogHandler(fakeHost());
+        var answer = handler.askQuestions(List.of(oneQuestion()));
+        assertTrue(handler.caretAffordance().contains("Esc dismisses"), handler.caretAffordance());
+
+        assertFalse(handler.handleQuestion(Key.Special.CTRL_C), "Ctrl+C keeps its own meaning");
+        assertTrue(handler.handleQuestion(Key.Special.ESC));
+        assertTrue(settled(answer).contains("dismissed"), settled(answer));
+        assertFalse(handler.anyPending());
+    }
 }

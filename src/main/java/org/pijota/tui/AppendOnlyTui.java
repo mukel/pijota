@@ -1027,7 +1027,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         }
         if (dialogs.handleConfirm(key))
             return true;
-        if (dialogs.handlePrompt(key))
+        if (dialogs.handlePrompt(key) || dialogs.handleQuestion(key))
             return true;
         if (routeModalKey(logViewer::active, logViewer::handleKey, key))
             return true;
