@@ -712,4 +712,23 @@ class MarkdownTableRendererTest {
         assertEquals(Math.max(text.length(), width), result.length(),
                                         "aligned text should fill the column width: '" + result + "'");
     }
+
+    /**
+     * A table that would split words to fit shows each row as Header: value lines. Squeezed to six columns at 60, its
+     * cells wrapped mid-word ("becaus/e", "happil/y"); a table that fits stays a grid.
+     */
+    @Test
+    void aTableThatWouldSplitWordsBecomesRecords() {
+        String sentence = "the model explained itself happily because it could";
+        String wide = "| A | B | C | D | E | F |\n|---|---|---|---|---|---|\n| " + (sentence + " | ").repeat(6) + "\n";
+        var lines = renderTable(wide, 60);
+        String shown = String.join("\n", lines);
+        assertFalse(shown.contains("│"), "not a grid: " + shown);
+        assertTrue(shown.contains("A: " + sentence.substring(0, 20)), shown);
+        for (String word : sentence.split(" "))
+            assertTrue(lines.stream().anyMatch(l -> l.contains(word)), "whole word " + word + ": " + shown);
+
+        assertTrue(String.join("\n", renderTable("| a | b |\n|---|---|\n| 1 | 2 |\n", 60)).contains("│"),
+                                        "a table that fits stays a grid");
+    }
 }

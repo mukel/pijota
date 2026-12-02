@@ -101,6 +101,10 @@ final class MarkdownTableRenderer {
             return List.of();
         int[] widths = columnWidths(rows, cols);
         fitWidths(widths, width);
+        // Squeezed below a word it holds, a column splits it mid-way ("becaus/e"): show each row as a record instead,
+        // where the word fits. One wider than the terminal splits in either layout, so the grid keeps it.
+        if (rows.size() > 1 && squeezesAWord(rows, widths, width - 2))
+            return records(rows);
 
         var out = new ArrayList<StyledLine>();
         out.add(StyledLine.of(""));
@@ -108,6 +112,32 @@ final class MarkdownTableRenderer {
             out.addAll(renderRow(rows.get(r), widths));
             if (r == 0 && rows.size() > 1)
                 out.add(StyledLine.of(separator(widths)));
+        }
+        out.add(StyledLine.of(""));
+        return out;
+    }
+
+    private static boolean squeezesAWord(List<List<Cell>> rows, int[] widths, int recordWidth) {
+        for (var row : rows)
+            for (int i = 0; i < row.size(); i++)
+                for (String word : row.get(i).text().split(" ")) {
+                    int w = AnsiWidth.visibleWidth(word);
+                    if (w > widths[i] && w <= recordWidth)
+                        return true;
+                }
+        return false;
+    }
+
+    /** Each data row as {@code Header: value} lines, a blank line between rows; values wrap under an indent. */
+    private List<StyledLine> records(List<List<Cell>> rows) {
+        var header = rows.getFirst();
+        var out = new ArrayList<StyledLine>();
+        for (var row : rows.subList(1, rows.size())) {
+            out.add(StyledLine.of(""));
+            for (int i = 0; i < row.size(); i++) {
+                String label = i < header.size() ? header.get(i).text() + theme.styled("hr", ": ") : "";
+                out.add(new StyledLine(label + row.get(i).text(), "  "));
+            }
         }
         out.add(StyledLine.of(""));
         return out;
