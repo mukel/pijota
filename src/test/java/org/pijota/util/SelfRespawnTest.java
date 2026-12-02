@@ -1,5 +1,7 @@
 package org.pijota.util;
 
+import org.pijota.cli.ArgParser;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -82,7 +84,7 @@ class SelfRespawnTest {
     @Test
     void stripTranscendFlagsDropsMergeAndWorktreeWithValues() {
         var stripped = SelfRespawn.stripTranscendFlags(List.of("java", "-jar", "x.jar", "--worker", "--session-path",
-                                        "/s", "--transcend-merge-branch", "feat/x", "--transcend-worktree", "/wt"));
+                                        "/s", "--transcend-merge-branch=feat/x", "--transcend-worktree=/wt"));
         assertEquals(List.of("java", "-jar", "x.jar", "--worker", "--session-path", "/s"), stripped);
     }
 
@@ -94,8 +96,8 @@ class SelfRespawnTest {
         Files.writeString(failedJar, "broken-build");
         try {
             var cmd = SelfRespawn.autoRollbackCommand(List.of("java", "-jar", failedJar.toString(), "--worker",
-                                            "--session-path", "/s", "--transcend-merge-branch", "feat/x",
-                                            "--transcend-worktree", "/wt"));
+                                            "--session-path", "/s", "--transcend-merge-branch=feat/x",
+                                            "--transcend-worktree=/wt"));
             assertTrue(cmd.isPresent());
             // the failed jar was overwritten with the good backup, and the session arg survived
             assertTrue(Files.readString(failedJar).contains("good-build"));
@@ -328,6 +330,16 @@ class SelfRespawnTest {
         assertFalse(preserved.contains("--continue"));
     }
 
+    /**
+     * A word after a switch was the prompt, not the switch's value, so it is not carried into the respawn, where it
+     * would be run as a prompt. The parser decides, so the two never disagree.
+     */
+    @Test
+    void preservedArgsLeavesTheWordAfterASwitchBehind() {
+        SelfRespawn.storeArgs(new String[] {"--todo", "fix", "the", "bug", "--model", "gpt-4", "--browse=firefox"});
+        assertEquals(List.of("--todo", "--model", "gpt-4", "--browse=firefox"), SelfRespawn.preservedArgs());
+    }
+
     @Test
     void preservedArgsHandlesFlagsWithoutValues() {
         SelfRespawn.storeArgs(new String[] {"--verbose"});
@@ -366,8 +378,12 @@ class SelfRespawnTest {
         assertTrue(cmd.contains("--worker"));
         assertTrue(cmd.contains("--session-path"));
         assertTrue(cmd.contains(session.toAbsolutePath().toString()));
-        assertTrue(cmd.contains("--transcend-merge-branch"));
-        assertTrue(cmd.contains("feature/x"));
+        assertTrue(cmd.contains("--transcend-merge-branch=feature/x"));
+
+        // What the respawned pijota parses: the branch is the flag's value, not a prompt.
+        var parsed = ArgParser.parse(cmd.subList(cmd.indexOf("--worker"), cmd.size()).toArray(String[]::new));
+        assertEquals("feature/x", parsed.extensionFlags().get("transcend-merge-branch"));
+        assertEquals(List.of(), parsed.promptArgs());
     }
 
     @Test

@@ -19,6 +19,18 @@ public final class ArgParser {
     /** Also the set that {@link org.pijota.extensions.ExtensionRegistry} must not report as unknown flags. */
     public static final Set<String> FRONTEND_SUBCOMMANDS = Set.of("web", "telegram", "acp", "tui");
 
+    /**
+     * Whether {@code flag} reads {@code next} as its value, answered by the parser itself, for code that re-assembles a
+     * command line (the self-respawn). A flag is never a value: parsed as a pair it would leave no prompt either.
+     */
+    public static boolean consumesNext(String flag, String next) {
+        try {
+            return !next.startsWith("-") && parse(new String[] {flag, next}).promptArgs().isEmpty();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
     public static final class ParseException extends IllegalArgumentException {
         ParseException(String message) {
             super(message);
@@ -156,8 +168,8 @@ public final class ArgParser {
                         if (eq > 0) {
                             extensionFlags.put(name.substring(0, eq), name.substring(eq + 1));
                         } else {
-                            String value = cursor.optionalValue();
-                            extensionFlags.put(name, value != null ? value : "true");
+                            // A value only as --flag=value: guessing took `pj --todo fix the bug` as --todo="fix".
+                            extensionFlags.put(name, "true");
                         }
                     } else if (arg.startsWith("@")) {
                         fileArgs.add(arg.substring(1));

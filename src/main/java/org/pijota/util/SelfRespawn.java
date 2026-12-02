@@ -1,5 +1,7 @@
 package org.pijota.util;
 
+import org.pijota.cli.ArgParser;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -13,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -328,19 +331,24 @@ public final class SelfRespawn {
         return Optional.of(stripTranscendFlags(failedCommand));
     }
 
-    /** Removes the {@code --transcend-merge-branch}/{@code --transcend-worktree} flags (and their values). */
+    /**
+     * The flags a respawn passes so the new build picks up where the old one was headed. They are read from the
+     * extension flag map by {@code AppBootstrap} rather than by any extension, so the unknown-flag check has to be told
+     * about them: it reported "it does nothing" while the merge ran.
+     */
+    public static final Set<String> MERGE_FLAGS = Set.of("transcend-merge-branch", "transcend-worktree");
+
+    /** Removes the {@code --transcend-merge-branch}/{@code --transcend-worktree} flags, which carry their values. */
     static List<String> stripTranscendFlags(List<String> command) {
-        var out = new ArrayList<String>(command.size());
-        for (int i = 0; i < command.size(); i++) {
-            String a = command.get(i);
-            if (a.equals("--transcend-merge-branch") || a.equals("--transcend-worktree")) {
-                if (i + 1 < command.size())
-                    i++; // skip the flag's value too
-                continue;
-            }
-            out.add(a);
-        }
-        return out;
+        return command.stream().filter(a -> !isTranscendFlag(a)).toList();
+    }
+
+    /**
+     * The flags a respawn passes to merge a self-rebuild. Extension flags take values only as {@code --flag=value}, so
+     * they are written that way; with a space the value would be read as the prompt.
+     */
+    private static boolean isTranscendFlag(String a) {
+        return MERGE_FLAGS.stream().anyMatch(name -> a.startsWith("--" + name + "="));
     }
 
     public static Optional<List<String>> readRestartRequest() {
@@ -431,12 +439,10 @@ public final class SelfRespawn {
 
         String branch = blankToNull(mergeBranch);
         if (branch != null) {
-            cmd.add("--transcend-merge-branch");
-            cmd.add(branch);
+            cmd.add("--transcend-merge-branch=" + branch);
         }
         if (mergeWorktree != null) {
-            cmd.add("--transcend-worktree");
-            cmd.add(mergeWorktree.toAbsolutePath().normalize().toString());
+            cmd.add("--transcend-worktree=" + mergeWorktree.toAbsolutePath().normalize());
         }
 
         cmd.addAll(preservedArgs());
@@ -496,15 +502,16 @@ public final class SelfRespawn {
         for (int i = 0; i < orig.length; i++) {
             String a = orig[i];
 
-            if (isSkippedFlag(a)) {
-                if (i + 1 < orig.length && isValue(orig[i + 1]))
+            // The parser says what is a value: guessing carried `--todo fix` over, and the respawn ran "fix".
+            boolean valued = a.startsWith("-") && i + 1 < orig.length && ArgParser.consumesNext(a, orig[i + 1]);
+            if (isSkippedFlag(a) || isTranscendFlag(a)) {
+                if (valued)
                     i++;
                 continue;
             }
-
             if (a.startsWith("-")) {
                 out.add(a);
-                if (i + 1 < orig.length && isValue(orig[i + 1]))
+                if (valued)
                     out.add(orig[++i]);
             }
         }
@@ -515,11 +522,10 @@ public final class SelfRespawn {
         return a.equals("--session") || a.equals("--session-path") || a.equals("--resume") || a.equals("--continue")
                                         || a.equals("--recover") || a.equals("--fork") || a.equals("--export")
                                         || a.equals("--no-session") || a.equals("--agent") || a.equals("--print")
-                                        || a.equals("--mode") || a.equals("--worker")
-                                        || a.equals("--transcend-merge-branch") || a.equals("--transcend-worktree")
-                                        || a.equals("--output-mode") || a.equals("--help") || a.equals("--version")
-                                        || a.equals("--list-models") || a.equals("-s") || a.equals("-r")
-                                        || a.equals("-c") || a.equals("-p") || a.equals("-h") || a.equals("-v");
+                                        || a.equals("--mode") || a.equals("--worker") || a.equals("--output-mode")
+                                        || a.equals("--help") || a.equals("--version") || a.equals("--list-models")
+                                        || a.equals("-s") || a.equals("-r") || a.equals("-c") || a.equals("-p")
+                                        || a.equals("-h") || a.equals("-v");
     }
 
     private static String blankToNull(String value) {
@@ -527,10 +533,6 @@ public final class SelfRespawn {
             return null;
         String stripped = value.strip();
         return stripped.isBlank() ? null : stripped;
-    }
-
-    private static boolean isValue(String a) {
-        return !a.startsWith("--");
     }
 
     private static long size(Path path) {

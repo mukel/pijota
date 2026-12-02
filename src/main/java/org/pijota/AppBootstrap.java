@@ -144,8 +144,11 @@ public final class AppBootstrap {
         registerBuiltinExtensions(ext, parsedArgs, settings, jobRegistry, cwd);
         StartupTimer.mark("extensions registered");
         // Only now: every extension has had its chance to register, so a name still unaccounted for is a typo. The
-        // frontend subcommands reach the same map without being extensions.
-        ext.warnAboutUnknownFlags(ArgParser.FRONTEND_SUBCOMMANDS);
+        // frontend subcommands reach the same map without being extensions, and so do the self-rebuild's merge flags,
+        // which AppBootstrap itself reads below.
+        var alsoKnown = new HashSet<>(ArgParser.FRONTEND_SUBCOMMANDS);
+        alsoKnown.addAll(SelfRespawn.MERGE_FLAGS);
+        ext.warnAboutUnknownFlags(alsoKnown);
 
         tools.applyPolicy(toolPolicy(parsedArgs));
 

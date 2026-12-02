@@ -181,6 +181,28 @@ class AppBootstrapTest {
         assertTrue(result.tools().get("whoami").isPresent(), "--whoami opts the tool in");
     }
 
+    /**
+     * The self-rebuild's merge flags are read by AppBootstrap itself rather than by an extension, so the unknown-flag
+     * check used to call them dead ("it does nothing") while the merge ran.
+     */
+    @Test
+    void theSelfRebuildsMergeFlagsAreNotReportedAsUnknown() throws Exception {
+        var saved = System.err;
+        var captured = new java.io.ByteArrayOutputStream();
+        System.setErr(new java.io.PrintStream(captured, true, java.nio.charset.StandardCharsets.UTF_8));
+        try {
+            var settings = settings(tempDir, Map.of(), "gpt-5.5");
+            AppBootstrap.bootstrap(ArgParser.parse(
+                                            new String[] {"--transcend-merge-branch=qa/x", "--api-key", "sk-test"}),
+                                            settings);
+        } finally {
+            System.setErr(saved);
+        }
+        String err = captured.toString(java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(err.contains("transcend-merge-branch"), err);
+        assertFalse(err.contains("unknown option"), err);
+    }
+
     @Test
     void explicitExtensionPathIsLoadedDuringBootstrap() throws Exception {
         Path tmp = tempDir;

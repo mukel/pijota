@@ -356,11 +356,20 @@ class ArgParserTest {
         assertEquals("what is java?", args.promptArgs().get(0));
     }
 
+    /**
+     * A value is given as {@code --flag=value}, as documented; a bare flag is a switch, so what follows it is the
+     * prompt rather than the flag's value.
+     */
     @Test
     void parseExtensionFlags() {
-        var args = ArgParser.parse(new String[] {"--myflag", "value"});
+        var args = ArgParser.parse(new String[] {"--myflag=value"});
         assertEquals(1, args.extensionFlags().size());
         assertEquals("value", args.extensionFlags().get("myflag"));
+        assertEquals(0, args.promptArgs().size());
+
+        var bare = ArgParser.parse(new String[] {"--myflag", "do the thing"});
+        assertEquals("true", bare.extensionFlags().get("myflag"));
+        assertEquals(List.of("do the thing"), bare.promptArgs(), "a switch leaves the prompt alone");
     }
 
     @Test
@@ -451,6 +460,41 @@ class ArgParserTest {
     void anExplicitValueIsStillTakenVerbatim() {
         var args = ArgParser.parse(new String[] {"--suggest=web"});
         assertEquals("web", args.extensionFlags().get("suggest"));
+    }
+
+    /**
+     * A switch is a switch: the token after it is the prompt. {@code pj --todo fix the bug} filed "fix the bug" as the
+     * flag's value, so print mode answered "No prompt provided" and the TUI started blank with the prompt gone.
+     */
+    @Test
+    void aSwitchDoesNotSwallowThePromptAfterIt() {
+        for (String flag : new String[] {"--todo", "--tmux", "--token-speed", "--whoami", "--browse-headless",
+                "--no-jobs"}) {
+            var args = ArgParser.parse(new String[] {flag, "fix", "the", "bug"});
+            String name = flag.substring(2);
+            assertEquals("true", args.extensionFlags().get(name), name);
+            assertEquals(List.of("fix", "the", "bug"), args.promptArgs(), name);
+        }
+    }
+
+    /** A value is given with {@code =}, for every extension flag; with a space the word is the prompt. */
+    @Test
+    void anExtensionFlagTakesItsValueOnlyWithEquals() {
+        var args = ArgParser.parse(new String[] {"--browse=firefox", "--loop-max-iterations=5", "--browse-port",
+                "9000"});
+        assertEquals("firefox", args.extensionFlags().get("browse"));
+        assertEquals("5", args.extensionFlags().get("loop-max-iterations"));
+        assertEquals("true", args.extensionFlags().get("browse-port"));
+        assertEquals(List.of("9000"), args.promptArgs());
+    }
+
+    @Test
+    void consumesNextAgreesWithTheParser() {
+        assertTrue(ArgParser.consumesNext("--model", "gpt-4"));
+        assertTrue(ArgParser.consumesNext("--list-models", "deepseek"));
+        assertFalse(ArgParser.consumesNext("--todo", "fix"));
+        assertFalse(ArgParser.consumesNext("--verbose", "fix"));
+        assertFalse(ArgParser.consumesNext("--continue", "--verbose"), "a flag is never a value");
     }
 
     @Test

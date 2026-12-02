@@ -53,7 +53,8 @@ class ArgsTest {
 
     @Test
     void extensionFlagsStoreStringMap() {
-        var args = ArgParser.parse(new String[] {"--key", "value"});
+        // The documented form for a value; a bare flag is a switch and leaves what follows to be the prompt.
+        var args = ArgParser.parse(new String[] {"--key=value"});
         assertEquals(Map.of("key", "value"), args.extensionFlags());
     }
 }

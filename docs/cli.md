@@ -24,7 +24,9 @@ Positional, before the flags. Only `web` takes a value.
 | `telegram` | Telegram bot; needs `TELEGRAM_BOT_TOKEN` |
 | `acp` | Agent Client Protocol over stdio, for Zed and JetBrains |
 
-Give a flag a value with `--flag=value`.
+Give a flag a value with `--flag=value`. An [extension](#extensions) flag takes one no other way: without `=` it is a
+switch, and the word after it is the prompt, so `pj --todo fix the login bug` runs "fix the login bug" with the
+todo panel on.
 
 ## Model
 
