@@ -181,10 +181,11 @@ class McpExtensionTest {
         ext.init(api);
         ext.onReady(runtime);
 
-        api.slashCommand("mcp").handler().accept("");
-        assertTrue(api.lastSentMessage().contains("npm error 404"),
-                                        "the offline reason must carry the server's stderr tail: "
-                                                                        + api.lastSentMessage());
+        // The connection fails in the background, so ask until it has: read at once, a loaded machine saw "idle".
+        org.pijota.testkit.Await.until(() -> {
+            api.slashCommand("mcp").handler().accept("");
+            return api.lastSentMessage().contains("npm error 404");
+        }, java.time.Duration.ofSeconds(10), "the offline reason must carry the server's stderr tail");
         ext.onShutdown(runtime);
     }
 
