@@ -42,8 +42,10 @@ class ModelResolverTest {
         // any width whatsoever, including the 96 this is here to rule out. A shell does not export COLUMNS, so the
         // test JVM sees the fallback, and this fixture check says so out loud if that ever stops being true.
         assertEquals(80, Util.terminalWidth(), "fixture: the test JVM should see the fallback width");
+        // A word longer than the width (the settings path, under a long home) gets a line of its own, which is all
+        // any width can do; anything else that runs past 80 was folded too wide.
         for (String line : ModelResolver.firstRunMessage().lines().toList())
-            assertTrue(line.length() <= 80, () -> "a line is " + line.length()
+            assertTrue(line.length() <= 80 || !line.strip().contains(" "), () -> "a line is " + line.length()
                                             + " columns, so an 80 column terminal folds it mid-word: [" + line + "]");
     }
 
