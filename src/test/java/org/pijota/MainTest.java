@@ -167,4 +167,21 @@ class MainTest {
         assertNull(Main.resumeHint(file, List.of()), "nothing was said");
         assertNull(Main.resumeHint(null, said), "--no-session keeps no file to resume");
     }
+
+    /**
+     * A socket is told apart by its file type, which Linux and macOS both report; the old check read {@code /proc},
+     * which macOS does not have, so there a Node-spawned {@code pj -p "…"} still hung on its silent stdin.
+     */
+    @Test
+    @org.junit.jupiter.api.condition.DisabledOnOs(org.junit.jupiter.api.condition.OS.WINDOWS)
+    void aSocketIsToldApartFromAFile(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        var socket = dir.resolve("s.sock");
+        try (var server = java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX)) {
+            server.bind(java.net.UnixDomainSocketAddress.of(socket));
+            assertTrue(Main.isSocket(socket));
+        }
+        var file = java.nio.file.Files.writeString(dir.resolve("f"), "x");
+        assertFalse(Main.isSocket(file));
+        assertFalse(Main.isSocket(dir.resolve("missing")));
+    }
 }

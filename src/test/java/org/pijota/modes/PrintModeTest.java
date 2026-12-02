@@ -76,7 +76,7 @@ class PrintModeTest {
         ts.llm().enqueue(FauxLlm.Response.failsAfter(new java.io.IOException("stream dropped"), "attempt 1 "));
         ts.llm().enqueue(FauxLlm.Response.content("attempt 2 ", "done"));
         assertEquals(0, PrintMode.run("hi", ts.session(), Args.OutputMode.TEXT));
-        assertEquals("attempt 1 \nattempt 2 done", capturedOut.toString());
+        assertEquals("attempt 1 " + System.lineSeparator() + "attempt 2 done", capturedOut.toString());
     }
 
     /** Every non-blank line of the stream, parsed. Fails the test if any line is not valid JSON. */

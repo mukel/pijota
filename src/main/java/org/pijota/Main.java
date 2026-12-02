@@ -651,8 +651,17 @@ public final class Main {
      * is input someone sent on purpose, and is read to the end however long its writer takes.
      */
     private static boolean stdinIsSocket() {
+        return isSocket(Path.of("/dev/fd/0"));
+    }
+
+    /**
+     * Whether {@code path} is a socket, by its file type. Asked of {@code /dev/fd/0}, it describes stdin itself on
+     * Linux and macOS alike; {@code /proc}, which this used to read, exists only on Linux. False where the OS cannot
+     * say.
+     */
+    static boolean isSocket(Path path) {
         try {
-            return Files.readSymbolicLink(Path.of("/proc/self/fd/0")).toString().startsWith("socket:");
+            return ((int) Files.getAttribute(path, "unix:mode") & 0170000) == 0140000; // S_IFMT, S_IFSOCK
         } catch (Exception e) {
             return false;
         }
