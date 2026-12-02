@@ -678,7 +678,7 @@ public final class PijotaSession implements AutoCloseable {
     }
 
     public int load(String spec) throws IOException {
-        return load(sessionManager.resolveSession(cwd, spec));
+        return load(resolveSession(spec));
     }
 
     public int continueLastSession() throws IOException {

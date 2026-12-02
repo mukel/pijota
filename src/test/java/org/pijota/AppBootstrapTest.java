@@ -489,6 +489,29 @@ class AppBootstrapTest {
         assertEquals(wanted, ts.session().sessionFile(), "--session wins over -c, which would have taken " + newer);
     }
 
+    /**
+     * {@code -s <path>} names the file to use, so a path that does not exist yet starts a session there. It used to
+     * resolve to nothing, fall through to "starting fresh", and write to a new file under the sessions dir while the
+     * named path was never created -- the one thing a caller appending to a known file cannot notice until it looks.
+     */
+    @Test
+    void anExplicitSessionPathIsUsedEvenWhenItDoesNotExistYet() throws Exception {
+        var ts = org.pijota.agent.TestSession.in(tempDir).build();
+        Path named = tempDir.resolve("chosen.jsonl");
+        var args = ArgParser.parse(new String[] {"--session", named.toString()});
+
+        assertTrue(AppBootstrap.openRequestedSession(args, ts.session()));
+        assertEquals(named.toAbsolutePath().normalize(), ts.session().sessionFile().toAbsolutePath().normalize());
+    }
+
+    /** An id that matches nothing is a typo, not an invitation to start a conversation somewhere else. */
+    @Test
+    void anUnknownSessionIdIsStillAnError() throws Exception {
+        var ts = org.pijota.agent.TestSession.in(tempDir).build();
+        var args = ArgParser.parse(new String[] {"--session", "deadbeef"});
+        assertThrows(java.io.IOException.class, () -> AppBootstrap.openRequestedSession(args, ts.session()));
+    }
+
     @Test
     void withNoSessionFlagNothingIsOpenedAndNothingIsRestored() throws Exception {
         var ts = org.pijota.agent.TestSession.in(tempDir).build();

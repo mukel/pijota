@@ -45,6 +45,8 @@ import org.pijota.tools.BashTool;
 import org.pijota.tools.ToolPolicy;
 import org.pijota.tools.ToolRegistry;
 import org.pijota.tools.WhoamiTool;
+import org.pijota.util.Cli;
+import org.pijota.util.CliErrorReporter;
 import org.pijota.util.PijotaHome;
 import org.pijota.util.ProcessRunner;
 import org.pijota.util.Proxies;
@@ -57,6 +59,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.Console;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -190,7 +193,9 @@ public final class AppBootstrap {
                     restoreSessionThinkingLevel(session);
             }
         } catch (IOException e) {
-            logger.warn("Failed to load session ({}); starting fresh", e.getMessage());
+            // On screen, not only in the log: a typo in --session looked like a resume.
+            CliErrorReporter.warn("could not open the session (" + e.getMessage() + "); starting a new one. `"
+                                            + Cli.name() + " -c` resumes the latest here.");
         }
         ext.fire(new ExtensionEvent.SessionStart(session.sessionFile()));
         if (loadedSession) {
@@ -492,7 +497,14 @@ public final class AppBootstrap {
     static boolean openRequestedSession(Args args, PijotaSession session) throws IOException { // package-private for
                                                                                                // tests
         if (args.sessionPath() != null) {
-            session.load(args.sessionPath());
+            // A path is used exactly as given, a new one included: the transcript went to a fresh file elsewhere and
+            // the named one was never created. Anything else is an id or prefix, and one matching nothing is an error.
+            String spec = args.sessionPath();
+            Path named = Path.of(spec);
+            boolean looksLikePath = named.isAbsolute() || spec.contains("/") || spec.endsWith(".jsonl");
+            if (looksLikePath && !Files.exists(named))
+                System.err.println(Cli.name() + ": starting a new session at " + named);
+            session.load(looksLikePath ? named : session.resolveSession(spec));
             return true;
         }
         if (args.recoverSession()) {
