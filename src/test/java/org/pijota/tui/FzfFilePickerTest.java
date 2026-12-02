@@ -164,4 +164,10 @@ class FzfFilePickerTest {
         assertTrue(s.contains("bw"), "no theme means fzf's monochrome preset, not a broken flag: " + s);
     }
 
+    /** The prompt says what will be inserted: an @-reference, or Ctrl+T's plain path. */
+    @Test
+    void thePromptMatchesWhatIsInserted() {
+        assertTrue(FzfFilePicker.script(Path.of("/tmp/sel.txt"), null, true).contains("--prompt='@ '"));
+        assertTrue(FzfFilePicker.script(Path.of("/tmp/sel.txt"), null, false).contains("--prompt='path '"));
+    }
 }

@@ -58,6 +58,14 @@ final class FzfFilePicker {
      * {@code theme} colours the picker to match the session; see {@link FzfTheme}.
      */
     static String script(Path out, AnsiTheme theme) {
+        return script(out, theme, true);
+    }
+
+    /**
+     * As {@link #script(Path, AnsiTheme)}, prompting for what will be inserted: {@code @} for a reference, {@code path}
+     * for Ctrl+T's plain path, which showed the {@code @} of a reference it was not going to insert.
+     */
+    static String script(Path out, AnsiTheme theme, boolean asReference) {
         // fzf filters the static list in-memory → no per-keystroke reload → no flicker. Re-root ONLY when the query
         // completes a directory (ends with /), e.g. `../` or `src/`: this reaches the real filesystem dir (including
         // parents above / outside the repo that the static list can't see) and fires at most once per directory hop.
@@ -70,8 +78,8 @@ final class FzfFilePicker {
         // --pointer/--marker: fzf's own default bar is a different mark from the one every pijota selector uses for
         // the cursor, so the picker read as another program's list. › is the same cursor as /model, /theme and
         // /sessions.
-        return "fzf --read0 --print0 --print-query --reverse --prompt='@ ' --no-multi --pointer='\u203a'"
-                                        + " --marker='\u25cf'" + " --color="
+        return "fzf --read0 --print0 --print-query --reverse --prompt='" + (asReference ? "@" : "path")
+                                        + " ' --no-multi --pointer='\u203a'" + " --marker='\u25cf'" + " --color="
                                         + Util.shellQuote(FzfTheme.colorSpec(theme)) + " --bind tab:accept --bind "
                                         + Util.shellQuote("start:reload:" + listCommand()) + " --bind "
                                         + Util.shellQuote("change:transform:" + reroot) + " > "
