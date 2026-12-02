@@ -146,7 +146,7 @@ public final class JobRegistry {
                 if (k != null && v != null) // ProcessBuilder's environment map NPEs on a null key/value
                     pb.environment().put(k, v);
             });
-        Process process = pb.start();
+        Process process = ProcessRunner.startTracked(pb, true);
         // A background job gets no input: close the child's stdin so a command that reads it (cat, an interactive
         // tool) can't block forever, which would also leave the drain thread stuck and the job "running" for good.
         try {
@@ -345,8 +345,7 @@ public final class JobRegistry {
                 job.killed = true; // a forced kill is intentional, don't report it as a natural completion
                 ProcessRunner.killTree(job.process);
             } else {
-                job.process.descendants().forEach(ProcessHandle::destroy);
-                job.process.destroy();
+                ProcessRunner.signalTree(job.process);
             }
         }
         return true;

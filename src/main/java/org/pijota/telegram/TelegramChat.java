@@ -30,20 +30,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-/**
- * One Telegram chat bound to one {@link PijotaSession}. The chat <em>is</em> the conversation. Translates the agent's
- * {@link AgentEvent} stream into chat messages and feeds the chat's text/button input back into the session. The
- * agent's answer is streamed by editing a single message (throttled, since Telegram rate-limits edits) and then
- * finalized, splitting across messages if it exceeds Telegram's length cap.
- *
- * <p>
- * Threading: {@link #onText}/{@link #onCallback} run on the frontend's poll thread; {@link #onEvent} runs on the
- * agent's streaming thread. The few shared fields are {@code volatile}; a chat only has one turn in flight at a time.
- */
-public final class TelegramChat implements ChatHandler {
+public final class TelegramChat implements ChatHandler, AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(TelegramChat.class);
     private static final int MAX_MESSAGE_LEN = 4096; // Telegram's hard limit
     private static final long EDIT_INTERVAL_MS = 1500; // don't edit the streamed message faster than this
@@ -97,6 +88,7 @@ public final class TelegramChat implements ChatHandler {
     private final TelegramApi tg;
     private final SettingsManager settings; // resolves API keys when /model switches the model
     private final TelegramUiContext ui;
+    private final Consumer<AgentEvent> eventListener = this::onEvent;
 
     private volatile Long streamMessageId; // the message we keep editing while the answer streams in
     private volatile String lastSentText = "";
@@ -110,7 +102,13 @@ public final class TelegramChat implements ChatHandler {
         this.tg = tg;
         this.settings = settings;
         this.ui = new TelegramUiContext(chatId, tg);
-        session.addEventListener(this::onEvent);
+        session.addEventListener(eventListener);
+    }
+
+    @Override
+    public void close() {
+        session.removeEventListener(eventListener);
+        ui.cancelPending();
     }
 
     public TelegramUiContext ui() {

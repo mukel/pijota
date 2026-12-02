@@ -15,6 +15,7 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -23,21 +24,117 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public final class ProcessRunner {
     private static final Logger log = LoggerFactory.getLogger(ProcessRunner.class);
     private static final Duration KILL_GRACE = Duration.ofMillis(300);
+    private static final Duration POLL_INTERVAL = Duration.ofMillis(25);
     private static final Duration GOBBLER_JOIN = Duration.ofMinutes(5);
+    private static final Duration UNGROUPED_READER_JOIN = Duration.ofSeconds(2);
     /** The platform's bit bucket, for a captured child that has nothing to read. */
     private static final File NULL_DEVICE = new File(Platform.isWindows() ? "NUL" : "/dev/null");
+    private static final Path SETSID_BIN = Platform.isWindows() ? null : Executables.find("setsid");
+    private static final Path PERL_BIN = (SETSID_BIN == null && !Platform.isWindows())
+                                    ? Executables.find("perl")
+                                    : null;
+    private static final Path KILL_BIN = Platform.isWindows() ? null : Executables.find("kill");
+
+    private record TrackedProcess(ProcessHandle handle, boolean processGroup) {
+    }
+
+    /**
+     * Every live process pijota started, so that none outlives a signal. Detached processes stay registered until they
+     * actually exit; tracked process-group leaders ensure {@link #killTree} and {@link #signalTree} reach
+     * grandchildren.
+     */
+    private static final Map<Long, TrackedProcess> LIVE = new ConcurrentHashMap<>();
+
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(ProcessRunner::killLiveChildren, "pijota-children-shutdown"));
+    }
+
+    /**
+     * Starts {@code builder} (optionally inside its own OS process group on Unix) and registers it with the shutdown
+     * hook. For long-lived child launchers outside {@link #run()}.
+     */
+    public static Process startTracked(ProcessBuilder builder, boolean isolateGroup) throws IOException {
+        Path workDir = builder.directory() != null ? builder.directory().toPath() : null;
+        boolean pathOverridden = !Objects.equals(System.getenv("PATH"), builder.environment().get("PATH"));
+        boolean grouped = isolateGroup && wrapForProcessGroup(builder, workDir, pathOverridden);
+        Process p = builder.start();
+        track(p, grouped);
+        return p;
+    }
+
+    private static void track(Process process, boolean grouped) {
+        var handle = process.toHandle();
+        long pid = handle.pid();
+        LIVE.put(pid, new TrackedProcess(handle, grouped));
+        process.onExit().thenRun(() -> LIVE.remove(pid));
+    }
+
+    private static boolean isProcessGroup(long pid) {
+        var tracked = LIVE.get(pid);
+        return tracked != null && tracked.processGroup();
+    }
+
+    private record ShutdownTarget(ProcessHandle root, boolean processGroup, List<ProcessHandle> descendants) {
+        boolean anyAlive() {
+            if (root.isAlive())
+                return true;
+            for (var d : descendants)
+                if (d.isAlive())
+                    return true;
+            return processGroup && signalProcessGroup(root.pid(), "0");
+        }
+    }
+
+    /** Ends every process this JVM started that is still running. Called once, from the shutdown hook. */
+    static void killLiveChildren() {
+        var targets = new ArrayList<ShutdownTarget>();
+        for (var tracked : LIVE.values()) {
+            var root = tracked.handle();
+            if (!root.isAlive() && !tracked.processGroup())
+                continue;
+            var descendants = new ArrayList<ProcessHandle>();
+            try {
+                root.descendants().forEach(descendants::add);
+            } catch (RuntimeException ignored) {}
+            descendants.sort(Comparator.comparingLong(ProcessHandle::pid).reversed());
+            targets.add(new ShutdownTarget(root, tracked.processGroup(), descendants));
+        }
+        if (targets.isEmpty())
+            return;
+
+        for (var t : targets) {
+            for (var d : t.descendants())
+                destroy(d);
+            destroy(t.root());
+            if (t.processGroup())
+                signalProcessGroup(t.root().pid(), "TERM");
+        }
+
+        if (!waitGrace(() -> targets.stream().noneMatch(ShutdownTarget::anyAlive))) {
+            for (var t : targets) {
+                for (var d : t.descendants())
+                    destroyForcibly(d);
+                destroyForcibly(t.root());
+                if (t.processGroup())
+                    signalProcessGroup(t.root().pid(), "KILL");
+            }
+        }
+    }
 
     private final List<String> command;
     private Path workDir;
@@ -199,10 +296,16 @@ public final class ProcessRunner {
 
     // -- execution modes --
 
+    private record Started(Process process, boolean grouped) {
+    }
+
     public Result run() throws IOException {
         validate();
-        Process process = startProcess();
+        var started = startProcess(!inheritIO);
+        Process process = started.process();
+        boolean grouped = started.grouped();
         setOnStart(process);
+        var fallbackWatch = grouped ? null : new UngroupedWatch(process);
 
         var stdoutCapture = new CaptureBuffer(maxOutputBytes);
         var stderrCapture = new CaptureBuffer(maxOutputBytes);
@@ -267,15 +370,29 @@ public final class ProcessRunner {
                 aborted.set(true);
                 if (stdinThread != null)
                     stdinThread.interrupt();
-                joinThread(stdoutThreadRef.get(), GOBBLER_JOIN);
-                joinThread(stderrThreadRef.get(), GOBBLER_JOIN);
-                joinThread(discardThreadRef.get(), GOBBLER_JOIN);
+                // First, before the readers are joined: a child the command walked away from shares the process group
+                // and still holds the output pipes, so waiting for readers first would block for as long as the
+                // abandoned child runs.
+                if (grouped) {
+                    reapProcessGroup(process.pid());
+                    joinThread(stdoutThreadRef.get(), GOBBLER_JOIN);
+                    joinThread(stderrThreadRef.get(), GOBBLER_JOIN);
+                    joinThread(discardThreadRef.get(), GOBBLER_JOIN);
+                } else {
+                    if (fallbackWatch != null)
+                        fallbackWatch.reap();
+                    if (process.isAlive())
+                        killTree(process);
+                    joinUngroupedReaders(process, stdoutThreadRef.get(), stderrThreadRef.get(), discardThreadRef.get());
+                }
                 closeQuietly(process.getOutputStream());
                 if (process.isAlive()) {
                     killTree(process);
                     process.destroyForcibly();
                 }
             }
+            if (fallbackWatch != null)
+                fallbackWatch.close();
         }
 
         int exitCode = process.isAlive() ? -1 : process.exitValue();
@@ -312,7 +429,7 @@ public final class ProcessRunner {
     public int runInteractive() throws IOException {
         validate();
         inheritIO = true;
-        Process process = startProcess();
+        Process process = startProcess(false).process();
         setOnStart(process);
         try {
             int exitCode = process.waitFor();
@@ -338,26 +455,108 @@ public final class ProcessRunner {
         return run().stdout();
     }
 
-    // -- process tree killing (ProcessHandle-based, bullet-proof) --
+    // -- process tree & process-group killing --
+
+    /** Sends a graceful {@code SIGTERM} to the process, its descendants, and (if isolated) its OS process group. */
+    public static void signalTree(Process process) {
+        if (process == null)
+            return;
+        var self = process.toHandle();
+        try {
+            self.descendants().forEach(ProcessRunner::destroy);
+        } catch (RuntimeException ignored) {}
+        destroy(self);
+        if (isProcessGroup(self.pid()))
+            signalProcessGroup(self.pid(), "TERM");
+    }
 
     public static void killTree(Process process) {
         if (process == null)
             return;
+        var self = process.toHandle();
+        long pid = self.pid();
+        boolean grouped = isProcessGroup(pid);
         var handles = new ArrayList<ProcessHandle>();
-        process.descendants().forEach(handles::add);
+        try {
+            self.descendants().forEach(handles::add);
+        } catch (RuntimeException ignored) {}
         handles.sort(Comparator.comparingLong(ProcessHandle::pid).reversed());
         for (var h : handles)
             destroy(h);
-        destroy(process.toHandle());
-        waitForExit(process.toHandle(), KILL_GRACE);
-        for (var h : handles)
-            destroyForcibly(h);
-        destroyForcibly(process.toHandle());
+        destroy(self);
+        if (grouped)
+            signalProcessGroup(pid, "TERM");
+        if (!waitGrace(() -> !self.isAlive() && handles.stream().noneMatch(ProcessHandle::isAlive)
+                                        && (!grouped || !signalProcessGroup(pid, "0")))) {
+            for (var h : handles)
+                destroyForcibly(h);
+            destroyForcibly(self);
+            if (grouped)
+                signalProcessGroup(pid, "KILL");
+        }
     }
 
     public static void abortIfAlive(Process process) {
         if (process != null && process.isAlive())
             killTree(process);
+    }
+
+    private static void reapProcessGroup(long pgid) {
+        if (!signalProcessGroup(pgid, "TERM"))
+            return;
+        if (!waitGrace(() -> !signalProcessGroup(pgid, "0")))
+            signalProcessGroup(pgid, "KILL");
+    }
+
+    private static boolean signalProcessGroup(long pgid, String signal) {
+        if (Platform.isWindows() || pgid <= 1)
+            return false;
+        boolean wasInterrupted = Thread.interrupted();
+        Process p = null;
+        try {
+            String killCmd = KILL_BIN != null ? KILL_BIN.toString() : "kill";
+            p = new ProcessBuilder(killCmd, "-" + signal, "-" + pgid).redirectInput(NULL_DEVICE)
+                                            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                                            .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            if (!p.waitFor(2, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return false;
+            }
+            return p.exitValue() == 0;
+        } catch (InterruptedException e) {
+            wasInterrupted = true;
+            if (p != null)
+                p.destroyForcibly();
+            return false;
+        } catch (IOException e) {
+            return false;
+        } finally {
+            if (wasInterrupted)
+                Thread.currentThread().interrupt();
+        }
+    }
+
+    private static boolean waitGrace(BooleanSupplier allDead) {
+        if (allDead.getAsBoolean())
+            return true;
+        boolean wasInterrupted = Thread.interrupted();
+        try {
+            long deadline = System.nanoTime() + KILL_GRACE.toNanos();
+            while (System.nanoTime() < deadline) {
+                if (allDead.getAsBoolean())
+                    return true;
+                try {
+                    Thread.sleep(POLL_INTERVAL.toMillis());
+                } catch (InterruptedException e) {
+                    wasInterrupted = true;
+                    break;
+                }
+            }
+            return allDead.getAsBoolean();
+        } finally {
+            if (wasInterrupted)
+                Thread.currentThread().interrupt();
+        }
     }
 
     private static void destroy(ProcessHandle h) {
@@ -374,19 +573,15 @@ public final class ProcessRunner {
         } catch (Exception ignored) {}
     }
 
-    private static void waitForExit(ProcessHandle h, Duration timeout) {
-        try {
-            h.onExit().get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-        } catch (Exception ignored) {}
-    }
-
     // -- internal helpers --
 
-    private Process startProcess() throws IOException {
+    private Started startProcess(boolean isolateGroup) throws IOException {
         var builder = new ProcessBuilder(command);
         if (workDir != null)
             builder.directory(workDir.toFile());
+        boolean pathOverridden = false;
         if (!environment.isEmpty()) {
+            pathOverridden = environment.containsKey("PATH");
             var env = builder.environment();
             for (var entry : environment.entrySet()) {
                 if (entry.getValue() == null)
@@ -408,7 +603,123 @@ public final class ProcessRunner {
             if (stdinFeeder == null)
                 builder.redirectInput(ProcessBuilder.Redirect.from(NULL_DEVICE));
         }
-        return builder.start();
+        boolean grouped = isolateGroup && wrapForProcessGroup(builder, workDir, pathOverridden);
+        Process p = builder.start();
+        track(p, grouped);
+        return new Started(p, grouped);
+    }
+
+    private static boolean wrapForProcessGroup(ProcessBuilder builder, Path workDir, boolean pathOverridden) {
+        if (Platform.isWindows() || (SETSID_BIN == null && PERL_BIN == null))
+            return false;
+        List<String> cmd = builder.command();
+        if (cmd == null || cmd.isEmpty() || !executableExists(cmd.get(0), workDir, pathOverridden))
+            return false;
+        builder.command(SETSID_BIN != null ? wrapWithSetsid(SETSID_BIN, cmd) : wrapWithPerl(PERL_BIN, cmd));
+        return true;
+    }
+
+    static List<String> wrapWithSetsid(Path setsidBin, List<String> cmd) {
+        var wrapped = new ArrayList<String>(cmd.size() + 2);
+        wrapped.add(setsidBin.toString());
+        wrapped.add("--");
+        wrapped.addAll(cmd);
+        return wrapped;
+    }
+
+    static List<String> wrapWithPerl(Path perlBin, List<String> cmd) {
+        var wrapped = new ArrayList<String>(cmd.size() + 6);
+        wrapped.add(perlBin.toString());
+        wrapped.add("-MPOSIX=setsid");
+        wrapped.add("-e");
+        // Indirect-object exec prevents Perl from invoking /bin/sh -c on a 1-arg command with metacharacters.
+        wrapped.add("POSIX::setsid(); exec { $ARGV[0] } @ARGV or exit 127");
+        wrapped.add("--");
+        wrapped.addAll(cmd);
+        return wrapped;
+    }
+
+    private static void joinUngroupedReaders(Process process, Thread stdoutT, Thread stderrT, Thread discardT) {
+        joinThread(stdoutT, UNGROUPED_READER_JOIN);
+        joinThread(stderrT, UNGROUPED_READER_JOIN);
+        joinThread(discardT, UNGROUPED_READER_JOIN);
+        if (isAlive(stdoutT) || isAlive(stderrT) || isAlive(discardT)) {
+            closeQuietly(process.getInputStream());
+            closeQuietly(process.getErrorStream());
+            var brief = Duration.ofMillis(500);
+            joinThread(stdoutT, brief);
+            joinThread(stderrT, brief);
+            joinThread(discardT, brief);
+        }
+    }
+
+    private static boolean isAlive(Thread t) {
+        return t != null && t.isAlive();
+    }
+
+    // shortcut: Windows lacks POSIX process groups in Java 21 without FFM/JNA; upgrade to Win32 Job Objects when
+    // bumping to JDK 22+.
+    private static final class UngroupedWatch implements AutoCloseable {
+        private static final Duration TIGHT_WINDOW = Duration.ofMillis(400);
+        private final Process root;
+        private final Map<Long, ProcessHandle> seen = new ConcurrentHashMap<>();
+        private final Thread sampler;
+
+        UngroupedWatch(Process root) {
+            this.root = root;
+            this.sampler = Thread.ofVirtual().name("pijota-descendants").start(this::sample);
+        }
+
+        private void sample() {
+            var rootHandle = root.toHandle();
+            long start = System.nanoTime();
+            while (root.isAlive()) {
+                record(rootHandle);
+                for (var h : List.copyOf(seen.values()))
+                    if (h.isAlive())
+                        record(h);
+                long delayMs = (System.nanoTime() - start < TIGHT_WINDOW.toNanos()) ? 10L : 50L;
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+            record(rootHandle);
+        }
+
+        private void record(ProcessHandle parent) {
+            try {
+                parent.descendants().forEach(h -> seen.putIfAbsent(h.pid(), h));
+            } catch (RuntimeException ignored) {}
+        }
+
+        void reap() {
+            if (seen.isEmpty())
+                return;
+            for (var h : seen.values())
+                destroy(h);
+            waitGrace(() -> seen.values().stream().noneMatch(ProcessHandle::isAlive));
+            for (var h : seen.values())
+                destroyForcibly(h);
+        }
+
+        @Override
+        public void close() {
+            sampler.interrupt();
+        }
+    }
+
+    private static boolean executableExists(String program, Path workDir, boolean pathOverridden) {
+        if (program == null || program.isBlank() || pathOverridden)
+            return false;
+        if (program.indexOf('/') >= 0 || program.indexOf(File.separatorChar) >= 0) {
+            Path p = Path.of(program);
+            if (!p.isAbsolute() && workDir != null)
+                p = workDir.resolve(p);
+            return Files.isRegularFile(p) && Files.isExecutable(p);
+        }
+        return Executables.find(program) != null;
     }
 
     private void setOnStart(Process p) {

@@ -11,6 +11,7 @@ import org.pijota.tools.Tool;
 import org.pijota.tools.ToolRegistry;
 import org.pijota.util.Cli;
 import org.pijota.util.ErrorUtil;
+import org.pijota.util.Platform;
 import org.pijota.util.ProcessRunner;
 
 import org.slf4j.Logger;
@@ -30,6 +31,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -72,6 +74,7 @@ public final class ExtensionRegistry {
     private Path projectDir;
     private Map<String, String> extensionFlags = Map.of();
     private Map<String, Object> extensionsConfig = Map.of(); // settings.json "extensions": {name: bool|string}
+    private final AtomicBoolean cleanedUp = new AtomicBoolean();
 
     public ExtensionRegistry() {}
 
@@ -109,8 +112,16 @@ public final class ExtensionRegistry {
             if (Files.isDirectory(path)) {
                 loadFromDirectory(path);
             } else if (path.getFileName().toString().endsWith(".jar")) {
+                if (Platform.isNativeImage()) {
+                    log.debug("Skipping runtime jar extension {} in native image", path);
+                    return false;
+                }
                 loadJarExtensions(path);
             } else if (path.getFileName().toString().endsWith(".class")) {
+                if (Platform.isNativeImage()) {
+                    log.debug("Skipping runtime class extension {} in native image", path);
+                    return false;
+                }
                 loadClassFile(path);
             } else {
                 return false;
@@ -526,6 +537,8 @@ public final class ExtensionRegistry {
     }
 
     public void cleanup() {
+        if (!cleanedUp.compareAndSet(false, true))
+            return;
         for (var ext : extensions) {
             try {
                 ext.onShutdown(runtime);

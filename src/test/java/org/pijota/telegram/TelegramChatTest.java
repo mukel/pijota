@@ -413,4 +413,19 @@ class TelegramChatTest {
                                         api.sent.getLast());
         assertTrue(ts.session().messages().stream().noneMatch(m -> m instanceof org.pijota.messages.Message.User));
     }
+
+    @Test
+    void closeDetachesSessionListener(@TempDir Path tmp) {
+        var api = new RecordingApi();
+        var ts = org.pijota.agent.TestSession.in(tmp).build();
+        var chat = new TelegramChat(1L, ts.session(), api, new SettingsManager(new AppConfig(), c -> {}));
+        chat.close();
+
+        ts.session().agentLoop().restoreMessages(List.of(new org.pijota.messages.Message.System("sys"),
+                                        new org.pijota.messages.Message.User("oldest"),
+                                        new org.pijota.messages.Message.User("old"),
+                                        new org.pijota.messages.Message.User("recent " + "x".repeat(100_000))));
+        assertTrue(ts.session().compact(""));
+        assertTrue(api.sent.isEmpty(), "closed TelegramChat must not receive session events: " + api.sent);
+    }
 }

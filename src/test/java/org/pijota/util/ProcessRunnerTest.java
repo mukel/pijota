@@ -1,6 +1,8 @@
 package org.pijota.util;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -218,6 +220,72 @@ class ProcessRunnerTest {
         assertTrue(pid.get() > 0);
     }
 
+    /**
+     * A command that starts something in the background and exits immediately must not leave it running:
+     * {@code ( long-job ) &} returns at once while the child keeps pipes open and outlives the shell. OS process-group
+     * isolation makes the reap deterministic without polling.
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void aChildLeftRunningWhenTheCommandEndsIsReaped() throws Exception {
+        Path witness = Files.createTempFile("pijota-reaped-", ".marker");
+        Files.delete(witness);
+        long start = System.nanoTime();
+        var result = ProcessRunner.command("/bin/sh", "-c",
+                                        "mkdir -p " + witness.getParent() + " && ( sleep 20; touch " + witness
+                                                                        + " ) & echo started")
+                                        .timeout(30, TimeUnit.SECONDS).run();
+        long tookMillis = (System.nanoTime() - start) / 1_000_000;
+        assertEquals(0, result.exitCode());
+        assertTrue(result.stdout().contains("started"), result.stdout());
+        // The child also held the output pipe: reaping happens before the readers are joined, or this call would block
+        // the whole 20 seconds waiting for output nobody was going to read.
+        assertTrue(tookMillis < 10_000, "the call waited " + tookMillis + "ms for a child it had abandoned");
+        Thread.sleep(300);
+        assertFalse(Files.exists(witness), "the backgrounded child was left running");
+    }
+
+    /** The same, seen from the process table: nothing carrying the command's marker survives the call. */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void aSurvivorIsNotLeftInTheProcessTable() throws Exception {
+        var marker = "PJQA_SURVIVOR_" + ProcessHandle.current().pid() + "_" + System.nanoTime();
+        var result = ProcessRunner.command("/bin/sh", "-c", "sh -c 'sleep 20; " + marker + "' & echo started")
+                                        .timeout(30, TimeUnit.SECONDS).run();
+        assertEquals(0, result.exitCode());
+        Thread.sleep(200);
+        var survivors = ProcessHandle.allProcesses()
+                                        .filter(h -> h.info().commandLine().map(c -> c.contains(marker)).orElse(false))
+                                        .toList();
+        survivors.forEach(ProcessHandle::destroyForcibly); // do not leak one out of a failing assertion
+        assertTrue(survivors.isEmpty(), "still running after the call: " + survivors.size());
+    }
+
+    /**
+     * The containment of last resort: a signal ends the JVM wherever it is, and whatever was being read or written does
+     * not get to run. What pijota started dies with it.
+     */
+    @Test
+    void theExitHookEndsEveryLiveChild() throws Exception {
+        var processRef = new AtomicReference<Process>();
+        var signal = new CompletableFuture<Void>();
+        var runner = ProcessRunner.command("/bin/sh", "-c", "echo up; sleep 30").onStart(processRef::set)
+                                        .onStdoutChunk(c -> {
+                                            if (c.contains("up"))
+                                                signal.complete(null);
+                                        }).detachSignal(signal).run();
+        assertTrue(runner.detached());
+        Process process = processRef.get();
+        try {
+            assertTrue(process.isAlive(), "fixture: the child should still be running");
+            ProcessRunner.killLiveChildren();
+            process.waitFor(5, TimeUnit.SECONDS);
+            assertFalse(process.isAlive(), "the child outlived the hook");
+        } finally {
+            ProcessRunner.killTree(process);
+        }
+    }
+
     @Test
     void killTreeWithNullIsSafe() {
         assertDoesNotThrow(() -> ProcessRunner.killTree(null));
@@ -431,5 +499,68 @@ class ProcessRunnerTest {
 
         assertFalse(chunks.toString().contains("\uFFFD"), "a character split between reads was mangled");
         assertTrue(result.stdout().equals(chunks.toString()), "the chunks reassemble to the output");
+    }
+
+    @Test
+    void missingCommandReportsCommandNotFound() {
+        var ex = assertThrows(IOException.class, () -> ProcessRunner.command("pijota-nonexistent-binary-99999").run());
+        assertTrue(ProcessRunner.isCommandNotFound(ex), "expected command-not-found IOException: " + ex.getMessage());
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void exitHookEndsTrackedProcessAndGrandchildrenIgnoringSigterm() throws Exception {
+        var marker = "PJ_SIGKILL_TEST_" + ProcessHandle.current().pid() + "_" + System.nanoTime();
+        Process p = ProcessRunner.startTracked(new ProcessBuilder("/bin/sh", "-c",
+                                        "trap '' TERM; sh -c 'trap \"\" TERM; sleep 20; " + marker
+                                                                        + "' & echo ready; wait"),
+                                        true);
+        try {
+            try (var in = p.getInputStream()) {
+                byte[] buf = new byte[64];
+                var seen = new StringBuilder();
+                while (!seen.toString().contains("ready")) {
+                    int n = in.read(buf);
+                    if (n < 0)
+                        break;
+                    seen.append(new String(buf, 0, n));
+                }
+            }
+            // Wait briefly for the subshell grandchild to appear in the process table.
+            for (int i = 0; i < 40 && ProcessHandle.allProcesses().noneMatch(h -> h.info().commandLine()
+                                            .map(c -> c.contains(marker)).orElse(false)); i++)
+                Thread.sleep(25);
+            ProcessRunner.killLiveChildren();
+            p.waitFor(5, TimeUnit.SECONDS);
+            assertFalse(p.isAlive(), "tracked root survived killLiveChildren");
+            Thread.sleep(100);
+            var survivors = ProcessHandle.allProcesses().filter(
+                                            h -> h.info().commandLine().map(c -> c.contains(marker)).orElse(false))
+                                            .toList();
+            survivors.forEach(ProcessHandle::destroyForcibly);
+            assertTrue(survivors.isEmpty(), "SIGTERM-ignoring grandchild survived killLiveChildren");
+        } finally {
+            ProcessRunner.killTree(p);
+        }
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void perlSetsidWrapperIsolatesProcessGroup() throws Exception {
+        Path perl = Executables.find("perl");
+        if (perl == null)
+            return;
+        var wrapped = ProcessRunner.wrapWithPerl(perl, List.of("/bin/sh", "-c", "echo $$ $(ps -o pgid= -p $$)"));
+        assertTrue(wrapped.stream().anyMatch(s -> s.contains("exec { $ARGV[0] } @ARGV")),
+                                        "must use indirect-object exec so shell metacharacters are not re-parsed");
+        Process p = new ProcessBuilder(wrapped).redirectErrorStream(true).start();
+        String out;
+        try (var in = p.getInputStream()) {
+            out = new String(in.readAllBytes()).strip();
+        }
+        assertEquals(0, p.waitFor());
+        String[] parts = out.split("\\s+");
+        assertEquals(2, parts.length, "unexpected output: " + out);
+        assertEquals(parts[0], parts[1], "expected Perl setsid wrapper to make pid == pgid: " + out);
     }
 }

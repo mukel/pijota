@@ -8,6 +8,7 @@ import org.pijota.telegram.TelegramChat;
 import org.pijota.telegram.TelegramClient;
 import org.pijota.telegram.TelegramFrontend;
 import org.pijota.util.Executables;
+import org.pijota.util.ProcessRunner;
 import org.pijota.util.QrTerminal;
 import org.pijota.web.WebServer;
 
@@ -262,17 +263,17 @@ final class RemoteControl {
             try {
                 // No drain thread yet: awaitTunnelUrl reads the stream itself, and two readers on one pipe deadlock
                 // (the drain's transferTo holds the stream monitor while the URL reader blocks waiting for it).
-                child = new ProcessBuilder(tunnel.command(port)).redirectErrorStream(true).start();
+                child = ProcessRunner.startTracked(new ProcessBuilder(tunnel.command(port)).redirectErrorStream(true),
+                                                true);
                 publicUrl = awaitTunnelUrl(child, tunnel, childOutput);
                 drainAsync(child.getInputStream()); // hand the pipe to the drain once the URL is captured
             } catch (Exception e) {
-                if (child != null)
-                    child.destroyForcibly();
+                ProcessRunner.killTree(child);
                 server.close();
                 return List.of(tunnel.cliName + " tunnel failed to start: " + e.getMessage());
             }
             if (publicUrl == null) {
-                child.destroyForcibly();
+                ProcessRunner.killTree(child);
                 server.close();
                 return tunnelFailure(tunnel, childOutput);
             }
@@ -289,8 +290,7 @@ final class RemoteControl {
         out.add("   /remote-control → re-show this link & QR, or stop.");
         Process c = child;
         activate(server.ui(), label, () -> {
-            if (c != null)
-                c.destroyForcibly(); // kill the foreground tunnel child so its mapping dies with pijota
+            ProcessRunner.killTree(c); // kill the foreground tunnel child so its mapping dies with pijota
             server.close();
         }, out);
         return out;
@@ -412,7 +412,7 @@ final class RemoteControl {
         out.add("   /remote-control → re-show this link & QR, or stop.");
         activate(chat.ui(), "telegram " + (username != null ? "@" + username : String.valueOf(allowed)), () -> {
             frontend.stop();
-            chat.ui().cancelPending(); // unblock any tool waiting on a tap/prompt so the turn can't hang
+            chat.close(); // detach session listener and unblock any tool waiting on a tap/prompt
         }, out);
         return out;
     }

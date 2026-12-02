@@ -27,8 +27,8 @@ final class LaunchedProcess {
         deleteLog(stderrLog); // a relaunch (process died) reuses this instance, don't orphan the previous log
         Path log = Files.createTempFile("pijota-browser-", ".log");
         this.stderrLog = log;
-        process = new ProcessBuilder(cmd).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(log.toFile())
-                                        .start();
+        var pb = new ProcessBuilder(cmd).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(log.toFile());
+        process = ProcessRunner.startTracked(pb, true);
         if (hookInstalled.compareAndSet(false, true))
             Runtime.getRuntime().addShutdownHook(new Thread(this::kill, "pijota-browser-shutdown"));
     }

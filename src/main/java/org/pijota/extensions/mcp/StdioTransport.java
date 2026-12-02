@@ -69,7 +69,7 @@ final class StdioTransport implements McpTransport {
         if (cwd != null)
             pb.directory(cwd.toFile());
         pb.environment().putAll(config.env());
-        return new StdioTransport(pb.start());
+        return new StdioTransport(ProcessRunner.startTracked(pb, true));
     }
 
     @Override
