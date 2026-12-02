@@ -27,6 +27,18 @@ record TreeEntryItem(String id, String parentId, String role, String content, St
         return INTERNAL_TYPES.contains(SessionCodec.entryType(entry));
     }
 
+    /**
+     * A tool's output, or a turn that only called tools: plumbing between the points a conversation can go back to, and
+     * listed in the picker as an unlabelled tool result or a bare "message". The tree printed above it counts them.
+     */
+    static boolean isStep(Map<String, Object> entry) {
+        if (!"message".equals(SessionCodec.entryType(entry)))
+            return false;
+        String role = SessionCodec.entryRole(entry), body = SessionCodec.entryContent(entry);
+        return "tool_result".equals(role) || "tool".equals(role)
+                                        || "assistant".equals(role) && (body == null || body.isBlank());
+    }
+
     static TreeEntryItem from(Map<String, Object> entry, boolean current) {
         String id = SessionCodec.entryId(entry) != null ? SessionCodec.entryId(entry) : "";
         String parentId = SessionCodec.parentId(entry);

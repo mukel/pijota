@@ -2106,7 +2106,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         var items = new ArrayList<TreeEntryItem>();
         for (var entry : entries) {
             String id = SessionCodec.entryId(entry);
-            if (id != null && !TreeEntryItem.isInternalMetadata(entry))
+            if (id != null && !TreeEntryItem.isInternalMetadata(entry) && !TreeEntryItem.isStep(entry))
                 items.add(TreeEntryItem.from(entry, id.equals(leaf)));
         }
         if (items.isEmpty())

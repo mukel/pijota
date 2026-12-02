@@ -57,4 +57,15 @@ class TreeEntryItemTest {
         assertEquals("user", item.titleText(), "no marker baked into the title; the selector draws it");
         assertTrue(item.selected(), "the current entry reports itself as selected");
     }
+
+    /** Tool output and tool-only turns are steps, not places to go back to; messages with words and compactions are. */
+    @Test
+    void toolStepsAreNotOffered() {
+        assertTrue(TreeEntryItem.isStep(Map.of("type", "message", "role", "tool_result", "content", "ok")));
+        assertTrue(TreeEntryItem.isStep(Map.of("type", "message", "role", "assistant", "content", "")));
+        assertFalse(TreeEntryItem.isStep(Map.of("type", "message", "role", "assistant", "content", "the answer")));
+        assertFalse(TreeEntryItem.isStep(Map.of("type", "message", "role", "user", "content", "fix it")));
+        assertFalse(TreeEntryItem.isStep(Map.of("type", "message", "role", "user")), "a user turn, text or not");
+        assertFalse(TreeEntryItem.isStep(Map.of("type", "compaction", "content", "")));
+    }
 }
