@@ -25,7 +25,6 @@ import org.pijota.tools.SlashCommandTool;
 import org.pijota.tools.Tool;
 import org.pijota.tools.ToolGlyphs;
 import org.pijota.tools.ToolLabels;
-import org.pijota.tools.WhoamiTool;
 import org.pijota.util.ErrorUtil;
 import org.pijota.util.Platform;
 import org.pijota.util.ProcessRunner;
@@ -453,7 +452,6 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         this.commandController = new TuiCommandController(this, commands);
         this.remoteControl = new RemoteControl(session, settings, extensionLinesSupplier,
                                         session.extensionRegistry()::slashCommands, this);
-        updateWhoamiTool();
         session.addEventListener(this::onEvent);
         seedPromptHistoryFromSession(); // resumed/--continue sessions: make prior prompts recall-able with up/down
     }
@@ -1895,7 +1893,6 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             session.switchModel(newProvider, newModel, key, contextWindow);
         else
             session.restoreModel(newProvider, newModel, key, contextWindow);
-        updateWhoamiTool();
     }
 
     private void restoreModelFromSession() {
@@ -1944,13 +1941,6 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             appendPlain(List.of(theme.styled("toolError", "cache check failed: " + e.getMessage())));
         }
         showSessionWarning();
-    }
-
-    private void updateWhoamiTool() {
-        var tool = session.tool("whoami").orElse(null);
-        if (tool instanceof WhoamiTool wt) {
-            wt.setModelInfo(provider, model);
-        }
     }
 
     void triggerCompaction(String instructions) {

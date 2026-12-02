@@ -124,7 +124,7 @@ class AppendOnlyTuiTest {
         assertEquals(ToolGlyphs.INSPECT, new GrepTool().glyph());
         assertEquals(ToolGlyphs.MUTATE, new WriteTool().glyph());
         assertEquals(ToolGlyphs.MUTATE, new EditTool().glyph());
-        assertNotEquals(ToolGlyphs.MUTATE, new WhoamiTool().glyph(),
+        assertNotEquals(ToolGlyphs.MUTATE, new WhoamiTool(() -> null, () -> null).glyph(),
                                         "a tool that declares no glyph must not be shown as having written to disk");
     }
 

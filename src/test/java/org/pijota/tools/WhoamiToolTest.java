@@ -15,27 +15,27 @@ class WhoamiToolTest {
 
     @Test
     void nameIsWhoami() {
-        var tool = new WhoamiTool();
+        var tool = unknownModel();
         assertEquals("whoami", tool.name());
     }
 
     @Test
     void descriptionIsNotEmpty() {
-        var tool = new WhoamiTool();
+        var tool = unknownModel();
         assertNotNull(tool.description());
         assertFalse(tool.description().isBlank());
     }
 
     @Test
     void schemaHasObjectType() {
-        var tool = new WhoamiTool();
+        var tool = unknownModel();
         var schema = tool.schema();
         assertEquals("object", schema.get("type"));
     }
 
     @Test
     void executeWithoutModelInfoReturnsError() {
-        var tool = new WhoamiTool();
+        var tool = unknownModel();
         var result = run(tool, Map.of(), "/cwd");
         assertTrue(result.isError());
         assertTrue(result.content().contains("not available"));
@@ -47,8 +47,7 @@ class WhoamiToolTest {
         try {
             ModelRegistry.KNOWN_MODELS = List.of(new ModelInfo("gpt-4o", "openai", "GPT-4o", 128_000));
 
-            var tool = new WhoamiTool();
-            tool.setModelInfo("openai", "gpt-4o");
+            var tool = new WhoamiTool(() -> "openai", () -> "gpt-4o");
             var result = run(tool, Map.of(), "/cwd");
 
             assertFalse(result.isError());
@@ -61,9 +60,26 @@ class WhoamiToolTest {
         }
     }
 
+    /**
+     * The model is read when asked, so a switch after the tool was built is what it reports. Pushed state reached the
+     * tool only from the terminal: a one-shot, the web UI, RPC and ACP all said "not available".
+     */
+    @Test
+    void theModelIsReadWhenAskedNotWhenBuilt() {
+        var model = new java.util.concurrent.atomic.AtomicReference<String>();
+        var tool = new WhoamiTool(() -> "deepseek", model::get);
+        model.set("deepseek-flash");
+        assertTrue(run(tool, Map.of(), "/cwd").content().contains("deepseek-flash"));
+    }
+
     @Test
     void defaultEnabledIsTrue() {
-        var tool = new WhoamiTool();
+        var tool = unknownModel();
         assertTrue(tool.defaultEnabled());
+    }
+
+    /** A tool with no model to report, for what does not depend on one. */
+    private static WhoamiTool unknownModel() {
+        return new WhoamiTool(() -> null, () -> null);
     }
 }

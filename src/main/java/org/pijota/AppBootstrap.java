@@ -139,7 +139,7 @@ public final class AppBootstrap {
 
         // Niche tool, opt-in (--whoami), gated through the same resolution as extensions.
         if (ext.isEnabled("whoami", false))
-            tools.registerBuiltin(new WhoamiTool());
+            tools.registerBuiltin(new WhoamiTool(llm::provider, llm::model));
 
         registerBuiltinExtensions(ext, parsedArgs, settings, jobRegistry, cwd);
         StartupTimer.mark("extensions registered");

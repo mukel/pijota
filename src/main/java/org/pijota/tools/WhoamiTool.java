@@ -5,16 +5,18 @@ import org.pijota.llm.ToolSchema;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 /** Answers which model is running, and how much context it has, so the model can size its own work. */
 public final class WhoamiTool implements Tool {
 
-    private volatile String currentModel;
-    private volatile String currentProvider;
+    /** Read when asked: state pushed by a frontend reached it only from the terminal, so every other one had none. */
+    private final Supplier<String> currentProvider;
+    private final Supplier<String> currentModel;
 
-    public void setModelInfo(String provider, String model) {
-        this.currentProvider = provider;
-        this.currentModel = model;
+    public WhoamiTool(Supplier<String> currentProvider, Supplier<String> currentModel) {
+        this.currentProvider = currentProvider;
+        this.currentModel = currentModel;
     }
 
     @Override
@@ -36,8 +38,8 @@ public final class WhoamiTool implements Tool {
     @Override
     public CompletableFuture<ToolResult> execute(String toolCallId, Args args, String sessionCwd) {
         return CompletableFuture.supplyAsync(() -> {
-            String model = currentModel;
-            String provider = currentProvider;
+            String model = currentModel.get();
+            String provider = currentProvider.get();
 
             if (model == null || provider == null) {
                 return ToolResult.error("Model information not available");

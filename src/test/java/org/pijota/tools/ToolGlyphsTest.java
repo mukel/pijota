@@ -86,8 +86,8 @@ class ToolGlyphsTest {
     /** A tool that declares nothing must not be shown as having written to disk. */
     @Test
     void theDefaultMarkClaimsNothingAboutDiskWrites() {
-        assertNotEquals(ToolGlyphs.MUTATE, new WhoamiTool().glyph());
-        assertTrue(LANGUAGE.contains(new WhoamiTool().glyph()));
+        assertNotEquals(ToolGlyphs.MUTATE, new WhoamiTool(() -> null, () -> null).glyph());
+        assertTrue(LANGUAGE.contains(new WhoamiTool(() -> null, () -> null).glyph()));
     }
 
     /**
