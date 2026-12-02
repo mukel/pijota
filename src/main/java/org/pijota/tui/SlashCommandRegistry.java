@@ -27,11 +27,10 @@ final class SlashCommandRegistry {
                                     new CompletionItem("/name <name>", "Set session display name"),
                                     new CompletionItem("/context", "Show token usage breakdown"),
                                     new CompletionItem("/usage", "Show cumulative tokens and cost"),
-                                    new CompletionItem("/dequeue", "Restore queued follow-up to editor"),
                                     // Listed because the people who need it most are exactly the ones the advertised
                                     // shortcut fails for: inside tmux, Ctrl+B is tmux's own prefix.
                                     new CompletionItem("/bg", "Move the running tool to the background"),
-                                    new CompletionItem("/undo", "Edit previous message"),
+                                    new CompletionItem("/undo", "Take back a queued message, else the previous one"),
                                     new CompletionItem("/copy", "Copy last assistant response"),
                                     new CompletionItem("/new", "Start a new session"),
                                     new CompletionItem("/hotkeys", "Show keyboard shortcuts"),
@@ -43,7 +42,7 @@ final class SlashCommandRegistry {
                                     new CompletionItem("/fork [message]", "Fork a new session from a previous message"),
                                     new CompletionItem("/remote-control",
                                                                     "Control this session from your phone/browser"),
-                                    new CompletionItem("/skills [name]", "List available skills"),
+                                    new CompletionItem("/skills", "List available skills"),
                                     new CompletionItem("/quit", "Exit pijota"));
 
     private final List<CompletionItem> commands;
@@ -54,10 +53,10 @@ final class SlashCommandRegistry {
 
     public SlashCommandRegistry(List<SlashCommand> extensionCommands) {
         var list = new ArrayList<CompletionItem>(BUILTIN_COMMANDS);
-        var builtinNames = BUILTIN_COMMANDS.stream().map(CompletionItem::name).collect(toSet());
+        var builtinNames = BUILTIN_COMMANDS.stream().map(c -> commandToken(c.name())).collect(toSet());
         for (var ext : extensionCommands) {
             // A built-in with the same name (e.g. the terminal-native /model) takes precedence here; skip the
-            // generic duplicate so completion lists it once.
+            // generic duplicate so completion lists it once. By the command alone: "/fork [message]" is /fork.
             if (!builtinNames.contains("/" + ext.name())) {
                 String name = "/" + ext.name();
                 if (ext.argumentHint() != null && !ext.argumentHint().isBlank())
@@ -76,7 +75,7 @@ final class SlashCommandRegistry {
         var out = new ArrayList<String>();
         out.add("pijota commands");
         appendGroup(out, "chat", "/help", "/model", "/settings", "/compact", "/branch-summary", "/context", "/usage",
-                                        "/dequeue", "/bg", "/skills");
+                                        "/bg", "/skills");
         appendGroup(out, "session", "/sessions", "/save", "/load", "/export", "/import", "/name", "/new", "/delete");
         appendGroup(out, "workspace", "/tree", "/fork", "/undo", "/copy", "/theme");
         appendGroup(out, "remote", "/remote-control");

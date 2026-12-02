@@ -17,8 +17,7 @@ Prompt templates become commands too, one per `.md` file: see
 | `/branch-summary` | summarise the current branch into context |
 | `/context` | token usage by category |
 | `/usage` | cumulative tokens and cost |
-| `/dequeue` | put a queued follow-up back in the editor |
-| `/skills [name]` | list skills |
+| `/skills` | list skills |
 | `/prompts` | list prompt templates |
 
 ## Session
@@ -40,7 +39,7 @@ Prompt templates become commands too, one per `.md` file: see
 |---|---|
 | `/tree` | browse the conversation tree and jump |
 | `/fork [message]` | fork from an earlier message |
-| `/undo` | edit the previous message |
+| `/undo` | take back a queued message into the editor, else the previous one (also `/dequeue`) |
 | `/copy` | copy the last response; over SSH, through the terminal (OSC 52) |
 | `/theme` | list or switch themes |
 | `/jobs` | every running process with an id, `in turn` or `background` |

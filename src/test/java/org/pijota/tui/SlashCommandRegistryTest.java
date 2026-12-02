@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -161,4 +162,16 @@ class SlashCommandRegistryTest {
         assertEquals(1, columns.size(), "descriptions start in " + columns.size() + " different columns: " + columns);
     }
 
+    /**
+     * An extension command with the name of a built-in listed with an argument hint ("/fork [message]") is the same
+     * command, so it is listed once. Compared by whole name, "/skills [name]" and "/skills" were two identical rows.
+     */
+    @Test
+    void anExtensionCommandNamedLikeAHintedBuiltinIsListedOnce() {
+        var reg = new SlashCommandRegistry(List.of(
+                                        new org.pijota.modes.SlashCommand("fork", "fork", List.of(), ignored -> {}),
+                                        new org.pijota.modes.SlashCommand("skills", "list", List.of(), ignored -> {})));
+        assertEquals(1, reg.completeWithDescriptions("/fork").size(), "/fork");
+        assertEquals(1, reg.completeWithDescriptions("/skills").size(), "/skills");
+    }
 }
