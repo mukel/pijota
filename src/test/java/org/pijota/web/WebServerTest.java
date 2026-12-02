@@ -804,6 +804,28 @@ class WebServerTest {
                                         () -> assertTrue(page.contains("bottom: calc(100% + 12px + var(--composer-top-inset));")));
     }
 
+    /**
+     * The slash menu is the one piece of the page a keyboard-only or screen-reader user needs before anything else is
+     * visible: typing "/" opens a list that must announce itself, its rows, and which row is selected. It was a plain
+     * div of divs, which reads as one undifferentiated block of text.
+     */
+    @Test
+    void theSlashMenuAnnouncesItselfAndItsSelection() throws IOException {
+        String page = webPage();
+
+        assertAll(() -> assertTrue(page.contains("role=\"listbox\" aria-label=\"Slash commands\""),
+                                        "the menu is a listbox with a name"),
+                                        () -> assertTrue(page.contains("role=\"combobox\" aria-autocomplete=\"list\""),
+                                                                        "the input is the controlling combo box"),
+                                        () -> assertTrue(page.contains("aria-controls=\"slash\""),
+                                                                        "and says which list it controls"),
+                                        () -> assertTrue(page.contains("it.setAttribute(\"role\", \"option\")"),
+                                                                        "each row is an option"),
+                                        () -> assertTrue(page.contains("aria-selected"), "the selected row is marked"),
+                                        () -> assertTrue(page.contains("aria-activedescendant"),
+                                                                        "and the input points at it"));
+    }
+
     private static String webPage() throws IOException {
         return Files.readString(Path.of("src/main/resources/web/index.html"), StandardCharsets.UTF_8);
     }

@@ -345,7 +345,7 @@
   @keyframes slashIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { .slashmenu.show { animation: none; } }
   .slashmenu .item { padding: 8px 14px; cursor: pointer; display: flex; flex-wrap: nowrap; gap: 12px; align-items: baseline; }
-  .slashmenu .item.sel, .slashmenu .item:hover { background: var(--accent-soft); }
+  .slashmenu .item[aria-selected="true"], .slashmenu .item:hover { background: var(--accent-soft); }
   /* the command stays whole on one line; the description takes the rest and ellipsizes (min-width:0 lets a flex item
      shrink below its content so the ellipsis actually kicks in instead of overflowing on a narrow phone) */
   .slashmenu .item .cmd { flex: none; font-family: var(--mono); color: var(--accent); font-size: 13px; white-space: nowrap; }
@@ -490,9 +490,9 @@
     <div class="attachments" id="attachments"></div>
     <div class="inner">
       <button class="scrollbtn" id="scrollbtn" title="Scroll to latest" aria-label="Scroll to latest">↓</button>
-      <div class="slashmenu" id="slash"></div>
+      <div class="slashmenu" id="slash" role="listbox" aria-label="Slash commands"></div>
       <div class="draft">
-        <textarea id="input" placeholder="Message pijota…" rows="1" aria-label="Message pijota"></textarea>
+        <textarea id="input" placeholder="Message pijota…" rows="1" aria-label="Message pijota" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="slash"></textarea>
         <!-- the --suggest extension's next-message offer, layered over the empty draft; Tab (or a tap) accepts it -->
         <button type="button" class="ghost" id="ghost" tabindex="-1" hidden><span class="text"></span><span class="key"></span></button>
       </div>
@@ -1265,7 +1265,10 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!menuItems.length) return hideMenu();
     menuSel = 0; slash.innerHTML = "";
     menuItems.forEach((c, i) => {
-      const it = document.createElement("div"); it.className = "item" + (i === 0 ? " sel" : "");
+      // A listbox option, not a focusable button: the textarea keeps focus and points at the selection through
+      // aria-activedescendant, which is what a screen reader follows while "/" is typed. selectMenuRow() marks it.
+      const it = document.createElement("div");
+      it.className = "item"; it.id = "slash-item-" + i; it.setAttribute("role", "option");
       it.innerHTML = '<span class="cmd"></span><span class="desc"></span>';
       it.querySelector(".cmd").textContent = c.name;
       it.querySelector(".desc").textContent = c.description || "";
@@ -1276,9 +1279,21 @@ window.addEventListener("DOMContentLoaded", () => {
       slash.appendChild(it);
     });
     slash.classList.add("show");
+    input.setAttribute("aria-expanded", "true");
+    selectMenuRow();
   }
-  function hideMenu() { slash.classList.remove("show"); menuItems = []; menuSel = -1; }
-  function moveSel(d) { menuSel = cycleSelection([...slash.children], menuSel, d); }
+  function hideMenu() {
+    slash.classList.remove("show"); menuItems = []; menuSel = -1;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  }
+  /** Mirrors the highlight the eye sees into the attributes a screen reader reads. */
+  function selectMenuRow() {
+    [...slash.children].forEach((el, i) => el.setAttribute("aria-selected", i === menuSel ? "true" : "false"));
+    if (menuSel >= 0) input.setAttribute("aria-activedescendant", "slash-item-" + menuSel);
+    else input.removeAttribute("aria-activedescendant");
+  }
+  function moveSel(d) { menuSel = cycleSelection([...slash.children], menuSel, d); selectMenuRow(); }
   function completeMenu(i) { input.value = menuItems[i].name + " "; hideMenu(); input.focus(); autoGrow(); }
 
   sendBtn.addEventListener("click", send); // always send (never Stop); posts immediately, even mid-stream
