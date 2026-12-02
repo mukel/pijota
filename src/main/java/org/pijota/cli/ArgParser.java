@@ -274,7 +274,7 @@ public final class ArgParser {
 
                                         EXAMPLES:
                                           %1$s                                   Start interactive mode
-                                          %1$s -m anthropic/claude-sonnet-4-20250514
+                                          %1$s -m anthropic/claude-opus-5-5      Use a specific model
                                           %1$s -p "explain this code"            Single-shot query
                                           echo "explain this code" | %1$s        Single-shot query from stdin
                                           %1$s -c                                Continue last session

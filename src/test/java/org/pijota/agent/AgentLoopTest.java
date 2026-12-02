@@ -909,11 +909,16 @@ class AgentLoopTest {
         var registry = new ToolRegistry();
         registry.register(TestTools.echoing("fake"));
         var agent = AgentLoop.builder(llm, registry, "/workspace").maxTurns(25).build();
+        var events = EventRecorder.capture(agent);
 
         var messages = agent.prompt("loop").get(2, TimeUnit.SECONDS);
 
         var last = (Message.Assistant) messages.get(messages.size() - 1);
         assertTrue(last.content().contains("Max turns"));
+        // And said: frontends show events, and print mode ended silently with exit 0.
+        assertTrue(events.stream().anyMatch(e -> e instanceof AgentEvent.Error err
+                                        && err.throwable().getMessage().contains("turn limit (25)")),
+                                        "no turn-limit error event");
     }
 
     @Test

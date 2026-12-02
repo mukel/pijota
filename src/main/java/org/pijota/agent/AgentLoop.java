@@ -699,6 +699,10 @@ public final class AgentLoop implements AgentContext {
         }
         if (maxTurns > 0 && turn > maxTurns) {
             history.add(new Message.Assistant("[Max turns (" + maxTurns + ") reached. Stopping.]", List.of(), null));
+            // Said, not only recorded: frontends show events, and a one-shot run printed nothing and exited 0, which a
+            // script reads as the work being done.
+            fireEvent(new AgentEvent.Error(new RuntimeException("stopped at the turn limit (" + maxTurns
+                                            + "); raise --max-turns to let it go on")));
             flushPendingCustomMessages();
             completeTurn(result, history.mutableSnapshot());
             return;

@@ -200,8 +200,13 @@ public final class Main {
         try (var b = AppBootstrap.bootstrap(parsedArgs)) {
             StartupTimer.mark("bootstrap returned");
 
-            if (parsedArgs.agent())
+            // The interactive frontends ready their extensions in the background (MCP connects take seconds); the
+            // headless ones send a prompt at once, so they wait for them first. Without it they had no MCP tools at
+            // all, and neither did any sub-agent (--agent).
+            if (parsedArgs.agent()) {
+                b.extensions().ready();
                 return HeadlessAgentRunner.run(b.llm(), b.extensions());
+            }
 
             if (parsedArgs.extensionFlags().containsKey("telegram"))
                 return runTelegram(b);
@@ -219,6 +224,7 @@ public final class Main {
             // can
             // speak to it.
             if (parsedArgs.outputMode() == Args.OutputMode.RPC) {
+                b.extensions().ready();
                 RpcMode.run(b.session()::prompt);
                 return 0;
             }
@@ -241,6 +247,7 @@ public final class Main {
                 String prompt = FileProcessor.processFileReferences(parsedArgs.fileArgs(), raw);
                 if (prompt == null || prompt.isBlank())
                     return CliErrorReporter.fatal("No prompt provided");
+                b.extensions().ready();
                 try {
                     return PrintMode.run(prompt, b.session(), parsedArgs.outputMode());
                 } finally {
