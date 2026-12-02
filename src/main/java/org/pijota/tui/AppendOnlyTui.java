@@ -1656,8 +1656,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     private void handleResize() {
         var snapshot = promptPresenter.decorate(promptEditor.snapshot());
-        if (logViewer.active())
-            logViewer.setViewport(fitViewerViewport(snapshot));
+        fitViewports(snapshot);
         terminalUi.resetPrompt(snapshot);
     }
 
@@ -2769,8 +2768,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         if (suspendDepth > 0 || SelfRespawn.isRespawnInProgress())
             return;
         var snapshot = promptPresenter.decorate(promptEditor.snapshot());
-        if (logViewer.active())
-            logViewer.setViewport(fitViewerViewport(snapshot));
+        fitViewports(snapshot);
         terminalUi.redrawPrompt(snapshot);
     }
 
@@ -2792,6 +2790,13 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         // region. Otherwise repaint just the tail row in place, no whole-region erase, so streaming never strobes.
         if (tail != null && !tail.isBlank())
             terminalUi.updateStreamTail(tail);
+    }
+
+    /** Sizes what scrolls inside the frame to the terminal: the log viewer to what is left, the pickers to a third. */
+    private void fitViewports(PromptSnapshot snapshot) {
+        if (logViewer.active())
+            logViewer.setViewport(fitViewerViewport(snapshot));
+        selectors.fitTo(terminal.getHeight());
     }
 
     /**

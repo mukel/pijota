@@ -6,7 +6,10 @@ import java.util.List;
 import java.util.function.Predicate;
 
 final class Selector<T extends SelectorItem> {
-    static final int MAX_VISIBLE = 5;
+    /** Fewest rows a list shows; also all a short terminal gets. */
+    static final int MIN_VISIBLE = 5;
+
+    private int maxVisible = MIN_VISIBLE;
 
     private List<T> allItems;
     private final List<Integer> visibleIndices = new ArrayList<>();
@@ -129,17 +132,22 @@ final class Selector<T extends SelectorItem> {
     void selectPageUp() {
         if (visibleIndices.isEmpty())
             return;
-        selected = Math.max(0, selected - MAX_VISIBLE);
+        selected = Math.max(0, selected - maxVisible);
     }
 
     void selectPageDown() {
         if (visibleIndices.isEmpty())
             return;
-        selected = Math.min(visibleIndices.size() - 1, selected + MAX_VISIBLE);
+        selected = Math.min(visibleIndices.size() - 1, selected + maxVisible);
+    }
+
+    /** Sized to the terminal: a third of its rows, never fewer than {@link #MIN_VISIBLE}. */
+    void fitTo(int terminalHeight) {
+        maxVisible = Math.max(MIN_VISIBLE, terminalHeight / 3);
     }
 
     int visibleCount() {
-        return Math.min(MAX_VISIBLE, visibleIndices.size());
+        return Math.min(maxVisible, visibleIndices.size());
     }
 
     int total() {
@@ -151,11 +159,11 @@ final class Selector<T extends SelectorItem> {
     }
 
     int visibleStart() {
-        if (visibleIndices.size() <= MAX_VISIBLE)
+        if (visibleIndices.size() <= maxVisible)
             return 0;
-        int half = MAX_VISIBLE / 2;
+        int half = maxVisible / 2;
         int start = selected - half;
-        return Math.max(0, Math.min(start, visibleIndices.size() - MAX_VISIBLE));
+        return Math.max(0, Math.min(start, visibleIndices.size() - maxVisible));
     }
 
     T selectedItem() {

@@ -149,4 +149,18 @@ class SelectorTest {
 
         assertEquals("B", s.selectedItem().titleText());
     }
+
+    /** A list shows a third of the terminal, never fewer than five: a fixed five showed 5 of 52 at 36 rows. */
+    @Test
+    void aListUsesAThirdOfTheTerminal() {
+        var items = new java.util.ArrayList<SelectorItem>();
+        for (int i = 0; i < 52; i++)
+            items.add(item("cmd" + i, "cmd" + i));
+        var s = new Selector<>(items);
+        s.activate("");
+        s.fitTo(36);
+        assertEquals(12, s.visibleCount());
+        s.fitTo(12);
+        assertEquals(Selector.MIN_VISIBLE, s.visibleCount(), "a short terminal keeps the minimum");
+    }
 }

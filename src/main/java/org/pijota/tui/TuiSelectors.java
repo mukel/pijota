@@ -51,6 +51,11 @@ final class TuiSelectors {
         return regions;
     }
 
+    void fitTo(int terminalHeight) {
+        for (var binding : bindings.values())
+            binding.selector().fitTo(terminalHeight);
+    }
+
     boolean anyActive() {
         for (var binding : bindings.values())
             if (binding.selector().active())

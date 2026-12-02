@@ -5,7 +5,6 @@ import org.pijota.theme.AnsiTheme;
 import java.util.ArrayList;
 
 public final class SelectorRegion<T extends SelectorItem> implements PromptRegion.Custom {
-    private static final int MAX_VISIBLE = Selector.MAX_VISIBLE;
     private final Selector<T> selector;
 
     public SelectorRegion(Selector<T> selector) {
@@ -59,8 +58,8 @@ public final class SelectorRegion<T extends SelectorItem> implements PromptRegio
             }
         }
 
-        if (start + MAX_VISIBLE < total)
-            rows.add(theme.styled("dim", "  ↓ " + (total - start - MAX_VISIBLE) + " more below"));
+        if (end < total)
+            rows.add(theme.styled("dim", "  ↓ " + (total - end) + " more below"));
 
         rows.add(TuiCopy.footer(theme, width, (sel + 1) + "/" + total, hint));
         return Body.of(rows);
