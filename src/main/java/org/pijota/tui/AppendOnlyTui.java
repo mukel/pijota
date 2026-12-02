@@ -1301,11 +1301,11 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     private void handleCtrlC() {
         if (cancelAuthTaskIfActive())
             return;
-        // A draft is cleared first and the exit is not armed: two reflexive presses to "stop that" quit and lost it,
-        // and the only feedback talked about exiting. The next press, on an empty prompt, arms the exit.
+        // A draft is cleared first and the exit is not armed: two reflexive presses to "stop that" quit and lost it.
+        // Mid-turn it says what does stop the turn, since stopping it is usually what the press was for.
         if (!promptEditor.text().isEmpty()) {
             promptEditor.setText("");
-            setTransientStatus("draft cleared · Ctrl+C again to exit", EXIT_WINDOW_MS);
+            setTransientStatus(activity.isBusy() ? "draft cleared · Esc stops the turn" : "draft cleared", 2000);
             redrawPrompt();
             return;
         }
