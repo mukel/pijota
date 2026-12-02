@@ -504,7 +504,7 @@ public final class WebServer implements AutoCloseable {
                     broadcast("custom", Map.of("type", nz(c.customType()), "content", nz(c.content())));
             }
             case AgentEvent.Error(Throwable t) -> {
-                broadcast("agent_error", Map.of("message", ErrorUtil.message(t)));
+                broadcast("agent_error", Map.of("message", withHint(t)));
                 broadcast("turn", Map.of("busy", false)); // a failed turn fires Error, not TurnEnd, so clear the
                                                           // spinner
             }
@@ -521,6 +521,12 @@ public final class WebServer implements AutoCloseable {
                 // TurnStart/compaction internals/stream deltas have no distinct browser representation here
             }
         }
+    }
+
+    /** An error's message plus, when there is one, what the user can do about it. */
+    private String withHint(Throwable t) {
+        String hint = ErrorUtil.hint(t, session.llm().provider());
+        return hint.isBlank() ? ErrorUtil.message(t) : ErrorUtil.message(t) + " · " + hint;
     }
 
     /** Serializes the whole conversation so a freshly-connected (or reloaded) browser can render it. */

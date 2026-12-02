@@ -27,6 +27,19 @@ public final class CliErrorReporter {
         return 1;
     }
 
+    /**
+     * A failure the user can act on: its own message and what to do about it, with no "Pijota failed / Cause:" headline
+     * to read as a crash. The log still gets the stack, for when it is one after all.
+     */
+    public static int fatal(Throwable cause, String hint) {
+        String message = ErrorUtil.message(cause);
+        logger.error(message, cause);
+        System.err.println("Error: " + message);
+        if (hint != null && !hint.isBlank())
+            System.err.println(hint);
+        return 1;
+    }
+
     /** Logs and prints a concise fatal message. Returns a non-zero exit code. */
     public static int fatal(String message) {
         logger.error(message);

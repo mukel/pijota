@@ -37,6 +37,33 @@ public final class ErrorUtil {
         return truncate(sanitize(concise(message)));
     }
 
+    /** {@link #hint(Throwable, String, String)} for a frontend whose user signs in from a shell: {@code pj login}. */
+    public static String hint(Throwable t, String provider) {
+        return hint(t, provider, Cli.name() + " login");
+    }
+
+    /**
+     * What the user can do about this failure, or blank when there is nothing useful to add. One answer for every
+     * frontend, as {@link #message} is: only the terminal named the command that fixes a bad key, and the others showed
+     * the provider's raw text and stopped. {@code login} is how this frontend signs in ({@code /login} in the TUI).
+     */
+    public static String hint(Throwable t, String provider, String login) {
+        // message(), not getMessage(): a messageless ConnectException is described as "couldn't reach the model
+        // server (connection refused)", and that is the text the network branch below has to recognise.
+        String msg = message(t).toLowerCase(java.util.Locale.ROOT);
+        boolean auth = msg.contains("api key") || msg.contains("unauthorized") || msg.contains("authentication")
+                                        || msg.contains("invalid_api_key") || msg.contains("permission denied");
+        if (auth)
+            return "run `" + login + (provider == null || provider.isBlank() ? "" : " " + provider)
+                                            + "` to update the key";
+        if (msg.contains("insufficient_quota") || msg.contains("out of budget") || msg.contains("billing")
+                                        || msg.contains("available balance") || msg.contains("usage limit"))
+            return "the account is out of credit or over its plan limit; check the provider's billing page";
+        if (msg.contains("connection refused") || msg.contains("unknown host") || msg.contains("no route to host"))
+            return "check the network, and the provider's base URL if this is a local server";
+        return "";
+    }
+
     /**
      * Human-readable fallback for exceptions that arrive with no message. A bare class name like "ConnectException"
      * tells a user nothing. Common network failures (the model endpoint unreachable / slow / misnamed) get actionable

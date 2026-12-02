@@ -2444,14 +2444,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     private void onError(Throwable t) {
         closeAbandonedTools();
-        String msg = ErrorUtil.message(t);
-        appendPlain(List.of(theme.styled("toolError", "error: " + msg)));
-        // A bad credential is a dead end the user can fix in one command; say which one.
-        String lower = msg == null ? "" : msg.toLowerCase(Locale.ROOT);
-        if (lower.contains("api key") || lower.contains("unauthorized") || lower.contains("invalid_api_key")
-                                        || lower.contains("authentication"))
-            appendPlain(List.of(theme.styled("statusText",
-                                            "run /login " + session.llm().provider() + " to update the key")));
+        appendPlain(List.of(theme.styled("toolError", "error: " + ErrorUtil.message(t))));
+        String hint = ErrorUtil.hint(t, session.llm().provider(), "/login"); // signing in here needs no restart
+        if (!hint.isBlank())
+            appendPlain(List.of(theme.styled("statusText", hint)));
     }
 
     private void onEvent(AgentEvent event) {

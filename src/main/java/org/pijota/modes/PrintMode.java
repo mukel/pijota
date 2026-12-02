@@ -42,9 +42,9 @@ public final class PrintMode {
             Throwable cause = ErrorUtil.unwrap(e);
             if (cause instanceof InterruptedException)
                 return 1; // interrupted (e.g. Ctrl-C), exit quietly
-            return CliErrorReporter.fatal("Print mode failed", cause);
+            return CliErrorReporter.fatal(cause, ErrorUtil.hint(cause, session.llm().provider()));
         } catch (Exception e) {
-            return CliErrorReporter.fatal("Print mode failed", e);
+            return CliErrorReporter.fatal(e, ErrorUtil.hint(e, session.llm().provider()));
         }
     }
 

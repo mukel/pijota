@@ -270,4 +270,33 @@ class ErrorUtilTest {
         assertEquals("interrupted", ErrorUtil.message(new java.util.concurrent.CompletionException(
                                         new java.util.concurrent.CancellationException())));
     }
+
+    /**
+     * A bad credential is a dead end without the command that fixes it, and only the terminal said so. The hint is now
+     * one answer for every frontend, and it says nothing where nothing helps.
+     */
+    @Test
+    void theHintNamesTheFixForTheFailuresAUserCanFix() {
+        String auth = ErrorUtil.hint(new IllegalStateException("Authentication Fails, Your api key: *** is invalid"),
+                                        "deepseek");
+        assertTrue(auth.contains("login deepseek"), auth);
+        assertTrue(auth.contains("pj login deepseek"), "a command the user can type, named as installed: " + auth);
+        assertTrue(ErrorUtil.hint(new IllegalStateException("unauthorized"), "deepseek", "/login")
+                                        .contains("`/login deepseek`"), "the terminal signs in without a restart");
+
+        String noProvider = ErrorUtil.hint(new IllegalStateException("unauthorized"), null);
+        assertTrue(noProvider.contains("pj login") || noProvider.contains("API key"), noProvider);
+
+        String credit = ErrorUtil.hint(new IllegalStateException("insufficient_quota: out of budget"), "openai");
+        assertTrue(credit.contains("credit") || credit.contains("billing"), credit);
+
+        String network = ErrorUtil.hint(new ConnectException(), "deepseek");
+        assertTrue(network.contains("network") || network.contains("base URL"), network);
+
+        assertEquals("", ErrorUtil.hint(new IllegalStateException("something else entirely"), "deepseek"),
+                                        "no invented advice for the rest");
+        assertTrue(ErrorUtil.hint(new java.util.concurrent.CompletionException(
+                                        new IllegalStateException("invalid_api_key")), "x").contains("login x"),
+                                        "unwrapped like message()");
+    }
 }

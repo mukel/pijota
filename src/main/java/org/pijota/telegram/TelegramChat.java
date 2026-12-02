@@ -139,7 +139,8 @@ public final class TelegramChat implements ChatHandler {
         streamedProse = false;
         turnStartedAt = System.currentTimeMillis(); // the clock the footer reports starts at the reader's message
         session.prompt(text, attachments).exceptionally(t -> {
-            tg.sendMessage(chatId, "❌ " + ErrorUtil.message(t));
+            String hint = ErrorUtil.hint(t, session.llm().provider());
+            tg.sendMessage(chatId, "❌ " + ErrorUtil.message(t) + (hint.isBlank() ? "" : "\n" + hint));
             return List.of();
         });
     }
