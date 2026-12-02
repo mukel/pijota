@@ -76,6 +76,27 @@ class ToolResultLinesTest {
         assertEquals("└", AnsiStripper.strip(lines.get(lines.size() - 1)), visible(lines));
     }
 
+    /**
+     * Most tools hand their error message back as the summary too, so a failed read drew the same sentence three times:
+     * after the ✖, behind the │ rail, and after the └. The footer says how much came back; a sentence the body already
+     * carries is not that, so it is dropped and the block closes with a bare └.
+     */
+    @Test
+    void aFailedToolsSummaryIsNotRepeatedBelowItsBody() {
+        var msg = new Message.ToolResult("id", "read", "File not found: /cwd/nope.txt", true);
+        var view = org.pijota.tools.Tool.ToolResultView.of("File not found: /cwd/nope.txt");
+        var lines = compose(msg, view, 0);
+
+        assertEquals(1, visible(lines).split("File not found", -1).length - 1,
+                                        "the sentence appears once: " + visible(lines));
+        assertEquals("└", AnsiStripper.strip(lines.get(lines.size() - 1)), visible(lines));
+
+        // A summary that adds something (a count) is still shown.
+        var counted = compose(new Message.ToolResult("id", "grep", "line1\nline2", true),
+                                        org.pijota.tools.Tool.ToolResultView.of("2 matches"), 0);
+        assertEquals("└ 2 matches", AnsiStripper.strip(counted.get(counted.size() - 1)), visible(counted));
+    }
+
     /** A blank first line of error content used to render as a bare │: a rail with nothing on it. */
     @Test
     void aFailureBodyDoesNotOpenOrCloseOnAnEmptyRail() {

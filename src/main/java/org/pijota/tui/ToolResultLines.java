@@ -103,15 +103,13 @@ final class ToolResultLines {
                                             nameDetail + (meta.isEmpty() ? "" : dot + String.join(dot, meta)), theme,
                                             width);
             int beforeBody = lines.size();
-            lines.addAll(railedBody(errorBody(msg, rendered), theme, width));
+            var body = errorBody(msg, rendered);
+            lines.addAll(railedBody(body, theme, width));
             if (lines.size() > beforeBody) {
                 // The ✖ opened the block in place of ┌, so it still needs closing -- carrying how much came back,
                 // the same as a successful card. A bare └ read as a truncated render next to its neighbour's
                 // "└ 1 line · exit 0", and "how much output" is no less useful when the command failed.
-                String size = rendered != null && rendered.summary() != null && !rendered.summary().isBlank()
-                                                ? " " + theme.styled("commandMeta", rendered.summary())
-                                                : "";
-                lines.add(theme.styled("commandMeta", "└") + size);
+                lines.add(theme.styled("commandMeta", "└") + errorFooter(rendered, body, theme));
             }
         } else if (rendered != null && !rendered.body().isEmpty()) {
             // Tool with output: the tool's own glyph opens the block, the railed body follows, a dim └ closes it
@@ -304,6 +302,20 @@ final class ToolResultLines {
         var cut = new ArrayList<>(all.subList(0, ERROR_EXCERPT_LINES));
         cut.add("⋯ " + Util.count(all.size() - ERROR_EXCERPT_LINES, "more line", "more lines"));
         return cut;
+    }
+
+    /**
+     * The footer's metadata for a failed call, or blank when the body already says it: most tools return their error as
+     * the summary too, so a failed read said "File not found" behind the │ and again after the └.
+     */
+    private static String errorFooter(Tool.ToolResultView rendered, List<String> body, AnsiTheme theme) {
+        String summary = rendered == null ? null : rendered.summary();
+        if (summary == null || summary.isBlank())
+            return "";
+        String target = summary.strip();
+        if (body.stream().anyMatch(line -> line.strip().equals(target)))
+            return "";
+        return " " + theme.styled("commandMeta", summary);
     }
 
     private static List<String> trimBlankEdges(List<String> lines) {
