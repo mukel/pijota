@@ -570,10 +570,8 @@ public final class SessionManager {
         if (Files.exists(direct))
             return direct;
 
-        Path dir = sessionDirForCwd(cwd);
-        if (!Files.exists(dir))
-            throw new IOException("No sessions found for cwd");
-
+        // No sessions directory is just no match (listSessions is empty), answered like any other: a special case here
+        // said "No sessions found for cwd", naming neither what was looked for nor anything the user had done wrong.
         String prefix = spec.endsWith(".jsonl") ? spec.substring(0, spec.length() - 6) : spec;
         var matches = listSessions(cwd).stream().filter(
                                         path -> path.getFileName().toString().replace(".jsonl", "").startsWith(prefix))

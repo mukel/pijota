@@ -225,6 +225,23 @@ class SessionManagerTest {
         assertThrows(IOException.class, () -> manager.resolveSession("/workspace/project", "shared-"));
     }
 
+    /**
+     * Every "not found" answer names what was looked for. "/load nope" in a folder with no sessions replied "No
+     * sessions found for cwd", which never mentions "nope" and reads as a complaint about the working directory.
+     */
+    @Test
+    void aMissingSessionIsNamedInEveryNotFoundAnswer() throws Exception {
+        var manager = new SessionManager(tempDir);
+        // Nothing has been saved for this cwd, so there is no sessions directory to search.
+        var noDir = assertThrows(IOException.class, () -> manager.resolveSession("/workspace/untouched", "nope"));
+        assertTrue(noDir.getMessage().contains("nope"), noDir.getMessage());
+
+        // A directory that exists but holds no match.
+        manager.createSession("/workspace/project");
+        var noMatch = assertThrows(IOException.class, () -> manager.resolveSession("/workspace/project", "zzzz"));
+        assertTrue(noMatch.getMessage().contains("zzzz"), noMatch.getMessage());
+    }
+
     @Test
     void listSessionsReturnsEmptyWhenDirectoryMissing() {
         var manager = new SessionManager(tempDir);
