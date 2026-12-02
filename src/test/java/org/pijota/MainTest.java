@@ -184,4 +184,29 @@ class MainTest {
         assertFalse(Main.isSocket(file));
         assertFalse(Main.isSocket(dir.resolve("missing")));
     }
+
+    /**
+     * Print mode cannot run a command, and sent on, the model made one up ({@code pj -p "/usage"}). It says where
+     * commands run instead, and leaves a prompt that merely starts with a path to the model.
+     */
+    @Test
+    void printModeRefusesACommandAndLeavesSlashProseToTheModel() {
+        assertTrue(Main.commandRefusal("/usage").startsWith("/usage is a command"), Main.commandRefusal("/usage"));
+        assertNotNull(Main.commandRefusal("  /compact keep the plan"), "leading space, with arguments");
+        assertNull(Main.commandRefusal("/usr/bin is broken"), "a path is the model's");
+        assertNull(Main.commandRefusal("explain /usage"), "a mention is not an invocation");
+    }
+
+    /** A prompt template is a command print mode can run: it expands, as in the terminal, and is not refused. */
+    @Test
+    void printModeExpandsAPromptTemplate(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        var file = java.nio.file.Files.writeString(dir.resolve("review.md"), "Review $1 carefully");
+        var commands = List.of(new org.pijota.modes.SlashCommand("review", "", List.of(), ignored -> {}));
+        String expanded = Main.expandTemplate("/review src/Main.java", commands, List.of(file.toString()),
+                                        dir.toString());
+        assertEquals("Review src/Main.java carefully", expanded);
+        assertNull(Main.commandRefusal(expanded));
+        assertEquals("review this", Main.expandTemplate("review this", commands, List.of(file.toString()),
+                                        dir.toString()), "only an invocation, with its slash, expands");
+    }
 }

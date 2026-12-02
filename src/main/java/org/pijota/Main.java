@@ -13,8 +13,10 @@ import org.pijota.cli.FileProcessor;
 import org.pijota.cli.LicenseCommand;
 import org.pijota.config.OAuthLogin;
 import org.pijota.config.OAuthTokenStore;
+import org.pijota.config.ProjectTrust;
 import org.pijota.config.ProviderCatalog;
 import org.pijota.config.SettingsManager;
+import org.pijota.extensions.prompts.PromptTemplateLoader;
 import org.pijota.llm.ModelDisplay;
 import org.pijota.llm.ModelInfo;
 import org.pijota.llm.ModelRefresher;
@@ -23,6 +25,7 @@ import org.pijota.llm.SetupRequiredException;
 import org.pijota.messages.Message;
 import org.pijota.modes.PrintMode;
 import org.pijota.modes.RpcMode;
+import org.pijota.modes.SlashCommand;
 import org.pijota.telegram.TelegramChat;
 import org.pijota.telegram.TelegramClient;
 import org.pijota.telegram.TelegramFrontend;
@@ -219,6 +222,13 @@ public final class Main {
             // (`cat error.log | pj -p "what broke?"`). Reading stdin only when no prompt argument was given would
             // silently drop the piped content.
             String argPrompt = String.join(" ", parsedArgs.promptArgs());
+            // A command is what was typed, never piped data. A prompt template expands, as in every frontend; any
+            // other command has no UI to answer through here, and sent on, the model made one up (`pj -p "/usage"`).
+            argPrompt = expandTemplate(argPrompt, b.extensions().slashCommands(), parsedArgs.promptTemplatePaths(),
+                                            b.session().cwd());
+            String refusal = commandRefusal(argPrompt);
+            if (refusal != null)
+                return CliErrorReporter.fatal(refusal);
             String piped = pipedInput(argPrompt);
             String raw = piped.isBlank() ? argPrompt : argPrompt.isBlank() ? piped : piped + "\n\n" + argPrompt;
             String prompt = FileProcessor.processFileReferences(parsedArgs.fileArgs(), raw);
@@ -260,6 +270,32 @@ public final class Main {
             if (hint != null)
                 System.out.println(hint);
         }
+    }
+
+    /** The typed prompt with a prompt template it names expanded, as the terminal expands it; otherwise as typed. */
+    static String expandTemplate(String typed, List<SlashCommand> commands, List<String> templatePaths, String cwd) {
+        var command = typed.stripLeading().startsWith("/") ? SlashCommand.find(commands, typed) : null;
+        if (command == null)
+            return typed;
+        String[] parts = typed.strip().split("\\s+", 2);
+        for (var template : PromptTemplateLoader.load(cwd, templatePaths, ProjectTrust.isTrusted(cwd)))
+            if (template.name().equals(command.name()))
+                return PromptTemplateLoader.expand(template.content(),
+                                                PromptTemplateLoader.parseArgs(parts.length > 1 ? parts[1] : ""));
+        return typed;
+    }
+
+    /**
+     * Why print mode will not run a typed {@code /command}, or null for a prompt. Decided by shape, not by a list: the
+     * terminal's own commands (/usage, /context, ...) are registered nowhere a list could read. A second slash makes a
+     * path ({@code /usr/bin is broken}), which is the model's.
+     */
+    static String commandRefusal(String typed) {
+        String token = typed.strip().split("\\s+", 2)[0];
+        if (!token.startsWith("/") || token.indexOf('/', 1) >= 0)
+            return null;
+        return token + " is a command, and print mode only talks to the model: run it in the TUI, the web UI, "
+                                        + "Telegram or an editor (ACP).";
     }
 
     /**
