@@ -233,6 +233,7 @@ public final class ArgParser {
                                           --max-turns <n>           Max tool-call turns per prompt (0 = unlimited)
                                           --mode <mode>             Output mode: text, json, rpc
                                           --print, -p [prompt]      Non-interactive single-shot mode
+                                          @path                     Attach a file to the prompt: images, PDFs, audio as media, text inline
                                           --session, -s <id>        Session file path or partial UUID
                                           --continue, -c            Continue last session
                                           --recover                 Resume a session a self-rebuild interrupted
@@ -283,6 +284,7 @@ public final class ArgParser {
                                           %1$s -m anthropic/claude-opus-5-5      Use a specific model
                                           %1$s -p "explain this code"            Single-shot query
                                           echo "explain this code" | %1$s        Single-shot query from stdin
+                                          %1$s @shot.png "what is wrong here?"   Ask about an image
                                           %1$s -c                                Continue last session
                                           %1$s -r                                Pick session interactively
                                           %1$s --list-models openai              List OpenAI models

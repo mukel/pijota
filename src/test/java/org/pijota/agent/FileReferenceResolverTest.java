@@ -1,4 +1,6 @@
-package org.pijota.tui;
+package org.pijota.agent;
+
+import org.pijota.messages.Message;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -312,5 +314,23 @@ class FileReferenceResolverTest {
                 });
             }
         } catch (Exception ignored) {}
+    }
+
+    /** What the command line's {@code @file} refuses before a turn is spent on it. */
+    @Test
+    void saysWhyAFileCannotBeAttached(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("notes.md"), "# notes");
+        Files.write(dir.resolve("shot.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G'});
+        Files.write(dir.resolve("data.bin"), new byte[] {(byte) 0xC3, (byte) 0x28, 0, 1});
+        Files.write(dir.resolve("huge.png"), new byte[(int) Message.Attachment.MAX_BYTES + 1]);
+        Files.createDirectory(dir.resolve("src"));
+        var resolver = new FileReferenceResolver(dir);
+
+        assertNull(resolver.unattachable("notes.md"), "text is inlined");
+        assertNull(resolver.unattachable("shot.png"), "an image is attached");
+        assertEquals("no such file: nope.md", resolver.unattachable("nope.md"));
+        assertEquals("not a file: src", resolver.unattachable("src"));
+        assertTrue(resolver.unattachable("huge.png").contains("too large"));
+        assertTrue(resolver.unattachable("data.bin").contains("is not text"));
     }
 }

@@ -2,6 +2,7 @@ package org.pijota.tui;
 
 import org.pijota.agent.AgentEvent;
 import org.pijota.agent.ChildEnvironment;
+import org.pijota.agent.FileReferenceResolver;
 import org.pijota.agent.PijotaSession;
 import org.pijota.agent.SessionCodec;
 import org.pijota.config.PathDisplay;

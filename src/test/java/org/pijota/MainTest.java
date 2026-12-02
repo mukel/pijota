@@ -229,4 +229,21 @@ class MainTest {
         assertNull(new org.pijota.config.OAuthTokenStore().getAccessToken("openai-codex"));
         assertTrue(stdio.out().contains("Removed stored"), stdio.out());
     }
+
+    /** {@code @file} is checked before anything starts: a typo costs no turn, and the TUI never drops it in silence. */
+    @Test
+    void fileArgsAreCheckedBeforeAnythingStarts(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        Path notes = java.nio.file.Files.writeString(dir.resolve("notes.md"), "# notes");
+
+        Main.checkFileArgs(org.pijota.cli.ArgParser.parse(new String[] {"@" + notes, "summarise"}), false);
+        Main.checkFileArgs(org.pijota.cli.ArgParser.parse(new String[] {"-p", "@" + notes}), false);
+
+        var missing = assertThrows(org.pijota.cli.ArgParser.ParseException.class,
+                                        () -> Main.checkFileArgs(org.pijota.cli.ArgParser.parse(new String[] {
+                                                "@" + dir.resolve("nope.md"), "hi"}), false));
+        assertTrue(missing.getMessage().startsWith("no such file"), missing.getMessage());
+        var alone = assertThrows(org.pijota.cli.ArgParser.ParseException.class, () -> Main.checkFileArgs(
+                                        org.pijota.cli.ArgParser.parse(new String[] {"@" + notes}), false));
+        assertTrue(alone.getMessage().startsWith("@file goes with a prompt"), alone.getMessage());
+    }
 }

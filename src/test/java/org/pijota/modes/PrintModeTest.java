@@ -155,4 +155,18 @@ class PrintModeTest {
         int code = PrintMode.run("", session, Args.OutputMode.TEXT);
         assertEquals(0, code);
     }
+
+    /** An image named with {@code @file} reaches the model as an image, not as text it cannot read. */
+    @Test
+    void attachmentsReachTheUserTurn() {
+        var ts = TestSession.in(tmp).build();
+        ts.llm().enqueue(FauxLlm.Response.content("a cat"));
+        var image = new Message.Attachment("image/png", "iVBORw0KGgo=", "shot.png");
+
+        assertEquals(0, PrintMode.run("what is this?", List.of(image), ts.session(), Args.OutputMode.TEXT));
+
+        var user = ts.session().messages().stream().filter(m -> m instanceof Message.User).map(m -> (Message.User) m)
+                                        .findFirst().orElseThrow();
+        assertEquals(List.of(image), user.attachments());
+    }
 }

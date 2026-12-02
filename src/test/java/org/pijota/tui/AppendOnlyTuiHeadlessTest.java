@@ -1,5 +1,6 @@
 package org.pijota.tui;
 
+import org.pijota.agent.FileReferenceResolver;
 import org.pijota.agent.TestSession;
 import org.pijota.config.AppConfig;
 import org.pijota.config.SettingsManager;

@@ -2,7 +2,7 @@
 
 ## v0.2.3
 
-113 commits since v0.2.2: 81 fixes, 16 features. The themes: every provider is current and is
+114 commits since v0.2.2: 82 fixes, 16 features. The themes: every provider is current and is
 sent the thinking level you chose, a stream that is cut off is an error rather than a short
 answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
 frontends catch up with the terminal, and the web UI and terminal both get a quieter look.
@@ -120,6 +120,11 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
   and the run went on at the default level with exit 0; a typo such as `--readonyl` now stops
   the run instead of starting one with full write access. A value given to an option that takes
   none (`--no-session=1`) is an error too.
+- **`pj @shot.png "what is this?"` sends the image.** `@file` on the command line inlined text
+  only, so an image or PDF reached the model as a read error. It now attaches media as the
+  terminal does (images, PDFs, audio and video, with quoted paths and globs), inlines text, and
+  refuses a missing file, a directory or unreadable bytes before any turn is paid for. `@file`
+  with no prompt is refused rather than silently dropped, and a directory is no longer listed.
 - **The tests pass on macOS** (#2).
 
 ## v0.2.2

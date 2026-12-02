@@ -1,5 +1,6 @@
 package org.pijota.tui;
 
+import org.pijota.agent.FileReferenceResolver;
 import org.pijota.theme.AnsiTheme;
 
 import org.junit.jupiter.api.Test;

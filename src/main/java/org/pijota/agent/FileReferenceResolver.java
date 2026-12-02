@@ -1,9 +1,10 @@
-package org.pijota.tui;
+package org.pijota.agent;
 
-import org.pijota.agent.AttachmentMessages;
 import org.pijota.messages.Message;
 import org.pijota.modes.SyntaxHighlighter;
 
+import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -11,18 +12,18 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 
-final class FileReferenceResolver {
+public final class FileReferenceResolver {
     private final Path cwd;
 
-    FileReferenceResolver(Path cwd) {
+    public FileReferenceResolver(Path cwd) {
         this.cwd = cwd;
     }
 
     /** The result of expanding {@code @}-references: inlined text plus any image files pulled out as attachments. */
-    record Expansion(String text, List<Message.Attachment> attachments) {
+    public record Expansion(String text, List<Message.Attachment> attachments) {
     }
 
-    Expansion expand(String text) {
+    public Expansion expand(String text) {
         var attachments = new ArrayList<Message.Attachment>();
         var result = new StringBuilder();
         int i = 0;
@@ -91,11 +92,38 @@ final class FileReferenceResolver {
      * {@code "} escaped (apostrophes need none inside double quotes), when it contains whitespace or starts with a
      * quote; otherwise it's emitted bare. An inner {@code @} is harmless (only a boundary {@code @} triggers parsing).
      */
-    static String reference(String path) {
+    public static String reference(String path) {
         String p = path.contains("/") || path.contains("*") ? path : "./" + path;
         boolean quote = p.isEmpty() || p.charAt(0) == '"' || p.charAt(0) == '\''
                                         || p.chars().anyMatch(Character::isWhitespace);
         return quote ? "@\"" + p.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" : "@" + p;
+    }
+
+    /**
+     * Why {@code ref} cannot be attached, or null when it can: a missing file, something that is not a file, media too
+     * large to send, or bytes that are neither media nor text. Asked of the command line's {@code @file} before
+     * anything is sent, so a typo costs no turn and an unreadable file is never left in the prompt as a bare
+     * {@code @path}.
+     */
+    public String unattachable(String ref) {
+        Path file = resolveBase().resolve(stripHome(ref)).normalize();
+        if (!Files.exists(file))
+            return "no such file: " + ref;
+        if (!Files.isRegularFile(file))
+            return "not a file: " + ref;
+        try {
+            if (mediaMime(ref) != null)
+                return Files.size(file) > Message.Attachment.MAX_BYTES
+                                                ? ref + " is too large to attach (over " + Message.Attachment.MAX_BYTES
+                                                                                / (1024 * 1024) + " MB)"
+                                                : null;
+            Files.readString(file); // anything else is inlined, so it has to read as text
+            return null;
+        } catch (CharacterCodingException e) {
+            return ref + " is not text, an image, a PDF, audio or video";
+        } catch (IOException e) {
+            return "cannot read " + ref + ": " + e.getMessage();
+        }
     }
 
     /**

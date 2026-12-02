@@ -31,8 +31,14 @@ public final class PrintMode {
      *            other frontend fires.
      */
     public static int run(String prompt, PijotaSession session, Args.OutputMode outputMode) {
+        return run(prompt, List.of(), session, outputMode);
+    }
+
+    /** One turn on {@code prompt}, with {@code attachments} (the {@code @file} media) sent alongside it. */
+    public static int run(String prompt, List<Message.Attachment> attachments, PijotaSession session,
+                                    Args.OutputMode outputMode) {
         try {
-            var result = streamAndWait(prompt, session, outputMode);
+            var result = streamAndWait(prompt, attachments, session, outputMode);
             var agentLoop = session.agentLoop();
             if (outputMode == Args.OutputMode.JSON) {
                 printJson(result, agentLoop);
@@ -48,7 +54,8 @@ public final class PrintMode {
         }
     }
 
-    private static List<Message> streamAndWait(String prompt, PijotaSession session, Args.OutputMode outputMode)
+    private static List<Message> streamAndWait(String prompt, List<Message.Attachment> attachments,
+                                    PijotaSession session, Args.OutputMode outputMode)
                                     throws ExecutionException, InterruptedException {
         AgentLoop agentLoop = session.agentLoop();
         var lastContent = new AtomicReference<>("");
@@ -103,7 +110,8 @@ public final class PrintMode {
         agentLoop.addEventListener(listener);
 
         try {
-            var future = session.prompt(prompt); // the session persists the user turn; the loop alone does not
+            var future = session.prompt(prompt, attachments); // the session persists the user turn; the loop alone does
+                                                              // not
             future.whenComplete((result, error) -> {
                 if (error != null)
                     done.completeExceptionally(error);

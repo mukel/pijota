@@ -3,13 +3,13 @@ package org.pijota;
 import org.pijota.acp.AcpFileTool;
 import org.pijota.acp.AcpFrontend;
 import org.pijota.acp.AcpPermissionExtension;
+import org.pijota.agent.FileReferenceResolver;
 import org.pijota.agent.HeadlessAgentRunner;
 import org.pijota.agent.SessionExporter;
 import org.pijota.agent.SessionManager;
 import org.pijota.cli.ArgParser;
 import org.pijota.cli.Args;
 import org.pijota.cli.AuthCommand;
-import org.pijota.cli.FileProcessor;
 import org.pijota.cli.LicenseCommand;
 import org.pijota.config.OAuthLogin;
 import org.pijota.config.OAuthTokenStore;
@@ -56,6 +56,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 public final class Main {
     static {
@@ -194,7 +195,27 @@ public final class Main {
         return Frontend.TUI;
     }
 
+    /**
+     * {@code @file} goes with a one-shot prompt, and each must be attachable; both are checked before anything is
+     * started, so a typo costs no turn. The terminal UI cannot start with text in its prompt, and dropping the file in
+     * silence was what it did.
+     */
+    static void checkFileArgs(Args args, boolean stdinRedirected) {
+        if (args.fileArgs().isEmpty())
+            return;
+        if (frontendFor(args, stdinRedirected) != Frontend.PRINT)
+            throw new ArgParser.ParseException(
+                                            "@file goes with a prompt: " + Cli.name() + " @shot.png \"what is this?\"");
+        var resolver = new FileReferenceResolver(Path.of("").toAbsolutePath());
+        for (String ref : args.fileArgs()) {
+            String problem = resolver.unattachable(ref);
+            if (problem != null)
+                throw new ArgParser.ParseException(problem);
+        }
+    }
+
     private static int runFrontend(Args parsedArgs) throws Exception {
+        checkFileArgs(parsedArgs, stdinRedirected());
         Warmup.start(); // overlap tool class-loading with the Jackson cold-start during bootstrap
         StartupTimer.mark("warmup started");
         try (var b = AppBootstrap.bootstrap(parsedArgs)) {
@@ -244,12 +265,17 @@ public final class Main {
                     return CliErrorReporter.fatal(refusal);
                 String piped = pipedInput(argPrompt);
                 String raw = piped.isBlank() ? argPrompt : argPrompt.isBlank() ? piped : piped + "\n\n" + argPrompt;
-                String prompt = FileProcessor.processFileReferences(parsedArgs.fileArgs(), raw);
-                if (prompt == null || prompt.isBlank())
+                // Only the @file arguments go through the resolver, never the prompt: piped text mentioning a path
+                // must stay text. Images, PDFs and audio come back as attachments, anything else inlined.
+                var files = new FileReferenceResolver(Path.of(b.session().cwd())).expand(
+                                                parsedArgs.fileArgs().stream().map(FileReferenceResolver::reference)
+                                                                                .collect(Collectors.joining(" ")));
+                String prompt = raw.isBlank() ? files.text() : files.text().isEmpty() ? raw : raw + "\n" + files.text();
+                if (prompt.isBlank())
                     return CliErrorReporter.fatal("No prompt provided");
                 b.extensions().ready();
                 try {
-                    return PrintMode.run(prompt, b.session(), parsedArgs.outputMode());
+                    return PrintMode.run(prompt, files.attachments(), b.session(), parsedArgs.outputMode());
                 } finally {
                     // Warn before b.close() stops them: a background job outlives a turn, not a one-shot run.
                     warnRunningJobsAtExit(b.jobs());
