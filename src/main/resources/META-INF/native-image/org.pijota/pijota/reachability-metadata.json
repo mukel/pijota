@@ -743,6 +743,12 @@
       "allDeclaredConstructors": true
     },
     {
+      "type": "org.pijota.messages.Usage",
+      "allDeclaredFields": true,
+      "allDeclaredMethods": true,
+      "allDeclaredConstructors": true
+    },
+    {
       "type": "org.pijota.theme.AnsiTheme",
       "allDeclaredFields": true,
       "allDeclaredMethods": true,

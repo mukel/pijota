@@ -6,6 +6,9 @@ import org.pijota.messages.Usage;
 import org.pijota.util.ErrorUtil;
 import org.pijota.util.Util;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.PrintStream;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,6 +30,8 @@ import java.util.Map;
  */
 public final class JsonEventStream {
 
+    private static final Logger log = LoggerFactory.getLogger(JsonEventStream.class);
+
     private final PrintStream out;
 
     public JsonEventStream(PrintStream out) {
@@ -44,9 +49,10 @@ public final class JsonEventStream {
     public void write(Map<String, Object> line) {
         try {
             out.println(Util.MAPPER.writeValueAsString(line));
-            out.flush();
-        } catch (Exception ignored) {
-            // A consumer that has gone away (closed pipe) must not take the run down with it.
+            out.flush(); // a consumer that has gone away sets the stream's error flag; it does not throw
+        } catch (Exception e) {
+            // The writer's own bug, so said: in silence, an unregistered record cost the native binary whole lines.
+            log.error("could not serialize a {} line; dropping it", line.get("type"), e);
         }
     }
 

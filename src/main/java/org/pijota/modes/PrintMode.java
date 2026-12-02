@@ -122,6 +122,12 @@ public final class PrintMode {
      * result; {@code tail -1} alone is enough for a caller that only wants the outcome.
      */
     private static void printJson(List<Message> result, AgentLoop agentLoop) {
+        new JsonEventStream(System.out).write(
+                                        resultPayload(result, agentLoop.llm().provider(), agentLoop.llm().model()));
+    }
+
+    /** The {@code result} line, apart from writing it so a test can inspect it without driving a run. */
+    static Map<String, Object> resultPayload(List<Message> result, String provider, String model) {
         var messages = new ArrayList<Map<String, Object>>();
         long in = 0, out = 0, cacheRead = 0, cacheWrite = 0, reasoning = 0;
         for (var msg : result) {
@@ -139,10 +145,10 @@ public final class PrintMode {
         }
         var payload = new LinkedHashMap<String, Object>();
         payload.put("type", "result");
-        payload.put("provider", agentLoop.llm().provider());
-        payload.put("model", agentLoop.llm().model());
+        payload.put("provider", provider);
+        payload.put("model", model);
         payload.put("messages", messages);
         payload.put("usage", new Usage(in, out, cacheRead, cacheWrite, reasoning));
-        new JsonEventStream(System.out).write(payload);
+        return payload;
     }
 }

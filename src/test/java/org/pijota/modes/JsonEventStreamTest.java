@@ -143,4 +143,59 @@ class JsonEventStreamTest {
         assertEquals("write", json.get("tool"));
         assertEquals(12_480, json.get("chars"));
     }
+
+    /**
+     * Every class Jackson meets in a line is registered for native reflection. Jackson discovers a record's components
+     * by reflection, which a native image allows only for registered types; {@code Usage} was not, so the binary
+     * dropped the {@code assistant} and {@code result} lines while the jar was correct. The types are collected from
+     * real lines, so a new field is covered without anyone remembering to list it.
+     */
+    @Test
+    void everyTypeALineCarriesIsRegisteredForNativeReflection() throws Exception {
+        var now = Instant.EPOCH;
+        var id = UUID.randomUUID();
+        var assistant = new Message.Assistant(id, now, "hi", List.of(), "why", "p", "m", new Usage(1, 2));
+        var toolResult = new Message.ToolResult(id, now, "call-1", "bash", "ok", false, Map.of("k", "v"));
+        var events = List.of(new AgentEvent.TurnStart(1), new AgentEvent.TurnEnd(1),
+                                        new AgentEvent.AssistantMessage(assistant, new Usage(1, 2)),
+                                        new AgentEvent.ToolCallProgress("write", 1),
+                                        new AgentEvent.ToolStart("bash", "call-1", () -> "{}"),
+                                        new AgentEvent.BashExecutionUpdate("call-1", "out"),
+                                        new AgentEvent.ToolResult(toolResult),
+                                        new AgentEvent.MessageStreamStart("assistant"),
+                                        new AgentEvent.MessageStreamDelta("hi"),
+                                        new AgentEvent.MessageStreamEnd("assistant"),
+                                        new AgentEvent.Compaction(List.of(), 2, 3, 4, "summary", "auto"),
+                                        new AgentEvent.FollowUpSent("more"), new AgentEvent.HistoryChanged("undo"),
+                                        new AgentEvent.CustomMessage(new Message.Custom("custom", "body")),
+                                        new AgentEvent.Error(new IllegalStateException("boom")),
+                                        new AgentEvent.Retry(1, 6, 2_000, "transient"));
+        var types = new java.util.TreeSet<String>();
+        for (var event : events)
+            collect(JsonEventStream.describe(event), types);
+        collect(PrintMode.resultPayload(List.of(assistant), "p", "m"), types);
+        assertTrue(types.contains(Usage.class.getName()), "the collection found nothing to check: " + types);
+
+        var metadata = Util.MAPPER.readTree(java.nio.file.Files.readString(java.nio.file.Path.of(
+                                        "src/main/resources/META-INF/native-image/org.pijota/pijota/reachability-metadata.json")));
+        var registered = new java.util.HashSet<String>();
+        metadata.path("reflection").forEach(entry -> registered.add(entry.path("type").asText()));
+        types.removeAll(registered);
+        assertEquals(java.util.Set.of(), types,
+                                        "serialized by --mode json but not registered, so the binary drops them");
+    }
+
+    /** The classes Jackson would discover by reflection in {@code value}: anything that is not a JDK value. */
+    private static void collect(Object value, java.util.Set<String> out) {
+        switch (value) {
+            case null -> {}
+            case Map<?, ?> map -> map.values().forEach(v -> collect(v, out));
+            case Iterable<?> items -> items.forEach(v -> collect(v, out));
+            case Enum<?> ignored -> {}
+            default -> {
+                if (!value.getClass().getName().startsWith("java."))
+                    out.add(value.getClass().getName());
+            }
+        }
+    }
 }
