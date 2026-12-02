@@ -1,5 +1,7 @@
 package org.pijota;
 
+import org.pijota.util.Util;
+
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -51,6 +53,24 @@ class ArrayTypesAreReflectionRegisteredTest {
 
         assertTrue(missing.isEmpty(), "these array types would fail in the native binary but not on the JVM: " + missing
                                         + "\nadd each to " + METADATA + " as a bare {\"type\": \"...[]\"} entry");
+    }
+
+    @Test
+    void everyRegisteredPijotaTypeExists() throws IOException {
+        var json = Util.MAPPER.readTree(Files.readString(METADATA));
+        var stale = new ArrayList<String>();
+        for (var entry : json.path("reflection")) {
+            String raw = entry.path("type").asText("");
+            String base = raw.endsWith("[]") ? raw.substring(0, raw.length() - 2) : raw;
+            if (!base.startsWith("org.pijota."))
+                continue;
+            try {
+                Class.forName(base, false, getClass().getClassLoader());
+            } catch (ClassNotFoundException e) {
+                stale.add(raw);
+            }
+        }
+        assertTrue(stale.isEmpty(), "stale org.pijota types in " + METADATA + ": " + stale);
     }
 
     /** Arrays of these are handled without reflection, so they need no entry. */

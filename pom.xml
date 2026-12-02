@@ -74,9 +74,9 @@
          the real-browser @Tag("live") tests keep production timings). -->
     <pijota.browser.fastSettle>true</pijota.browser.fastSettle>
 
-    <!-- PGO hook for the native build (Oracle GraalVM). Default duplicates no-fallback (a harmless no-op); the
+    <!-- PGO hook for the native build (Oracle GraalVM). Default is a harmless duplicate option; the
          native-pgo-* make targets override it with the pgo-instrument / pgo=profile flags. See the Makefile. -->
-    <pgo.arg>--no-fallback</pgo.arg>
+    <pgo.arg>-H:+ReportExceptionStackTraces</pgo.arg>
 
     <!-- Directory holding the musl-built static libs (libz.a + the libatomic_asneeded.a stub) for the -Pstatic
          build; populated by `make setup-musl`. Override with -Dmusl.libdir=... if you put them elsewhere. -->

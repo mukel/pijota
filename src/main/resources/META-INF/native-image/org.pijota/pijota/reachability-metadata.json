@@ -725,24 +725,6 @@
       "allDeclaredConstructors": true
     },
     {
-      "type": "org.pijota.llm.ProviderCatalog$Catalog",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.pijota.llm.ProviderCatalog$OAuth",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.pijota.llm.ProviderCatalog$Provider",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
       "type": "org.pijota.messages.Usage",
       "allDeclaredFields": true,
       "allDeclaredMethods": true,
