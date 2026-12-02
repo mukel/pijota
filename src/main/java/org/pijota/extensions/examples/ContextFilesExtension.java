@@ -134,9 +134,11 @@ public final class ContextFilesExtension implements Extension {
                 trust.trust(cwd);
                 ProjectTrust.resolve(cwd, true);
                 runtime.clearStatus("trust");
-                runtime.setStatus(content.isBlank()
-                                                ? "Trusted " + cwd
-                                                : "Trusted: project context (AGENTS.md/CLAUDE.md) loads from the next turn.");
+                // Skills and prompt templates are loaded once, at startup; saying "next turn" alone promised them too.
+                runtime.setStatus((content.isBlank()
+                                                ? "Trusted " + cwd + "."
+                                                : "Trusted: project context (AGENTS.md/CLAUDE.md) loads from the next turn.")
+                                                + " Project skills and prompt templates load when pijota next starts.");
             }
         }
     }

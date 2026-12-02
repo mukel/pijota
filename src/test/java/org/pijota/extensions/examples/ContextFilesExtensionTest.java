@@ -79,6 +79,18 @@ class ContextFilesExtensionTest {
         assertTrue(trusted.toString().contains("PROJECT RULES"));
     }
 
+    /** Trusting says when each part arrives: context from the next turn, skills and templates at the next start. */
+    @Test
+    void trustSaysWhenEachPartLoads() throws Exception {
+        Path dir = Files.createDirectories(tempDir.resolve("trusted"));
+        Files.writeString(dir.resolve("AGENTS.md"), "PROJECT RULES");
+        var api = new FakeExtensionAPI();
+        new ContextFilesExtension(dir.toString(), newTrust()).init(api);
+
+        api.slashCommand("trust").handler().accept("");
+        assertTrue(api.status().contains("next turn") && api.status().contains("next starts"), api.status());
+    }
+
     /**
      * A directory with {@code AGENTS.override.md} is saying "read this instead of my own AGENTS.md/CLAUDE.md", which is
      * how a vendored or generated subtree drops conventions it does not follow.

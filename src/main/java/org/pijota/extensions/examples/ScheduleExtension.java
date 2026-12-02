@@ -124,7 +124,8 @@ public final class ScheduleExtension implements Extension {
                                         (id, args, cwd) -> CompletableFuture
                                                                         .completedFuture(handleTool(args.map(), cwd))));
 
-        api.registerSlashCommand(new SlashCommand("schedule-prompt", "View or manage scheduled prompts", List.of(),
+        api.registerSlashCommand(new SlashCommand("schedule-prompt",
+                                        "List scheduled prompts (ask the model to add or remove one)", List.of(),
                                         this::handleSlash));
         api.registerStatusLines(this::statusLine);
     }

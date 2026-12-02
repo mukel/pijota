@@ -275,7 +275,9 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
             int maxLen = list.stream().mapToInt(c -> c.name().length()).max().orElse(0);
 
             var rows = new ArrayList<String>();
-            rows.add(AnsiWidth.truncateVisual(theme.styled("hr", "suggestions"), width));
+            // Ctrl+R lists earlier prompts, each labelled "history" (PromptHistory); the panel says so too.
+            String title = list.stream().allMatch(c -> "history".equals(c.description())) ? "history" : "suggestions";
+            rows.add(AnsiWidth.truncateVisual(theme.styled("hr", title), width));
 
             int start = 0;
             if (total > MAX_VISIBLE) {

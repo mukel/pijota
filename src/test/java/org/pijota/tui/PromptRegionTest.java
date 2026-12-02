@@ -1,5 +1,6 @@
 package org.pijota.tui;
 
+import org.pijota.testkit.AnsiStripper;
 import org.pijota.theme.AnsiTheme;
 
 import org.junit.jupiter.api.Test;
@@ -135,4 +136,15 @@ class PromptRegionTest {
         assertEquals("first", PromptRegion.ghostText("first\nsecond", 20), "a newline would break the frame");
     }
 
+    /** Ctrl+R's list of earlier prompts is titled as what it is, not as suggestions. */
+    @Test
+    void historySearchIsTitledHistory() {
+        var region = new PromptRegion.Completions();
+        var history = List.of(new CompletionItem("fix the tests", "history"), new CompletionItem("ship it", "history"));
+        var commands = List.of(new CompletionItem("/help", "Show commands"));
+        assertTrue(AnsiStripper.strip(region.compose(40, THEME, new PromptSnapshot(List.of(""), 0, 0, history, 0))
+                                        .rows().get(0)).startsWith("history"));
+        assertTrue(AnsiStripper.strip(region.compose(40, THEME, new PromptSnapshot(List.of("/"), 0, 1, commands, 0))
+                                        .rows().get(0)).startsWith("suggestions"));
+    }
 }
