@@ -209,4 +209,12 @@ class MainTest {
         assertEquals("review this", Main.expandTemplate("review this", commands, List.of(file.toString()),
                                         dir.toString()), "only an invocation, with its slash, expands");
     }
+
+    /** A provider that does not exist is the user's to fix with one flag, so it is said as such, not as a crash. */
+    @Test
+    void aMistakeOnTheCommandLineIsNotReportedAsACrash() {
+        assertEquals(1, Main.run(new String[] {"-p", "--provider", "nope", "hi"}));
+        assertTrue(stdio.err().contains("nope"), stdio.err());
+        assertFalse(stdio.err().contains("Pijota failed"), stdio.err());
+    }
 }

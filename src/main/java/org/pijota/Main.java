@@ -154,6 +154,10 @@ public final class Main {
         } catch (ArgParser.ParseException e) {
             System.err.println(Cli.name() + ": " + e.getMessage());
             return 2;
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            // Mostly a user's mistake (a model or provider that does not exist, a key that is not set), whose message
+            // says what to do; "Pijota failed / Cause:" read as a crash. The log keeps the stack either way.
+            return CliErrorReporter.fatal(e, null);
         } catch (Throwable e) {
             return CliErrorReporter.fatal("Pijota failed", e);
         }
