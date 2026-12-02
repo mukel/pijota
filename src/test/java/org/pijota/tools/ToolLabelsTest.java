@@ -251,6 +251,10 @@ class ToolLabelsTest {
     void questionTextExtractsQuestion() {
         assertEquals("what is this?", ToolLabels.questionText(Map.of("question", "what is this?")));
         assertEquals("alt text", ToolLabels.questionText(Map.of("text", "alt text")));
+        // The list form is labelled by its first question, not printed as a map.
+        assertEquals("Which fruit? (+1 more)", ToolLabels.questionText(Map.of("questions",
+                                        List.of(Map.of("question", "Which fruit?", "header", "Fruit"),
+                                                                        Map.of("question", "How many?")))));
     }
 
     @Test

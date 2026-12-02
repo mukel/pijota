@@ -229,7 +229,14 @@ public final class ToolLabels {
 
     static String questionText(Map<String, Object> args) {
         Object q = args.get("question") != null ? args.get("question") : args.get("text");
-        return q != null ? q.toString() : String.valueOf(args.getOrDefault("questions", ""));
+        if (q != null)
+            return q.toString();
+        // The list form names its first question; printed whole it was a Java map in the transcript.
+        if (args.get("questions") instanceof List<?> all && !all.isEmpty() && all.get(0) instanceof Map<?, ?> first) {
+            String text = String.valueOf(first.get("question"));
+            return all.size() > 1 ? text + " (+" + (all.size() - 1) + " more)" : text;
+        }
+        return "";
     }
 
     static String taskLabel(Map<String, Object> args) {

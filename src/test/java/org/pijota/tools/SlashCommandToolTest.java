@@ -86,7 +86,8 @@ class SlashCommandToolTest {
             var result = tool.execute("call-1", new Tool.Args(Map.of("question", "handler q?")), "/cwd").get();
             assertFalse(result.isError());
             assertEquals("handler q?", handlerCalled.get());
-            assertTrue(result.content().contains("answer text"));
+            // On the first line: a result card shows only that one, and "User answered:" alone hid the answer.
+            assertTrue(result.content().lines().findFirst().orElse("").contains("answer text"), result.content());
         } finally {
             SlashCommandTool.setQuestionHandler(null);
         }

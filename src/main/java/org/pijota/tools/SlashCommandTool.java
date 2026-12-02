@@ -97,7 +97,7 @@ public final class SlashCommandTool implements Tool {
 
             var handler = questionHandler;
             if (handler != null) {
-                return handler.ask(parsed).thenApply(answer -> Tool.ToolResult.success("User answered:\n" + answer));
+                return handler.ask(parsed).thenApply(answer -> Tool.ToolResult.success("User answered: " + answer));
             }
             return CompletableFuture.completedFuture(Tool.ToolResult.success(formatQuestions(parsed)));
         } catch (Exception e) {
