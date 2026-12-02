@@ -34,13 +34,14 @@ final class TerminalFrameRenderer {
         var out = new PrintWriter(buf);
         out.print(BEGIN_SYNC);
         out.print(HIDE_CURSOR);
+        String lead = layout.rowStart(width); // asked before the frame records this width
         if (erase)
-            layout.eraseCurrent(out);
+            layout.eraseCurrent(out, width, height);
         // Append committed lines write-then-trim, wrapping them to physical rows ourselves so no terminal auto-wrap can
         // leave stale content a per-line clear would miss. No frame blanks the region up front, so nothing strobes.
         for (var line : lines) {
             for (var physical : line.rows(width)) {
-                out.print('\r');
+                out.print(lead);
                 out.print(physical);
                 // No EL after an exactly-full row: nothing to trim, and on xterm-family terminals the deferred-wrap
                 // cursor still sits on the last column where EL would erase the glyph just written.
@@ -60,42 +61,13 @@ final class TerminalFrameRenderer {
         return buf.toString();
     }
 
-    /** Re-anchor after terminal reflow made the previous frame's physical row count unknowable. */
-    String renderResetFrame(int width, int height, PromptSnapshot snapshot, List<StyledLine> lines, AnsiTheme theme) {
-        layout.reset();
-        var buf = new StringWriter();
-        var out = new PrintWriter(buf);
-        out.print(BEGIN_SYNC);
-        out.print(HIDE_CURSOR);
-        // Move the visible screen into normal scrollback before clearing it. ED alone would make the resize clean by
-        // deleting the most recent screenful of conversation on terminals that do not archive cleared rows.
-        out.print("\033[999B");
-        out.print("\r\n".repeat(height));
-        out.print("\033[2J\033[H");
-        for (var line : lines) {
-            for (var physical : line.rows(width)) {
-                out.print(physical);
-                if (AnsiWidth.visibleWidth(physical) < width)
-                    out.print("\033[K");
-                out.print("\r\n");
-            }
-        }
-        out.print(AUTOWRAP_OFF);
-        layout.renderAfterErase(out, width, height, theme, snapshot);
-        out.print(AUTOWRAP_ON);
-        out.print(SHOW_CURSOR);
-        out.print(END_SYNC);
-        out.flush();
-        return buf.toString();
-    }
-
     /** Remove the live frame before handing the terminal back to the shell. */
-    String closeFrame() {
+    String closeFrame(int width, int height) {
         var buf = new StringWriter();
         var out = new PrintWriter(buf);
         out.print(BEGIN_SYNC);
         out.print(HIDE_CURSOR);
-        layout.eraseCurrent(out);
+        layout.eraseCurrent(out, width, height);
         out.print("\033[J");
         layout.reset();
         out.print(AUTOWRAP_ON + SHOW_CURSOR + END_SYNC + "\r\n");

@@ -19,8 +19,6 @@ final class TerminalCoordinator implements AutoCloseable {
         }
         record Tail(String tail) implements UiOp {
         }
-        record Reset(PromptSnapshot snapshot) implements UiOp {
-        }
         /** A sequence that draws nothing (OSC 52), written after the batch's frame so it never splits one. */
         record Control(String sequence) implements UiOp {
         }
@@ -30,6 +28,7 @@ final class TerminalCoordinator implements AutoCloseable {
     }
 
     private final Terminal terminal;
+    private final PromptLayout layout;
     private final TerminalFrameRenderer frameRenderer;
     private volatile AnsiTheme theme;
     private final BlockingQueue<UiOp> queue = new LinkedBlockingQueue<>();
@@ -45,6 +44,7 @@ final class TerminalCoordinator implements AutoCloseable {
     public TerminalCoordinator(Terminal terminal, AnsiTheme theme, PromptLayout layout) {
         this.terminal = terminal;
         this.theme = theme;
+        this.layout = layout;
         this.frameRenderer = new TerminalFrameRenderer(layout);
     }
 
@@ -60,12 +60,23 @@ final class TerminalCoordinator implements AutoCloseable {
             queue.offer(new UiOp.Append(lines));
     }
 
-    public void redrawPrompt(PromptSnapshot snapshot) {
-        queue.offer(new UiOp.Prompt(snapshot));
+    /**
+     * How long the window must keep one size before a frame is drawn. A frame is counted for the width read when it is
+     * composed; if the window changes again before the terminal has drawn it, the rows land at a width they were not
+     * counted for, and the next walk back to the frame top (see {@link PromptLayout#eraseCurrent}) is off: a stale
+     * frame left behind, or a row of conversation overwritten. Dragging a window edge resizes it every few
+     * milliseconds, so frames wait for the drag to pause. 75 ms reads as instant once it does.
+     */
+    private static final long SETTLE_NANOS = TimeUnit.MILLISECONDS.toNanos(75);
+    private volatile long resizedAt = System.nanoTime() - SETTLE_NANOS;
+
+    /** The window changed size: hold frames until it settles. */
+    public void resized() {
+        resizedAt = System.nanoTime();
     }
 
-    public void resetPrompt(PromptSnapshot snapshot) {
-        queue.offer(new UiOp.Reset(snapshot));
+    public void redrawPrompt(PromptSnapshot snapshot) {
+        queue.offer(new UiOp.Prompt(snapshot));
     }
 
     /** Writes a sequence that draws nothing (OSC 52), in order with the frames around it. */
@@ -94,7 +105,7 @@ final class TerminalCoordinator implements AutoCloseable {
             Thread.currentThread().interrupt();
         }
         try {
-            terminal.writer().print(frameRenderer.closeFrame());
+            terminal.writer().print(frameRenderer.closeFrame(width(), height()));
             terminal.writer().flush();
         } catch (Exception e) {
             restore();
@@ -112,6 +123,8 @@ final class TerminalCoordinator implements AutoCloseable {
                     return;
                 batch.clear();
                 batch.add(first);
+                for (long wait; (wait = resizedAt + SETTLE_NANOS - System.nanoTime()) > 0;)
+                    TimeUnit.NANOSECONDS.sleep(wait);
                 queue.drainTo(batch);
                 try {
                     processBatch(batch);
@@ -125,8 +138,8 @@ final class TerminalCoordinator implements AutoCloseable {
     }
 
     private void processBatch(List<UiOp> ops) {
-        int width = Math.max(20, terminal.getWidth());
-        int height = Math.max(4, terminal.getHeight());
+        int width = width();
+        int height = height();
 
         // Coalesce the whole batch into ONE frame: erase the prompt once, append every committed line in order, then
         // redraw the prompt once (including the live streaming preview). Rendering each append as its own frame would
@@ -136,7 +149,6 @@ final class TerminalCoordinator implements AutoCloseable {
         PromptSnapshot finalSnapshot = prompt;
         var lines = new ArrayList<StyledLine>();
         String tailUpdate = null; // a Tail op always carries a non-null string (updateStreamTail coerces null to "")
-        boolean reset = false;
         var controls = new StringBuilder();
         for (var op : ops) {
             switch (op) {
@@ -150,10 +162,6 @@ final class TerminalCoordinator implements AutoCloseable {
                     }
                 }
                 case UiOp.Prompt p -> finalSnapshot = p.snapshot();
-                case UiOp.Reset r -> {
-                    finalSnapshot = r.snapshot();
-                    reset = true;
-                }
                 case UiOp.Tail t -> tailUpdate = t.tail();
                 case UiOp.Control c -> controls.append(c.sequence());
                 default -> {}
@@ -162,12 +170,10 @@ final class TerminalCoordinator implements AutoCloseable {
         if (tailUpdate != null)
             finalSnapshot = finalSnapshot.withStreamTail(tailUpdate);
         prompt = finalSnapshot;
-        if (reset) {
-            terminal.writer().print(frameRenderer.renderResetFrame(width, height, finalSnapshot, lines, theme));
-            terminal.writer().flush();
-        } else {
-            emitFrame(width, height, finalSnapshot, lines, true, true);
-        }
+        emitFrame(width, height, finalSnapshot, lines, true, true);
+        int widthNow = width();
+        if (widthNow != width)
+            layout.clipTo(widthNow); // resized while the frame was on its way
         if (!controls.isEmpty()) {
             terminal.writer().print(controls);
             terminal.writer().flush();
@@ -178,6 +184,14 @@ final class TerminalCoordinator implements AutoCloseable {
                                     boolean showPrompt) {
         terminal.writer().print(frameRenderer.renderFrame(width, height, snapshot, lines, erase, showPrompt, theme));
         terminal.writer().flush();
+    }
+
+    private int width() {
+        return Math.max(20, terminal.getWidth());
+    }
+
+    private int height() {
+        return Math.max(4, terminal.getHeight());
     }
 
     private void restore() {

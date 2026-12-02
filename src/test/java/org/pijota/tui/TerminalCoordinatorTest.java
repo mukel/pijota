@@ -221,17 +221,6 @@ class TerminalCoordinatorTest {
     }
 
     @Test
-    void resetPromptUsesScreenRecoveryFrame() throws Exception {
-        try (Rig rig = rig()) {
-            rig.coordinator().start(new PromptSnapshot(List.of("before"), 0, 6, List.of()));
-            rig.coordinator().resetPrompt(new PromptSnapshot(List.of("after-resize"), 0, 12, List.of()));
-            settleRaw(rig, "\033[2J\033[H");
-
-            assertTrue(rig.raw().contains("\033[2J\033[H"), "resize recovery must clear and re-anchor the screen");
-        }
-    }
-
-    @Test
     void closeCleansFrameAfterQueuedOutputIsDrained() throws Exception {
         Rig rig = rig();
         rig.coordinator().start(new PromptSnapshot(List.of("draft"), 0, 0, List.of()));

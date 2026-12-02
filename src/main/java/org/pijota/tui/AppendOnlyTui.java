@@ -401,7 +401,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         // here would fire handleCtrlC() twice per Ctrl+C — arming exitGate on the first press and exiting on the
         // "second". Register a no-op purely so shutdown has a stable originalIntHandler to restore.
         this.originalIntHandler = this.terminal.handle(Terminal.Signal.INT, ignored -> {});
-        this.originalWinchHandler = this.terminal.handle(Terminal.Signal.WINCH, ignored -> handleResize());
+        this.originalWinchHandler = this.terminal.handle(Terminal.Signal.WINCH, ignored -> onResize());
         // Confirm callbacks point straight at the owning handlers; session/fork keep TUI-local restore logic.
         this.selectors = new TuiSelectors();
         // One overlay at a time: a selector already owns the screen and filters on this very text, so the completions
@@ -427,7 +427,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         regions.add(new PromptSelectorRegion(selector));
         regions.add(new LogViewerRegion(logViewer));
         regions.add(new PromptRegion.StatusBar());
-        this.promptLayout = new PromptLayout(regions, promptGlyphs.topDivider());
+        this.promptLayout = new PromptLayout(regions, promptGlyphs.topDivider(),
+                                        PromptLayout.Reflow.of(System.getenv()));
         this.terminalUi = new TerminalCoordinator(terminal, theme, promptLayout);
         this.streamRenderer = new StreamRenderer(terminalUi::appendLines, theme, thinkingTheme,
                                         () -> terminal.getWidth() - 4, this::showThinking, () -> thinkingLevel.label(),
@@ -1706,10 +1707,9 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         return true;
     }
 
-    private void handleResize() {
-        var snapshot = promptPresenter.decorate(promptEditor.snapshot());
-        fitViewports(snapshot);
-        terminalUi.resetPrompt(snapshot);
+    private void onResize() {
+        terminalUi.resized();
+        redrawPrompt();
     }
 
     private void cycleThinkingLevel() {

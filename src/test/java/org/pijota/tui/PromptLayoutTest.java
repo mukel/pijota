@@ -9,6 +9,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -114,10 +115,101 @@ class PromptLayoutTest {
 
     /** Rows {@link PromptLayout#eraseCurrent} walks up, i.e. how far above the parked cursor the frame top sits. */
     private static int eraseUpRows(PromptLayout layout) {
+        return eraseUpRows(layout, 80);
+    }
+
+    private static int eraseUpRows(PromptLayout layout, int widthNow) {
         var sw = new StringWriter();
-        layout.eraseCurrent(new PrintWriter(sw));
+        layout.eraseCurrent(new PrintWriter(sw), widthNow, TALL);
         var m = CURSOR_UP.matcher(sw.toString());
         return m.find() ? Integer.parseInt(m.group(1)) : 0;
+    }
+
+    /**
+     * A resize re-wraps the rows already drawn: at 100 columns the rule is 99 wide, so narrowing to 60 splits it in two
+     * and to 40 in three, and widening leaves it one row. The walk back to the frame top counts that, or it lands
+     * inside the old frame and leaves a stray rule per resize (and dragging a window edge is a resize per column).
+     */
+    @Test
+    void theWalkBackCountsTheRowsAResizeReWrappedTheFrameInto() {
+        var reflowing = new PromptLayout(List.of(new PromptRegion.Editor()), true, PromptLayout.Reflow.REWRAPS);
+        render(reflowing, 100, snapshot());
+
+        int asDrawn = eraseUpRows(reflowing, 100); // the blank row and the rule above the caret
+        assertEquals(2, asDrawn);
+        assertEquals(1 + 2, eraseUpRows(reflowing, 60));
+        assertEquals(1 + 3, eraseUpRows(reflowing, 40));
+        assertEquals(asDrawn, eraseUpRows(reflowing, 160));
+
+        // A terminal that keeps its rows (xterm) truncates instead: the same walk would climb into the conversation.
+        var keeping = new PromptLayout(List.of(new PromptRegion.Editor()), true, PromptLayout.Reflow.KEEPS);
+        render(keeping, 100, snapshot());
+        assertEquals(asDrawn, eraseUpRows(keeping, 40));
+    }
+
+    /**
+     * The first frame at a new width overwrites rows the terminal re-wrapped, which carry a soft-wrap flag that only an
+     * erase from column 0 clears; left set, the next resize joins the new rule and prompt into one line. Later frames
+     * keep write-then-trim.
+     */
+    @Test
+    void theFirstFrameAtANewWidthErasesEachRowBeforeWritingIt() {
+        var layout = new PromptLayout(List.of(new PromptRegion.Editor()), true, PromptLayout.Reflow.REWRAPS);
+        render(layout, 100, snapshot());
+
+        var resized = new StringWriter();
+        layout.renderAfterErase(new PrintWriter(resized), 60, TALL, AnsiTheme.dark(), snapshot());
+        var again = new StringWriter();
+        layout.renderAfterErase(new PrintWriter(again), 60, TALL, AnsiTheme.dark(), snapshot());
+
+        // Every row of the resized frame starts with the erase; in the next one the rule is written over in place.
+        assertTrue(Pattern.compile("\r\n").splitAsStream(resized.toString()).allMatch(r -> r.startsWith("\r\033[K")),
+                                        resized.toString());
+        assertTrue(Pattern.compile("\r\n").splitAsStream(again.toString())
+                                        .anyMatch(r -> r.contains("─") && !r.startsWith("\r\033[K")), again.toString());
+    }
+
+    /**
+     * A frame the window resized under on its way out reached the terminal cut off at the new width, not re-wrapped:
+     * the walk counts its rows at most that wide, or it climbs past the frame into the conversation.
+     */
+    @Test
+    void aFrameResizedUnderInFlightIsCountedAsCutOff() {
+        var layout = new PromptLayout(List.of(new PromptRegion.Editor()), true, PromptLayout.Reflow.REWRAPS);
+        render(layout, 100, snapshot());
+
+        layout.clipTo(60);
+
+        assertEquals(2, eraseUpRows(layout, 60), "the 99-wide rule arrived as one 60-wide row");
+    }
+
+    @Test
+    void onlyTerminalsKnownToKeepTheirRowsAreTakenAsNotReflowing() {
+        assertEquals(PromptLayout.Reflow.REWRAPS, PromptLayout.Reflow
+                                        .of(Map.of("TERM", "xterm-256color", "KONSOLE_VERSION", "1")));
+        assertEquals(PromptLayout.Reflow.REWRAPS, PromptLayout.Reflow.of(Map.of()));
+        for (var env : List.of(Map.of("TERM", "xterm", "XTERM_VERSION", "XTerm(400)"),
+                                        Map.of("TERM", "rxvt-unicode-256color"), Map.of("TERM", "st-256color"),
+                                        Map.of("TERM", "linux"), Map.of("TERM", "screen", "STY", "1234.pts-0")))
+            assertEquals(PromptLayout.Reflow.KEEPS, PromptLayout.Reflow.of(env), env.toString());
+        // tmux owns its panes' rows whatever it runs in, even an xterm.
+        assertEquals(PromptLayout.Reflow.TMUX, PromptLayout.Reflow
+                                        .of(Map.of("TMUX", "/tmp/tmux-1000/default,1,0", "XTERM_VERSION", "x")));
+    }
+
+    /**
+     * Under tmux a resize erases the frame from the caret down and scrolls the rows above into history instead of
+     * walking back: no count reaches rows tmux has pushed into its history. Only the first frame at a new width.
+     */
+    @Test
+    void underTmuxAResizedFrameStartsOverAtTheTopInsteadOfWalkingBack() {
+        var layout = new PromptLayout(List.of(new PromptRegion.Editor()), true, PromptLayout.Reflow.TMUX);
+        render(layout, 100, snapshot());
+
+        var sw = new StringWriter();
+        layout.eraseCurrent(new PrintWriter(sw), 60, 5);
+        assertEquals("\r\033[J" + "\r\n".repeat(5) + "\033[H", sw.toString());
+        assertEquals(2, eraseUpRows(layout, 100), "same width: walked back as drawn");
     }
 
     @Test
@@ -177,7 +269,7 @@ class PromptLayoutTest {
         render(layout, 80, snapshot());
 
         var sw = new StringWriter();
-        layout.eraseCurrent(new PrintWriter(sw));
+        layout.eraseCurrent(new PrintWriter(sw), 80, TALL);
         // No \033[J before the redraw: the region is overwritten line-by-line, never blanked first (no strobe).
         assertFalse(sw.toString().contains("\033[J"), sw.toString());
     }
@@ -224,7 +316,7 @@ class PromptLayoutTest {
     @Test
     void customRegionRowsWithLineBreaksAreSanitizedNotEmittedRaw() {
         PromptRegion.Custom hostile = (width, theme, ctx) -> PromptRegion.Body.of(List.of("bad\r\nrow"));
-        var layout = new PromptLayout(List.of(hostile), false);
+        var layout = new PromptLayout(List.of(hostile), false, PromptLayout.Reflow.KEEPS);
 
         var sw = new StringWriter();
         layout.renderAfterErase(new PrintWriter(sw), 80, TALL, AnsiTheme.dark(), snapshot());
