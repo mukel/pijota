@@ -39,7 +39,7 @@ class GeminiWireReplayTest {
     }
 
     private LlmService service() {
-        return new LlmService("google", "gemini-4-argon", p -> "test-key", wire.baseUrl(), List.of(), null);
+        return new LlmService("google", "gemini-4-carbon", p -> "test-key", wire.baseUrl(), List.of(), null);
     }
 
     private static Message.User user(String text) {
@@ -113,7 +113,7 @@ class GeminiWireReplayTest {
         var call = first.toolCalls().getFirst();
         var replied = new Message.Assistant("", List.of(new ToolCall(call.id(), call.name(), call.arguments())), null)
                                         .withThinking(null, first.thinkingSignature())
-                                        .withSource("google", "gemini-4-argon");
+                                        .withSource("google", "gemini-4-carbon");
         llm.streamMessages(List.of(user("list"), replied, new Message.ToolResult(call.id(), "ls", "a.txt", false)),
                                         tools, (a, b) -> {}).get(20, TimeUnit.SECONDS);
 

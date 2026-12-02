@@ -23,7 +23,7 @@
       "apiType": "google",
       "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
       "env": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-      "defaultModel": "gemini-4-argon"
+      "defaultModel": "gemini-4-carbon"
     },
     {
       "id": "openai",
@@ -95,7 +95,7 @@
       "apiType": "openai",
       "baseUrl": "https://inference.baseten.co/v1",
       "env": ["BASETEN_API_KEY"],
-      "defaultModel": "zai-org/GLM-5.3"
+      "defaultModel": "zai-org/GLM-5.4"
     },
     {
       "id": "openai-codex",

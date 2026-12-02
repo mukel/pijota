@@ -243,12 +243,12 @@
       ]
     },
     {
-      "id": "gemini-4-argon",
+      "id": "gemini-4-carbon",
       "provider": "google",
-      "displayName": "Gemini 4 Argon",
+      "displayName": "Gemini 4 Carbon",
       "contextWindow": 1048576,
-      "inputCostPerMTok": 2.0,
-      "outputCostPerMTok": 10.0,
+      "inputCostPerMTok": 4.0,
+      "outputCostPerMTok": 20.0,
       "input": [
         "text",
         "image",
@@ -388,8 +388,8 @@
       "provider": "groq",
       "displayName": "GPT OSS 120B",
       "contextWindow": 131072,
-      "inputCostPerMTok": 0.15,
-      "outputCostPerMTok": 0.6,
+      "inputCostPerMTok": 0.33,
+      "outputCostPerMTok": 0.71,
       "input": [
         "text"
       ]
@@ -399,8 +399,8 @@
       "provider": "groq",
       "displayName": "GPT OSS 20B",
       "contextWindow": 131072,
-      "inputCostPerMTok": 0.075,
-      "outputCostPerMTok": 0.3,
+      "inputCostPerMTok": 0.17,
+      "outputCostPerMTok": 0.36,
       "input": [
         "text"
       ]
@@ -447,8 +447,8 @@
       "provider": "openrouter",
       "displayName": "DeepSeek V4 Pro",
       "contextWindow": 1048576,
-      "inputCostPerMTok": 0.888188,
-      "outputCostPerMTok": 1.5069,
+      "inputCostPerMTok": 0.7336,
+      "outputCostPerMTok": 1.5181,
       "input": [
         "text"
       ]
@@ -777,6 +777,8 @@
       "provider": "zai",
       "displayName": "GLM-5.4",
       "contextWindow": 1000000,
+      "inputCostPerMTok": 1.4,
+      "outputCostPerMTok": 4.4,
       "input": [
         "text",
         "image",
@@ -836,8 +838,8 @@
       "provider": "huggingface",
       "displayName": "DeepSeek V4.1 Flash 1017",
       "contextWindow": 1048576,
-      "inputCostPerMTok": 0.04,
-      "outputCostPerMTok": 0.1,
+      "inputCostPerMTok": 0.02,
+      "outputCostPerMTok": 0.2,
       "input": [
         "text",
         "image"
@@ -905,9 +907,9 @@
       ]
     },
     {
-      "id": "zai-org/GLM-5.3",
+      "id": "zai-org/GLM-5.4",
       "provider": "baseten",
-      "displayName": "GLM 5.3",
+      "displayName": "GLM 5.4",
       "contextWindow": 1048576,
       "inputCostPerMTok": 1.4,
       "outputCostPerMTok": 4.4,
