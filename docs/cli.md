@@ -59,6 +59,9 @@ Give a flag a value with `--flag=value`.
 | `--no-session` | do not write a session file |
 | `--export <file>` | export to Markdown and exit |
 
+A session opened by any of these comes up on its own model and thinking level; `--model`,
+`--provider` and `--thinking` on the same command line take precedence.
+
 [Sessions](sessions.md).
 
 ## Tools

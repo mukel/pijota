@@ -150,6 +150,28 @@ class AppBootstrapTest {
                                         "the prior session is continued");
     }
 
+    /** A continued session comes up on its own model and thinking level, unless the command line names them. */
+    @Test
+    void aContinuedSessionKeepsItsModelUnlessTheCommandLineNamesOne() throws Exception {
+        var settings = settings(tempDir, Map.of(), "gpt-5.5");
+        var sm = new SessionManager(settings.sessionDir());
+        String cwd = System.getProperty("user.dir");
+        var file = sm.createSession(cwd);
+        sm.saveMessages(file, List.of(new Message.User("q"), new Message.Assistant("a", List.of(), "")), cwd);
+        sm.appendModelChange(file, "openai", "gpt-6.1-terra", 0);
+        sm.appendThinkingLevelChange(file, ThinkingLevel.HIGH.name());
+
+        var kept = AppBootstrap.bootstrap(ArgParser.parse(new String[] {"--continue", "--api-key", "sk-test"}),
+                                        settings);
+        assertEquals("gpt-6.1-terra", kept.session().model(), "unnamed, the conversation's model");
+        assertEquals(ThinkingLevel.HIGH, kept.llm().thinkingLevel(), "and its thinking level");
+
+        var named = AppBootstrap.bootstrap(ArgParser.parse(new String[] {"--continue", "--model", "openai/gpt-6.2-sol",
+                "--thinking", "low", "--api-key", "sk-test"}), settings);
+        assertEquals("gpt-6.2-sol", named.session().model(), "named, the command line's");
+        assertEquals(ThinkingLevel.LOW, named.llm().thinkingLevel(), "and its thinking level");
+    }
+
     @Test
     void whoamiFlagRegistersTheWhoamiTool() throws Exception {
         Path tmp = tempDir;

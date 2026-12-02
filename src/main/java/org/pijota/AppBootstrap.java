@@ -177,12 +177,14 @@ public final class AppBootstrap {
         boolean loadedSession = false;
         try {
             loadedSession = openRequestedSession(parsedArgs, session);
-            // Once, for whichever way the session was opened. Each of the four arms used to carry its own copy of
-            // this pair, so a fifth way to open one would have started with the model and thinking level of the
-            // command line rather than of the conversation, and nothing would have said so.
+            // Once, for whichever way the session was opened (each arm used to carry its own copy). The conversation
+            // supplies what the command line leaves unnamed; what it names wins, since `pj --session <id> --model x`
+            // asked for x and used to come up on the conversation's model with nothing said.
             if (loadedSession) {
-                restoreSessionModel(session, settings);
-                restoreSessionThinkingLevel(session);
+                if (parsedArgs.provider() == null && parsedArgs.model() == null)
+                    restoreSessionModel(session, settings);
+                if (parsedArgs.thinkingLevel() == null)
+                    restoreSessionThinkingLevel(session);
             }
         } catch (IOException e) {
             logger.warn("Failed to load session ({}); starting fresh", e.getMessage());
