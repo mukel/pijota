@@ -531,6 +531,8 @@ class ArgParserTest {
             assertTrue(line.length() <= 40, line.length() + " columns: " + line);
         assertFalse(stdio.out().contains("T\nUI"), stdio.out());
         assertFalse(stdio.out().contains("PROMPT\n..."), stdio.out());
+        // Each flag keeps its description directly under it, indented below the flag rather than as its sibling.
+        assertTrue(stdio.out().contains("  --print, -p [prompt]\n      Non-interactive"), stdio.out());
     }
 
     /**

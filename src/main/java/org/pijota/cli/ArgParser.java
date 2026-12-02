@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public final class ArgParser {
 
@@ -282,6 +283,9 @@ public final class ArgParser {
                                         """.formatted(Cli.name()), width);
     }
 
+    /** An option row: indent, the flag, a run of padding, its description. */
+    private static final Pattern HELP_ROW = Pattern.compile("^\\s+(\\S.*?)\\s{2,}(\\S.*)$");
+
     private static void printHelpBlock(String block, int width) {
         if (width >= 80) {
             System.out.println(block);
@@ -290,6 +294,14 @@ public final class ArgParser {
         for (String line : block.lines().toList()) {
             if (line.isBlank()) {
                 System.out.println();
+                continue;
+            }
+            // Too narrow for the column: the flag on its own line and the description under it. Re-wrapped whole,
+            // the padding split them, leaving a description with no flag and continuations that read as nested.
+            var row = HELP_ROW.matcher(line);
+            if (row.matches()) {
+                System.out.println(Util.wrap("  " + row.group(1), width, "    "));
+                System.out.println(Util.wrap("      " + row.group(2), width, "      "));
                 continue;
             }
             String indent = Character.isWhitespace(line.charAt(0)) ? "  " : "";
