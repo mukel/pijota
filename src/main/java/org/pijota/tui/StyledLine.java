@@ -20,6 +20,26 @@ record StyledLine(String text, String hanging) {
         return new StyledLine(text, "");
     }
 
+    /**
+     * A line whose wrapped rows continue under its own indent: an indented listing ({@code /skills}, {@code /context})
+     * that wraps reads as one entry, where continuing at column zero read as the next.
+     */
+    public static StyledLine indented(String text) {
+        int spaces = 0;
+        for (int i = 0; text != null && i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\u001B') { // a style code before the text: skip to its final letter
+                while (i + 1 < text.length() && !Character.isLetter(text.charAt(++i)))
+                    ;
+                continue;
+            }
+            if (c != ' ')
+                break;
+            spaces++;
+        }
+        return new StyledLine(text, " ".repeat(spaces));
+    }
+
     /** The physical rows this line takes at {@code width}. */
     List<String> rows(int width) {
         int indent = AnsiWidth.visibleWidth(hanging);

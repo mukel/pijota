@@ -2678,7 +2678,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     }
 
     public void appendPlain(List<String> lines) {
-        terminalUi.appendLines(lines.stream().map(StyledLine::of).toList());
+        terminalUi.appendLines(lines.stream().map(StyledLine::indented).toList());
     }
 
     /**

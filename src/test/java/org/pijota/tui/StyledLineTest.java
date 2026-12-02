@@ -2,6 +2,8 @@ package org.pijota.tui;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class StyledLineTest {
@@ -22,5 +24,20 @@ class StyledLineTest {
     void equalityByText() {
         assertEquals(StyledLine.of("a"), StyledLine.of("a"));
         assertNotEquals(StyledLine.of("a"), StyledLine.of("b"));
+    }
+
+    /**
+     * An indented listing that wraps continues under its own indent, styled or not, and an unindented line does not.
+     */
+    @Test
+    void anIndentedLineWrapsUnderItsOwnIndent() {
+        String long_ = "  /skills-name  a description long enough that it has to wrap at forty columns";
+        for (String line : List.of(long_, "\u001B[2m" + long_ + "\u001B[0m")) {
+            var rows = StyledLine.indented(line).rows(40);
+            assertTrue(rows.size() > 1, String.valueOf(rows));
+            for (String row : rows.subList(1, rows.size()))
+                assertTrue(org.pijota.testkit.AnsiStripper.strip(row).startsWith("  "), "continuation: [" + row + "]");
+        }
+        assertEquals("", StyledLine.indented("no indent here").hanging());
     }
 }
