@@ -36,11 +36,20 @@ class AppendOnlyTuiTest {
     @Test
     void collapseStatusLinesCapsWithAffordanceOrShowsAll() {
         var five = List.of("a", "b", "c", "d", "e");
-        // Keys.label: the macOS spelling is "⌃O".
         assertEquals(List.of("a", "b", "c", "… 2 more · " + Keys.label("Ctrl+O") + " to expand"),
-                                        AppendOnlyTui.collapse(five, false, 3)); // collapsed: first 3 + expand hint
-        assertEquals(List.of("a", "b", "c", "d", "e", "… " + Keys.label("Ctrl+O") + " to collapse"),
-                                        AppendOnlyTui.collapse(five, true, 3)); // expanded: all + collapse hint
+                                        AppendOnlyTui.collapse(five, false, 3)); // collapsed; macOS spells it "⌃O"
+                                                                                 // →
+                                                                                 // first
+                                                                                 // 3
+                                                                                 // +
+                                                                                 // expand
+                                                                                 // hint
+        assertEquals(List.of("a", "b", "c", "d", "e", "… Ctrl+O to collapse"), AppendOnlyTui.collapse(five, true, 3)); // expanded
+                                                                                                                       // →
+                                                                                                                       // all
+                                                                                                                       // +
+                                                                                                                       // collapse
+                                                                                                                       // hint
         assertEquals(List.of("a", "b"), AppendOnlyTui.collapse(List.of("a", "b"), false, 3)); // under cap → untouched
         assertEquals(List.of("a", "b"), AppendOnlyTui.collapse(List.of("a", "b"), true, 3));
     }
