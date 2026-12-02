@@ -317,4 +317,12 @@ class ToolLabelsTest {
         assertTrue(full.length() > compact.length(), "the transcript shows more than the hint");
         assertTrue(full.contains("actually-for"), "the tail, which says what it was FOR, survives: " + full);
     }
+
+    /** A command in full keeps its line breaks, so a heredoc reads as written; a compact label stays one line. */
+    @Test
+    void aFullCommandKeepsItsLines() {
+        java.util.function.Supplier<String> args = () -> "{\"command\":\"cat <<EOF\\nhello\\nEOF\"}";
+        assertEquals("cat <<EOF\nhello\nEOF", ToolLabels.detail("bash", args, "/cwd", null, ToolLabels.FULL_COMMAND));
+        assertEquals("cat <<EOF hello EOF", ToolLabels.detail("bash", args, "/cwd", null));
+    }
 }

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /**
  * Builds the styled scrollback lines for a completed tool call in the machine-block grammar: a one-line header (marker,
@@ -70,14 +71,14 @@ final class ToolResultLines {
         // Escaped here rather than inside ToolLabels: the detail is built from the call's own arguments, which is a
         // path or a command the model chose, and a header is drawn without a body's guard. The web and Telegram
         // frontends call the same helper and need their own escaping, not this one.
-        String detail = TerminalText.printable(ToolLabels.detail(msg.toolName(), args, rawCwd, pathDisplay,
+        String detail = TerminalText.printableLines(ToolLabels.detail(msg.toolName(), args, rawCwd, pathDisplay,
                                         ToolLabels.FULL_COMMAND));
         if (detail.isBlank())
             // An interrupt clears the in-flight call before its result lands, taking the request arguments with it,
             // and the line then said only "✖ $ · exit 143" -- a failure with no way to tell which command failed.
             // The result carries its own details (bash records the command it ran), which name it just as well.
-            detail = TerminalText.printable(ToolLabels.detail(msg.toolName(), detailsAsArgs(msg), rawCwd, pathDisplay,
-                                            ToolLabels.FULL_COMMAND));
+            detail = TerminalText.printableLines(ToolLabels.detail(msg.toolName(), detailsAsArgs(msg), rawCwd,
+                                            pathDisplay, ToolLabels.FULL_COMMAND));
         if (!detail.isBlank())
             nameDetail.append(' ').append(theme.styled(shell ? "text" : "statusText", detail));
 
@@ -259,11 +260,18 @@ final class ToolResultLines {
      * also reads as one block with the output beneath it rather than as a second, competing one.
      */
     private static void addHeader(List<String> lines, String prefix, String text, AnsiTheme theme, int width) {
-        String rail = theme.styled("commandMeta", AUTHORED_RAIL);
-        // Budgeted for the wider of the two prefixes: bash opens with none (its $ is the label), so its rows were
-        // sized for the full width and the rail pushed every continuation past the edge.
-        int overhang = Math.max(0, AnsiWidth.visibleWidth(AUTHORED_RAIL) - AnsiWidth.visibleWidth(prefix));
-        lines.addAll(AnsiWidth.wrapPrefixed(text, width - overhang, prefix, row -> rail + row));
+        lines.addAll(wrapHeader(text, width, prefix, theme.styled("commandMeta", AUTHORED_RAIL), row -> row));
+    }
+
+    /**
+     * A header's rows, every one within the width: budgeted for the wider of the opener and the continuation prefix.
+     * Bash opens with none (its $ is the label), so its rows were sized for the full width and every continuation then
+     * ran past the edge by its prefix.
+     */
+    private static List<String> wrapHeader(String text, int width, String opener, String continuation,
+                                    UnaryOperator<String> style) {
+        int overhang = Math.max(0, AnsiWidth.visibleWidth(continuation) - AnsiWidth.visibleWidth(opener));
+        return AnsiWidth.wrapPrefixed(text, width - overhang, opener, row -> continuation + style.apply(row));
     }
 
     /**
@@ -283,10 +291,10 @@ final class ToolResultLines {
      * wrapped prompt row does.
      */
     private static void addQuietHeader(List<String> lines, String prefix, String text, AnsiTheme theme, int width) {
-        // Exactly the opener's width: wrapPrefixed budgets the wrap from the FIRST prefix, so a wider continuation
-        // would push every following row past the terminal edge.
-        String indent = " ".repeat(AnsiWidth.visibleWidth(prefix));
-        lines.addAll(AnsiWidth.wrapPrefixed(text, width, prefix, row -> indent + theme.styled("statusText", row)));
+        // Under the text: at least two columns, so bash's continuations (its $ is part of the text) sit under the
+        // command rather than under the $, and a heredoc reads as the command it is.
+        String indent = " ".repeat(Math.max(2, AnsiWidth.visibleWidth(prefix)));
+        lines.addAll(wrapHeader(text, width, prefix, indent, row -> theme.styled("statusText", row)));
     }
 
     /**

@@ -157,6 +157,31 @@ class ToolResultLinesTest {
             assertTrue(AnsiWidth.visibleWidth(line) <= 60, AnsiWidth.visibleWidth(line) + " columns: " + line);
     }
 
+    /** A heredoc in a card reads as written: each line its own railed row, no ^J. */
+    @Test
+    void aMultiLineCommandKeepsItsLines() {
+        var msg = new Message.ToolResult("id", "bash", "ok", false, Map.of("exitCode", 0));
+        var lines = ToolResultLines.compose(msg, new Tool.ToolResultView("1 line", List.of("ok")),
+                                        () -> "{\"command\":\"cat <<EOF\\nhello\\nEOF\"}", AnsiTheme.dark(), "/cwd",
+                                        PathDisplay.COMPACT, 0, "$", 80);
+        String shown = visible(lines);
+        assertTrue(shown.contains("$ cat <<EOF\n┆ hello\n┆ EOF"), shown);
+        assertFalse(shown.contains("^J"), shown);
+    }
+
+    /** A quiet card's heredoc continues under the command, not under the $, and every row fits. */
+    @Test
+    void aQuietMultiLineCommandContinuesUnderTheCommand() {
+        var msg = new Message.ToolResult("id", "bash", "", false, Map.of("exitCode", 0));
+        var lines = ToolResultLines.compose(msg, null,
+                                        () -> "{\"command\":\"cat <<EOF\\n" + "y".repeat(70) + "\\nEOF\"}",
+                                        AnsiTheme.dark(), "/cwd", PathDisplay.COMPACT, 0, "$", 60);
+        String shown = visible(lines);
+        assertTrue(shown.contains("$ cat <<EOF\n  yyyy"), shown);
+        for (String line : lines)
+            assertTrue(AnsiWidth.visibleWidth(line) <= 60, AnsiWidth.visibleWidth(line) + " columns: " + line);
+    }
+
     @Test
     void headerUsesToolGlyphAndErrorMarker() {
         var ok = new Message.ToolResult("id", "bash", "done", false);

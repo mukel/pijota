@@ -32,6 +32,11 @@ final class TerminalText {
         return escape(line, false);
     }
 
+    /** {@link #printable} line by line, so line breaks survive as rows rather than as a visible {@code ^J}. */
+    static String printableLines(String text) {
+        return String.join("\n", text.lines().map(TerminalText::printable).toList());
+    }
+
     /** The same, except that SGR colour passes through untouched. */
     static String printableKeepingColour(String line) {
         return escape(line, true);

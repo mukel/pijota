@@ -2377,10 +2377,9 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         streamRenderer.flush();
         if (toolCallId != null)
             // The running-tool tail draws this detail, and it is built from arguments the model chose.
-            inFlight.toolStarted(toolCallId, name,
-                                            TerminalText.printable(ToolLabels.detail(name, args, rawCwd, pathDisplay(),
-                                                                            ToolLabels.FULL_COMMAND)),
-                                            args, System.currentTimeMillis());
+            inFlight.toolStarted(toolCallId, name, TerminalText.printable(ToolLabels.oneLine(ToolLabels.detail(name,
+                                            args, rawCwd, pathDisplay(), ToolLabels.FULL_COMMAND))), args,
+                                            System.currentTimeMillis());
         pendingEdit.onToolStart(name, args);
         // No phase: the running-tool tail one row up already names the tool, with its arguments and its own
         // elapsed. "tool bash" beside it was the same word twice with two timers of different scope between

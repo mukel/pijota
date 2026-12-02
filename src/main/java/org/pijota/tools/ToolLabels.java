@@ -68,7 +68,13 @@ public final class ToolLabels {
             case "write", "edit" -> displayPath(pathArg(a), cwd, pathDisplay);
             // No wrapping quotes: the command routinely contains its own, and a truncation landing inside them reads
             // as garbage ("python3 -c " with..."). The muted style already delimits the command.
-            case "bash" -> shorten(stripCdPrefix(oneLine(a.getOrDefault("command", "").toString())), maxCommand);
+            // In full, as written: a heredoc flattened onto one line read as a command that would not run.
+            case "bash" -> {
+                String command = a.getOrDefault("command", "").toString();
+                yield shorten(stripCdPrefix(maxCommand >= FULL_COMMAND
+                                                ? Util.stripSystemReminders(command).strip()
+                                                : oneLine(command)), maxCommand);
+            }
             case "question" -> shorten(questionText(a), 60);
             case "ls" -> displayPath(a.getOrDefault("path", ".").toString(), cwd, pathDisplay) + options(a, "limit");
             case "grep" ->
@@ -223,7 +229,7 @@ public final class ToolLabels {
         return "\"" + oneLine(value == null ? "" : value.toString()) + "\"";
     }
 
-    static String oneLine(String value) {
+    public static String oneLine(String value) {
         return Util.stripSystemReminders(value).replaceAll("\\R+", " ").strip();
     }
 
