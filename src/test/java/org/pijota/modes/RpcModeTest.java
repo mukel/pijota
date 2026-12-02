@@ -162,4 +162,15 @@ class RpcModeTest {
         assertTrue(out.contains("\"id\":null"), out);
         assertTrue(out.contains("\"id\":6"), "the loop must keep serving after a bad line: " + out);
     }
+
+    /** Params without a prompt are a request like any other, so an unknown method is answered with its id. */
+    @Test
+    void paramsWithoutAPromptStillParse() {
+        var req = RpcMode.parseRpcRequest(
+                                        "{\"method\":\"initialize\",\"id\":\"7\",\"params\":{\"protocolVersion\":1}}");
+        assertNotNull(req);
+        assertEquals("initialize", req.method());
+        assertEquals("7", req.id());
+        assertEquals("", req.params());
+    }
 }

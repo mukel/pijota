@@ -85,7 +85,9 @@ public final class RpcMode {
             var node = Util.MAPPER.readTree(line);
             String method = node.get("method").asText();
             String id = node.has("id") ? node.get("id").asText() : null;
-            String params = node.has("params") ? node.get("params").get("prompt").asText() : "";
+            // Absent, not an error: params without a prompt (an editor's initialize) used to throw here and come back
+            // as a parse error with no id, instead of reaching the method dispatch that answers it.
+            String params = node.path("params").path("prompt").asText("");
             return new RpcRequest(method, id, params);
         } catch (Exception e) {
             return null;
