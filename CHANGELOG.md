@@ -2,17 +2,28 @@
 
 ## v0.2.3
 
-98 commits since v0.2.2: 75 fixes, 12 features. The themes: every provider is current and is sent
-the thinking level you chose, a stream that is cut off is an error rather than a short answer,
-compaction never deletes what its summary did not cover, and the web, Telegram and editor
-frontends catch up with the terminal.
+112 commits since v0.2.2: 80 fixes, 16 features. The themes: every provider is current and is
+sent the thinking level you chose, a stream that is cut off is an error rather than a short
+answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
+frontends catch up with the terminal, and the web UI and terminal both get a quieter look.
 
 ### Features
 
 - **The model catalog is current.** Rebuilt from models.dev for every provider: GPT-6.x, Claude
-  Opus 5.5 / Fable 5.2 / Sonnet 5.5 / Haiku 5.5, Gemini 4, Grok 4.7, Kimi K3.1, DeepSeek V4.1
-  Flash, GLM 5.3/5.4, MiniMax M3, Qwen4 and more (74 models), with long-context price tiers.
-  Retired and deprecated ids are gone, and provider defaults point at live models.
+  Opus 5.5 / Fable 5.2 / Sonnet 5.5 / Haiku 5.5, Gemini 4 (Carbon is Google's default), Grok
+  4.7, Kimi K3.1, DeepSeek V4.1 Flash, GLM 5.3/5.4 (5.4 on Baseten too), MiniMax M3, Qwen4 and
+  more (74 models), with long-context price tiers. Retired and deprecated ids are gone, and
+  provider defaults point at live models.
+- **A new web UI**: one ink colour on white or near-black, a centred landing page, your turns
+  as soft pills, answers as plain text set larger for reading, tool calls and thinking as quiet
+  rows that open into a card, and a single rounded composer. Still fully offline.
+- **A calmer terminal**: a softer dark palette, your turns tinted, a one-row footer, and a
+  placeholder in the empty prompt.
+- **`tool_search`**: MCP tools marked `"deferred": true` (or all of them, with `--mcp-defer`)
+  stay out of the context until the model searches for one, so a large MCP setup no longer
+  costs its whole schema on every request.
+- **`Ctrl+V` pastes an image** from the clipboard into the prompt.
+- **Sessions title themselves** after the first turn (`--no-auto-title` turns it off).
 - **Claude 4.6 and later get adaptive thinking**, with the level sent as an effort, thinking
   shown summarized, and a thinking block replayed into a changed history dropped instead of
   failing the request.
@@ -96,6 +107,14 @@ frontends catch up with the terminal.
   multi-line command reads as written, and `/context` previews only the newest summary.
 - **An MCP server that dies during its handshake is reported at once**, not after a 15-second
   wait for a reply that could never come.
+- **Resizing the terminal no longer litters scrollback.** Each resize step pushed the whole
+  screen, a stale prompt and a screenful of blank rows into history; the prompt is now redrawn
+  in place, counted against how the terminal re-wrapped it. Under tmux a resize still starts
+  the screen over, once per pause rather than per step, and without the blank rows.
+- **MCP tools reach `pj -p`, `--mode rpc` and sub-agents**, which never loaded them, and a run
+  stopped by `--max-turns` says so and exits 1 instead of ending in silence.
+- **Every process a tool starts is in its own process group**, so stopping a command, a job or
+  pijota itself stops everything it started, not just the shell.
 - **The tests pass on macOS** (#2).
 
 ## v0.2.2
