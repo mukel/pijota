@@ -125,4 +125,14 @@ class UnknownFlagsAreReportedTest {
         assertTrue(out.contains("--completelyunrelated"), out);
         assertFalse(out.contains("Did you mean"), "no near miss, so no guess: " + out);
     }
+
+    /**
+     * {@code --whoami} gates a tool rather than registering an Extension, and it worked while being reported as an
+     * unknown flag that does nothing. Every name {@code --help} lists is a flag that does something.
+     */
+    @Test
+    void everyCatalogueFlagIsKnownEvenWithoutAnExtensionBehindIt() {
+        for (var spec : BuiltinExtensions.TOGGLEABLE)
+            assertEquals("", warningsFor(Map.of(spec.name(), "true"), "todo"), spec.name());
+    }
 }

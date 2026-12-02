@@ -34,6 +34,8 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Core registry that loads, registers, and dispatches to all extensions. Owns the lifecycle: loads extensions from
@@ -201,16 +203,22 @@ public final class ExtensionRegistry {
     public void warnAboutUnknownFlags(Set<String> alsoKnown) {
         for (String flag : extensionFlags.keySet()) {
             String name = flag.startsWith("no-") ? flag.substring(3) : flag;
-            if (offeredNames.contains(name) || alsoKnown.contains(name))
+            // The catalogue counts even where no Extension answers: --whoami gates a tool, and was reported as dead.
+            if (offeredNames.contains(name) || alsoKnown.contains(name) || CATALOGUE_NAMES.contains(name))
                 continue;
             System.err.println(Cli.name() + ": unknown option '--" + flag + "' (no such extension); it does nothing"
                                             + suggestion(name));
         }
     }
 
+    /** Every flag {@code --help} lists as toggleable, whether or not an Extension answers to it. */
+    private static final Set<String> CATALOGUE_NAMES = BuiltinExtensions.TOGGLEABLE.stream()
+                                    .map(BuiltinExtensions.Spec::name).collect(Collectors.toUnmodifiableSet());
+
     /** The closest known name, when there is an obvious one, since these are nearly always typos. */
     private String suggestion(String name) {
-        return offeredNames.stream().filter(known -> withinOneEdit(known, name)).findFirst()
+        return Stream.concat(offeredNames.stream(), CATALOGUE_NAMES.stream())
+                                        .filter(known -> withinOneEdit(known, name)).findFirst()
                                         .map(known -> ". Did you mean '--" + known + "'?").orElse("");
     }
 
