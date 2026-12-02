@@ -4,6 +4,7 @@ import org.pijota.config.ProjectTrust;
 import org.pijota.extensions.Extension;
 import org.pijota.extensions.ExtensionAPI;
 import org.pijota.modes.SlashCommand;
+import org.pijota.util.PijotaHome;
 
 import java.util.Comparator;
 import java.util.List;
@@ -41,6 +42,25 @@ public final class PromptTemplateExtension implements Extension {
         var loaded = PromptTemplateLoader.load(cwd, explicitPaths, ProjectTrust.isTrusted(cwd));
         templates.clear();
         templates.addAll(loaded);
+
+        // Registered whether or not there are any: /prompts is in the command list docs/commands.md documents, and
+        // without this it answered "unknown command /prompts" -- which reads as a bug, not as "you have none".
+        api.registerSlashCommand(new SlashCommand("prompts", "List available prompt templates", List.of(), _args -> {
+            if (templates.isEmpty()) {
+                api.runtime().setStatus("No prompt templates yet. Add <name>.md to .pijota/prompts/ in this project, or "
+                                                + PijotaHome.resolve("prompts") + ", and it becomes /<name>.");
+                return;
+            }
+            var sb = new StringBuilder();
+            templates.stream().sorted(Comparator.comparing(PromptTemplate::name)).forEach(t -> {
+                sb.append("\n  /").append(t.name());
+                if (t.argumentHint() != null)
+                    sb.append(' ').append(t.argumentHint());
+                sb.append(" · ").append(t.description());
+            });
+            api.runtime().setStatus(sb.toString().stripLeading());
+        }));
+
         if (templates.isEmpty())
             return;
 
@@ -51,18 +71,6 @@ public final class PromptTemplateExtension implements Extension {
                 api.sendUserMessage(expanded);
             }));
         }
-
-        // register /prompts to list available templates
-        api.registerSlashCommand(new SlashCommand("prompts", "List available prompt templates", List.of(), _args -> {
-            var sb = new StringBuilder();
-            templates.stream().sorted(Comparator.comparing(PromptTemplate::name)).forEach(t -> {
-                sb.append("\n  /").append(t.name());
-                if (t.argumentHint() != null)
-                    sb.append(' ').append(t.argumentHint());
-                sb.append(" · ").append(t.description());
-            });
-            api.runtime().setStatus(sb.toString().stripLeading());
-        }));
 
         // contribute to system prompt so LLM knows about available templates
         api.registerSystemPrompt(() -> PromptTemplateLoader.buildPrompt(templates));
