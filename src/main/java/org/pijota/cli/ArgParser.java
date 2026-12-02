@@ -235,7 +235,7 @@ public final class ArgParser {
                                           --fork <id>               Fork a session
                                           --no-session              Don't save session
                                           --tools, -t <list>        Allowlist of tool names to enable (any source)
-                                          --exclude-tools, -xt <list>    Denylist of tool names to disable (any source)
+                                          --exclude-tools, -xt <list>  Denylist of tool names to disable (any source)
                                           --no-tools, -nt           Disable all tools by default (built-in + extension)
                                           --readonly, --read-only   Enable read-only exploration tools only
                                           --no-builtin-tools, -nbt  Disable built-in tools by default, keep extension
@@ -266,7 +266,7 @@ public final class ArgParser {
                                         MISC:
                                           --export <file>           Export session to Markdown
                                           --list-models [filter]    List available models
-                                          --refresh-models [filter] Ask each provider what it serves, and remember it
+                                          --refresh-models [filter]  Ask each provider what it serves, and remember it
                                           --verbose                 Debug logging to ~/.pijota/logs
                                           --help, -h                Show this help
                                           --version, -v             Show version
@@ -286,19 +286,22 @@ public final class ArgParser {
     /** An option row: indent, the flag, a run of padding, its description. */
     private static final Pattern HELP_ROW = Pattern.compile("^\\s+(\\S.*?)\\s{2,}(\\S.*)$");
 
+    /**
+     * Folds a help block to the reader's width. An option row keeps its description column and hangs a long description
+     * under it; below 80 columns there is no room for the column, so the flag takes a line and the description goes
+     * under it (re-wrapped whole, the padding split them and continuations read as nested).
+     */
     private static void printHelpBlock(String block, int width) {
-        if (width >= 80) {
-            System.out.println(block);
-            return;
-        }
         for (String line : block.lines().toList()) {
             if (line.isBlank()) {
                 System.out.println();
                 continue;
             }
-            // Too narrow for the column: the flag on its own line and the description under it. Re-wrapped whole,
-            // the padding split them, leaving a description with no flag and continuations that read as nested.
             var row = HELP_ROW.matcher(line);
+            if (row.matches() && width >= 80) {
+                System.out.println(Util.wrap(line, width, " ".repeat(row.start(2))));
+                continue;
+            }
             if (row.matches()) {
                 System.out.println(Util.wrap("  " + row.group(1), width, "    "));
                 System.out.println(Util.wrap("      " + row.group(2), width, "      "));

@@ -6,7 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import java.util.List;
-import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -541,19 +540,38 @@ class ArgParserTest {
      */
     @Test
     void theOptionColumnDoesNotDrift() {
-        var starts = new TreeMap<Integer, String>();
+        var column = Pattern.compile("^ {2}(\\S.*?)  +(\\S)");
+        int rows = 0;
         for (String line : help().split("\n")) {
-            if (!line.startsWith("  -") || line.isBlank())
+            var m = column.matcher(line);
+            if (!line.startsWith("  -") || !m.find())
                 continue;
-            var m = Pattern.compile("^ {2}\\S.*?  +(\\S)").matcher(line);
-            if (m.find())
-                starts.putIfAbsent(m.start(1), line);
+            rows++;
+            // At the column, or two spaces past a flag too long to fit before it.
+            int start = m.start(2), flagEnd = m.end(1);
+            assertTrue(start == 28 || (flagEnd > 26 && start == flagEnd + 2), "drifted to " + start + ": " + line);
         }
-        assertTrue(starts.size() >= 1, "no option rows found; the help shape changed");
-        // Rows whose flag is too long to fit the column legitimately push their description right; every other row
-        // must share one column, so at most two distinct starts (the column, and the overflow).
-        assertTrue(starts.size() <= 2, "the description column drifted across " + starts.size() + " positions: "
-                                        + starts.values());
+        assertTrue(rows > 20, "no option rows found; the help shape changed");
+    }
+
+    /** A description too long for the line hangs under its own column, not under the flag or at the margin. */
+    @Test
+    void aWrappedDescriptionHangsUnderItsOwnColumn() {
+        var row = Pattern.compile("^ {2}\\S.*?  +(\\S)");
+        int column = -1;
+        int continuations = 0;
+        for (String line : help().split("\n")) {
+            var m = row.matcher(line);
+            if (line.startsWith("  -") && m.find()) {
+                column = m.start(1);
+            } else if (line.startsWith("   ") && column > 0) {
+                continuations++;
+                assertEquals(column, line.indexOf(line.strip()), "hangs off its column: " + line);
+            } else {
+                column = -1;
+            }
+        }
+        assertTrue(continuations > 0, "no wrapped description to check; the help shape changed");
     }
 
     /** Sections are separated by exactly one blank line; two read as the help having ended. */

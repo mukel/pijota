@@ -35,44 +35,18 @@ public final class BuiltinExtensions {
      */
     private static final int DESCRIPTION_COLUMN = 28;
 
-    /** {@code --help} is read in a terminal, and 80 columns is the one width every terminal has. */
-    private static final int HELP_WIDTH = 80;
-
-    /** The {@code --help} block: one line per extension showing the flag that flips it from its default state. */
+    /**
+     * The {@code --help} block: one line per extension showing the flag that flips it from its default state. Not
+     * wrapped here: {@code --help} folds every option row to the reader's width, this one included.
+     */
     public static String helpSection() {
-        var sb = new StringBuilder("EXTENSIONS (--<name> enables, --no-<name> disables; persist in settings.json\n"
-                                        + "            \"extensions\"):\n");
+        var sb = new StringBuilder("EXTENSIONS (--<name> enables, --no-<name> disables; persist in settings.json \"extensions\"):\n");
         for (var s : TOGGLEABLE) {
             String flag = s.enabledByDefault() ? "--no-" + s.name() : "--" + s.name();
             String state = s.enabledByDefault() ? "on" : "off";
-            sb.append(wrapped(flag, s.summary() + " [default: " + state + "]"));
+            sb.append(String.format("  %-" + (DESCRIPTION_COLUMN - 2) + "s%s [default: %s]%n", flag, s.summary(),
+                                            state));
         }
         return sb.toString().stripTrailing();
-    }
-
-    /**
-     * One entry: the flag, then its description wrapped to {@link #HELP_WIDTH} with the continuations hanging under the
-     * description rather than under the flag. Unwrapped, the longest of these ran to 127 columns, so on the terminal
-     * this text exists for it folded back to column zero and the flag column stopped being a column.
-     */
-    private static String wrapped(String flag, String description) {
-        String indent = " ".repeat(DESCRIPTION_COLUMN);
-        var sb = new StringBuilder(String.format("  %-" + (DESCRIPTION_COLUMN - 2) + "s", flag));
-        if (flag.length() > DESCRIPTION_COLUMN - 3) // too long to share its row; the description starts on the next
-            sb.append('\n').append(indent);
-        int room = HELP_WIDTH - DESCRIPTION_COLUMN;
-        int used = 0;
-        for (String word : description.split(" ")) {
-            if (used > 0 && used + 1 + word.length() > room) {
-                sb.append('\n').append(indent);
-                used = 0;
-            } else if (used > 0) {
-                sb.append(' ');
-                used++;
-            }
-            sb.append(word);
-            used += word.length();
-        }
-        return sb.append('\n').toString();
     }
 }
