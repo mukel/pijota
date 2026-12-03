@@ -52,7 +52,7 @@ public final class AgentLoop implements AgentContext {
     // Synchronized: extensions can inject messages from background threads (e.g. a finished background job, a scheduled
     // prompt) concurrently with the turn thread draining them. See sendUserMessage / drainAndProcess.
     private final List<String> steeringMessages = Collections.synchronizedList(new ArrayList<>());
-    private final List<String> followUpMessages = Collections.synchronizedList(new ArrayList<>());
+    private final List<Queued> typedQueue = Collections.synchronizedList(new ArrayList<>());
     // Re-prompts an extension generated (a goal loop's continuation). Kept apart from what the user typed: they are not
     // the user's to see queued, withdraw with /undo, or get back in the editor when a stop drops them.
     private final List<String> generatedFollowUps = Collections.synchronizedList(new ArrayList<>());
@@ -287,45 +287,80 @@ public final class AgentLoop implements AgentContext {
     }
 
     /**
-     * What is queued to run after the current turn, newest last.
+     * A message typed while a turn runs, as pi queues them: steering is taken at the next step (after the tool calls in
+     * flight), a follow-up only once the model would stop.
+     */
+    public record Queued(String text, boolean steer) {
+        /** How the pending list shows it, as pi does. */
+        public String label() {
+            return (steer ? "Steering: " : "Follow-up: ") + text;
+        }
+    }
+
+    /**
+     * What is queued, newest last.
      *
      * <p>
      * Read rather than mirrored. The TUI used to keep its own copy for the "queued N" hint and the pending preview,
      * which is a second truth that drifts: the copy was cleared at each turn start while the counter beside it was not,
      * so the bar offered a command that had nothing to act on. There is one list, and it is this one.
      */
-    public List<String> queuedFollowUps() {
-        synchronized (followUpMessages) {
-            return List.copyOf(followUpMessages);
+    public List<Queued> queued() {
+        synchronized (typedQueue) {
+            return List.copyOf(typedQueue);
         }
     }
 
     /**
-     * Takes the newest queued follow-up back, or empty when there is none left to take.
+     * Takes the newest queued message back, steering or follow-up, or empty when there is none left to take.
      *
      * <p>
-     * Empty also covers "too late": once {@link #processFollowUp} has drained the list the message is a turn in flight,
-     * and the caller must say so rather than reach further back. Handing the text to an editor without removing it here
-     * is what made a withdrawn follow-up run anyway.
+     * Empty also covers "too late": once a drain point has taken the message it is part of a turn in flight, and the
+     * caller must say so rather than reach further back. Handing the text to an editor without removing it here is what
+     * made a withdrawn follow-up run anyway.
      */
     public Optional<String> withdrawNewestFollowUp() {
-        synchronized (followUpMessages) {
-            return followUpMessages.isEmpty()
+        synchronized (typedQueue) {
+            return typedQueue.isEmpty()
                                             ? Optional.empty()
-                                            : Optional.of(followUpMessages.remove(followUpMessages.size() - 1));
+                                            : Optional.of(typedQueue.remove(typedQueue.size() - 1).text());
         }
     }
 
-    /** Takes every queued follow-up back at once; for an abort, which cancels them rather than running them. */
+    /** Takes every queued message back at once; for an abort, which cancels them rather than running them. */
     public List<String> drainFollowUps() {
-        return drain(followUpMessages);
+        synchronized (typedQueue) {
+            var texts = typedQueue.stream().map(Queued::text).toList();
+            typedQueue.clear();
+            return texts;
+        }
     }
 
-    /**
-     * Queues text a person typed while a turn was running. Duplicates are kept: see {@link #queueGeneratedFollowUp}.
-     */
+    /** Queues text a person typed while a turn was running, for when the model would stop. Duplicates are kept. */
     public void followUp(String m) {
-        followUpMessages.add(m);
+        typedQueue.add(new Queued(m, false));
+    }
+
+    /** Queues text a person typed while a turn was running, for the next step: Enter mid-turn, as in pi. */
+    public void steer(String m) {
+        typedQueue.add(new Queued(m, true));
+    }
+
+    @Override
+    public boolean hasQueuedSteering() {
+        synchronized (typedQueue) {
+            return typedQueue.stream().anyMatch(Queued::steer);
+        }
+    }
+
+    /** The oldest typed steering message, taken off the queue; one per step, as pi's default one-at-a-time. */
+    private Optional<String> takeSteering() {
+        synchronized (typedQueue) {
+            for (int i = 0; i < typedQueue.size(); i++)
+                if (typedQueue.get(i).steer())
+                    return Optional.of(typedQueue.remove(i).text());
+            return Optional.empty();
+        }
     }
 
     /**
@@ -789,9 +824,9 @@ public final class AgentLoop implements AgentContext {
     }
 
     private void processSteeringMessages() {
-        if (steeringMessages.isEmpty())
-            return;
-        drainAndProcess(steeringMessages);
+        takeSteering().ifPresent(this::sendTyped);
+        if (!steeringMessages.isEmpty())
+            drainAndProcess(steeringMessages);
     }
 
     private boolean isActive(CompletableFuture<List<Message>> result) {
@@ -809,15 +844,28 @@ public final class AgentLoop implements AgentContext {
 
     private void processFollowUp(CompletableFuture<List<Message>> result, int turn) {
         flushPendingCustomMessages(); // the turn ended without tool calls; nothing can strand them between call/result
-        if ((!followUpMessages.isEmpty() || !generatedFollowUps.isEmpty()) && !aborted.get()) {
-            // Said when sent, not when typed: until now the message could still be withdrawn or dropped by a stop.
-            for (String typed : drainAndProcess(followUpMessages))
-                fireEvent(new AgentEvent.FollowUpSent(typed));
-            drainAndProcess(generatedFollowUps);
-            runLoopRecursive(result, turn + 1);
-        } else {
-            completeTurn(result, history.mutableSnapshot());
+        // An abort leaves everything queued: the stop hands it back to the editor rather than running it.
+        if (!aborted.get()) {
+            // Steering still queued keeps the run going, as in pi: the next step takes it.
+            if (hasQueuedSteering() || !steeringMessages.isEmpty()) {
+                runLoopRecursive(result, turn + 1);
+                return;
+            }
+            List<String> followUps = drainFollowUps(); // no steering is left at this point
+            if (!followUps.isEmpty() || !generatedFollowUps.isEmpty()) {
+                followUps.forEach(this::sendTyped);
+                drainAndProcess(generatedFollowUps);
+                runLoopRecursive(result, turn + 1);
+                return;
+            }
         }
+        completeTurn(result, history.mutableSnapshot());
+    }
+
+    /** A typed message joins the history, and is said to be sent: until now it could be withdrawn or dropped. */
+    private void sendTyped(String typed) {
+        addUserMessage(new Message.User(extensionRegistry != null ? extensionRegistry.filterInput(typed) : typed));
+        fireEvent(new AgentEvent.FollowUpSent(typed));
     }
 
     /**

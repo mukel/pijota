@@ -6,7 +6,8 @@
 
 | Key | Does |
 |---|---|
-| `Enter` | send |
+| `Enter` | send; while a turn runs, steer it (taken after the tool calls in flight) |
+| `Alt+Enter` | while a turn runs, queue a follow-up (sent once the model stops); otherwise a newline |
 | `Ctrl+J` | newline |
 | `Tab` | complete; on an empty prompt, accept a `--suggest` offer |
 | `Ctrl+K` | delete to end of line |

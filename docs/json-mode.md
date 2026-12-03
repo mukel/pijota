@@ -40,7 +40,7 @@ pijota --mode json -p "..." | tail -1 | jq '.usage.outputTokens'
 | `tool_result`     | `tool`, `toolCallId`, `isError`, `content`                        | The call finished                           |
 | `compaction`      | `reason`, `oldMessageCount`, `estimatedChars`, `estimatedTokens`, `summary` | Context was summarized to make room |
 | `history_changed` | `reason`                                                          | History was replaced (new, load, undo, fork) |
-| `follow_up_sent`  | `text`                                                            | A message queued during a turn was sent      |
+| `follow_up_sent`  | `text`                                                            | A message queued during a turn (steering or follow-up) was sent      |
 | `custom`          | `customType`, `content`                                           | An extension emitted a message              |
 | `error`           | `message`                                                         | The run failed                              |
 | `result`          | `provider`, `model`, `messages`, `usage`                          | Always last                                 |

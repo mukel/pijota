@@ -212,9 +212,12 @@ public final class PijotaSession implements AutoCloseable {
         return takeQueuedFollowUps();
     }
 
-    /** What is queued to run after the current turn; the frontends' preview and "queued N" hint read this. */
+    /**
+     * What is queued, as the pending list shows it ("Steering: …", "Follow-up: …"), newest last; the frontends' preview
+     * and "queued N" hint read this.
+     */
     public List<String> queuedFollowUps() {
-        return agentLoop.queuedFollowUps();
+        return agentLoop.queued().stream().map(AgentLoop.Queued::label).toList();
     }
 
     /** Takes the newest queued follow-up back, or empty when there is none (including "already running"). */
@@ -239,6 +242,11 @@ public final class PijotaSession implements AutoCloseable {
 
     public void followUp(String message) {
         agentLoop.followUp(message);
+    }
+
+    /** A message for the running turn's next step: what Enter does mid-turn, as in pi. */
+    public void steer(String message) {
+        agentLoop.steer(message);
     }
 
     public boolean isBusy() {

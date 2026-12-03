@@ -216,14 +216,15 @@ class AgentLoopTest {
 
         agent.followUp("first");
         agent.followUp("second");
-        assertEquals(List.of("first", "second"), agent.queuedFollowUps());
+        assertEquals(List.of("first", "second"), agent.queued().stream().map(AgentLoop.Queued::text).toList());
 
         assertEquals("second", agent.withdrawNewestFollowUp().orElseThrow(), "newest first");
-        assertEquals(List.of("first"), agent.queuedFollowUps(), "and it is gone from the queue, not just reported");
+        assertEquals(List.of("first"), agent.queued().stream().map(AgentLoop.Queued::text).toList(),
+                                        "and it is gone from the queue, not just reported");
 
         assertEquals("first", agent.withdrawNewestFollowUp().orElseThrow());
         assertTrue(agent.withdrawNewestFollowUp().isEmpty(), "nothing left to take back");
-        assertTrue(agent.queuedFollowUps().isEmpty());
+        assertTrue(agent.queued().stream().map(AgentLoop.Queued::text).toList().isEmpty());
     }
 
     /**
@@ -253,7 +254,8 @@ class AgentLoopTest {
         agent.followUp("b");
 
         assertEquals(List.of("a", "b"), agent.drainFollowUps());
-        assertTrue(agent.queuedFollowUps().isEmpty(), "drained means gone, or an aborted turn runs them later");
+        assertTrue(agent.queued().stream().map(AgentLoop.Queued::text).toList().isEmpty(),
+                                        "drained means gone, or an aborted turn runs them later");
     }
 
     @Test
@@ -873,7 +875,8 @@ class AgentLoopTest {
         var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").extensionRegistry(registry).build();
 
         agent.followUp("typed while busy");
-        assertEquals(List.of("typed while busy"), agent.queuedFollowUps(), "queued as typed, so a withdraw is exact");
+        assertEquals(List.of("typed while busy"), agent.queued().stream().map(AgentLoop.Queued::text).toList(),
+                                        "queued as typed, so a withdraw is exact");
         var messages = agent.prompt("hi").get(2, TimeUnit.SECONDS);
 
         assertTrue(messages.stream().anyMatch(m -> m instanceof Message.User u
@@ -1198,7 +1201,8 @@ class AgentLoopTest {
         Await.until(agent::isBusy);
         agent.followUp("typed while running");
 
-        assertEquals(List.of("typed while running"), agent.queuedFollowUps(), "only what the user typed");
+        assertEquals(List.of("typed while running"), agent.queued().stream().map(AgentLoop.Queued::text).toList(),
+                                        "only what the user typed");
         agent.abort();
         running.get(2, TimeUnit.SECONDS);
         assertEquals(List.of("typed while running"), agent.drainFollowUps(), "a stop hands back only the user's");
@@ -1206,5 +1210,85 @@ class AgentLoopTest {
         var said = agent.prompt("next").get(2, TimeUnit.SECONDS).stream().filter(m -> m instanceof Message.User)
                                         .map(m -> ((Message.User) m).content()).toList();
         assertFalse(said.contains("keep working toward the objective"), "the stopped loop did not resume: " + said);
+    }
+
+    /** The texts a request carried as user messages, in order. */
+    private static List<String> userTexts(FauxLlm.Request request) {
+        return request.messages().stream().filter(m -> m instanceof Message.User).map(m -> ((Message.User) m).content())
+                                        .toList();
+    }
+
+    /**
+     * As in pi: a message typed mid-turn steers by default, joining at the next step (after the tool calls in flight),
+     * while a follow-up waits until the model would stop. A follow-up was the only kind, so a model that kept calling
+     * tools (watching a long job) never took a question typed meanwhile.
+     */
+    @Test
+    void steeringJoinsAtTheNextStepWhileAFollowUpWaitsForTheStop() throws Exception {
+        var registry = new ToolRegistry();
+        registry.register(TestTools.echoing("fake"));
+        var llm = new FauxLlm().enqueue(FauxLlm.Response.toolCall(new ToolCall("t1", "fake", "{\"value\":\"ok\"}")))
+                                        .enqueue(FauxLlm.Response.content("took the steer"))
+                                        .enqueue(FauxLlm.Response.content("took the follow-up"));
+        var agent = AgentLoop.builder(llm, registry, "/workspace").build();
+        var typed = new java.util.concurrent.atomic.AtomicBoolean();
+        llm.onRequest(() -> {
+            if (typed.compareAndSet(false, true)) { // typed while the first answer streams
+                agent.followUp("after you are done");
+                agent.steer("status?");
+            }
+        });
+        var events = EventRecorder.capture(agent);
+
+        agent.prompt("go").get(2, TimeUnit.SECONDS);
+
+        var requests = llm.requests();
+        assertEquals(3, requests.size());
+        assertEquals(List.of("go", "status?"), userTexts(requests.get(1)), "the steer, at the step after the tool");
+        assertEquals(List.of("go", "status?", "after you are done"), userTexts(requests.get(2)),
+                                        "the follow-up, only once the model stopped");
+        assertEquals(List.of("status?", "after you are done"),
+                                        events.stream().filter(e -> e instanceof AgentEvent.FollowUpSent)
+                                                                        .map(e -> ((AgentEvent.FollowUpSent) e).text())
+                                                                        .toList());
+    }
+
+    /** Steering typed while the last answer streams keeps the run going, as in pi, instead of waiting for a prompt. */
+    @Test
+    void steeringTypedDuringTheLastAnswerKeepsTheRunGoing() throws Exception {
+        var llm = new FauxLlm().enqueue(FauxLlm.Response.content("done"))
+                                        .enqueue(FauxLlm.Response.content("answered the steer"));
+        var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").build();
+        var typed = new java.util.concurrent.atomic.AtomicBoolean();
+        llm.onRequest(() -> {
+            if (typed.compareAndSet(false, true))
+                agent.steer("one more thing");
+        });
+
+        agent.prompt("go").get(2, TimeUnit.SECONDS);
+
+        assertEquals(2, llm.requests().size());
+        assertEquals(List.of("go", "one more thing"), userTexts(llm.requests().get(1)));
+        assertTrue(agent.queued().isEmpty());
+    }
+
+    /** One steer per step, as pi's default one-at-a-time: the second waits for the step after. */
+    @Test
+    void steeringIsTakenOneAtATime() throws Exception {
+        var llm = new FauxLlm().enqueue(FauxLlm.Response.content("a")).enqueue(FauxLlm.Response.content("b"))
+                                        .enqueue(FauxLlm.Response.content("c"));
+        var agent = AgentLoop.builder(llm, new ToolRegistry(), "/workspace").build();
+        var typed = new java.util.concurrent.atomic.AtomicBoolean();
+        llm.onRequest(() -> {
+            if (typed.compareAndSet(false, true)) {
+                agent.steer("first");
+                agent.steer("second");
+            }
+        });
+
+        agent.prompt("go").get(2, TimeUnit.SECONDS);
+
+        assertEquals(List.of("go", "first"), userTexts(llm.requests().get(1)));
+        assertEquals(List.of("go", "first", "second"), userTexts(llm.requests().get(2)));
     }
 }

@@ -16,6 +16,11 @@ public interface AgentContext {
 
     boolean isClosed();
 
+    /** Whether the person has typed a message the next step will take; a long wait in a tool should end for it. */
+    default boolean hasQueuedSteering() {
+        return false;
+    }
+
     void abort();
 
     List<Message> messages();

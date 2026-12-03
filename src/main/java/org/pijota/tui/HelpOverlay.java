@@ -14,11 +14,12 @@ import java.util.List;
  */
 final class HelpOverlay {
 
-    private static final String[][] SHORTCUTS = {{"Enter", "submit prompt"}, {"Ctrl+J", "newline"},
-            {"Tab", "autocomplete"}, {"Shift+Tab", "toggle thinking"}, {"Up/Down", "history / navigate"},
-            {"Esc", "interrupt (double-force)"}, {"Ctrl+C", "clear / double to exit"}, {"Ctrl+K", "delete to end"},
-            {"Ctrl+U", "clear line"}, {"Ctrl+W", "delete word"}, {"Ctrl+A/E", "start/end of line"}, {"Ctrl+_", "undo"},
-            {"Alt+_", "redo"}, {"Ctrl+Y", "yank (paste last kill)"}, {"Alt+Y", "yank-pop"}, {"Ctrl+L", "select model"},
+    private static final String[][] SHORTCUTS = {{"Enter", "submit; mid-turn, steer"},
+            {"Alt+Enter", "mid-turn, queue a follow-up"}, {"Ctrl+J", "newline"}, {"Tab", "autocomplete"},
+            {"Shift+Tab", "toggle thinking"}, {"Up/Down", "history / navigate"}, {"Esc", "interrupt (double-force)"},
+            {"Ctrl+C", "clear / double to exit"}, {"Ctrl+K", "delete to end"}, {"Ctrl+U", "clear line"},
+            {"Ctrl+W", "delete word"}, {"Ctrl+A/E", "start/end of line"}, {"Ctrl+_", "undo"}, {"Alt+_", "redo"},
+            {"Ctrl+Y", "yank (paste last kill)"}, {"Alt+Y", "yank-pop"}, {"Ctrl+L", "select model"},
             {"Ctrl+P", "command palette"}, {"Ctrl+Shift+P", "cycle model forward"},
             {"Ctrl+R", "reverse history search"}, {"Ctrl+G", "open in editor"},
             {"Ctrl+O", "expand/collapse status bar"}, {"@", "fzf file completion (@ref)"},

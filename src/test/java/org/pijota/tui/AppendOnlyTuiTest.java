@@ -357,9 +357,10 @@ class AppendOnlyTuiTest {
 
     @Test
     void pendingRegionSingleMessage() {
-        var ctx = new PromptSnapshot(List.of(), 0, 0, List.of()).withPendingMessages(List.of("hello"));
+        // The queue labels each message as pi does; the region shows the labels as they come.
+        var ctx = new PromptSnapshot(List.of(), 0, 0, List.of()).withPendingMessages(List.of("Steering: hello"));
         var rows = new AppendOnlyTui.PendingRegion(() -> false).compose(100, AnsiTheme.dark(), ctx).rows();
         assertEquals(1, rows.size());
-        assertTrue(rows.get(0).contains("queued"));
+        assertTrue(AnsiStripper.strip(rows.get(0)).contains("Steering: hello"), rows.get(0));
     }
 }

@@ -87,7 +87,7 @@ public final class JobsExtension implements Extension {
         this.api = api;
         jobs = shared;
         api.registerTool(startTool(jobs, shellPath));
-        api.registerTool(outputTool(jobs));
+        api.registerTool(outputTool(jobs, () -> api.runtime().hasQueuedSteering()));
         api.registerTool(listTool(jobs));
         api.registerTool(killTool(jobs));
     }
@@ -152,7 +152,7 @@ public final class JobsExtension implements Extension {
 
     // -- jobs_output --
 
-    private static ToolDefinition outputTool(JobRegistry jobs) {
+    private static ToolDefinition outputTool(JobRegistry jobs, java.util.function.BooleanSupplier userWaiting) {
         return Tool.named("jobs_output").glyph(ToolGlyphs.INSPECT).description(
                                         "Read a background job's output produced since your last read, plus whether it is still running"
                                                                         + " or its exit code. Optional: filter (regex, only matching lines), timeout (seconds to"
@@ -167,14 +167,18 @@ public final class JobsExtension implements Extension {
                                                                         "Block until the job exits (max 120s); overrides timeout",
                                                                         false)
                                         .resultRenderer((args, result, cwd) -> outputView(result))
-                                        .run((args, cwd) -> readOutput(jobs, args));
+                                        .run((args, cwd) -> readOutput(jobs, args, userWaiting));
     }
 
     /**
      * Polls one job, accumulating the output it produces (so a job that finishes between polls never loses its tail),
      * until it exits, the deadline passes, or, unless waiting for completion, it has matching output to show.
      */
-    private static ToolResult readOutput(JobRegistry jobs, Tool.Args args) {
+    /**
+     * @param userWaiting
+     *            whether the person has typed a message the turn's next step will take; a wait ends for it
+     */
+    static ToolResult readOutput(JobRegistry jobs, Tool.Args args, java.util.function.BooleanSupplier userWaiting) {
         String id = args.getString("id");
         if (isBlank(id))
             return ToolResult.error("No job id provided");
@@ -192,6 +196,7 @@ public final class JobsExtension implements Extension {
         long deadline = System.currentTimeMillis() + seconds * 1000L;
 
         var acc = new StringBuilder();
+        boolean interrupted = false;
         JobRegistry.Read read = jobs.read(id);
         if (read == null)
             return ToolResult.error("No background job " + id);
@@ -208,6 +213,13 @@ public final class JobsExtension implements Extension {
             // model then believes the pattern is absent. The deadline still bounds the wait.
             if ((!read.running() && read.drained()) || ready || System.currentTimeMillis() >= deadline)
                 break;
+            // The person typed something: the turn takes it at its next step, which is after this call. Waiting out
+            // the timeout held their message for up to two minutes a call, and a model watching a long job called
+            // again, so it never arrived.
+            if (userWaiting.getAsBoolean()) {
+                interrupted = true;
+                break;
+            }
             try {
                 Thread.sleep(100);
             } catch (InterruptedException e) {
@@ -223,6 +235,8 @@ public final class JobsExtension implements Extension {
             body.append("(no lines matching filter yet)");
         if (read.truncated())
             body.append("\n[output truncated]");
+        if (interrupted)
+            body.append("\n[stopped waiting: the user sent a message, which comes next]");
         if (body.length() > 0 && body.charAt(body.length() - 1) != '\n')
             body.append('\n');
         body.append(statusLine(read));

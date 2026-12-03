@@ -60,6 +60,11 @@ public interface ExtensionRuntime {
 
     boolean isIdle();
 
+    /** Whether the person has typed a message waiting for the next step: a tool's long wait should end for it. */
+    default boolean hasQueuedSteering() {
+        return false;
+    }
+
     boolean isClosed();
 
     /** Abort the current turn, keep session alive. */

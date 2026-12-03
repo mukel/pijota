@@ -591,4 +591,29 @@ class JobsExtensionTest {
         }
         return content;
     }
+
+    /**
+     * A wait on a job ends as soon as the person has typed a message for the turn: the turn takes it at its next step,
+     * which is after this call. Waiting out the timeout held it for up to two minutes a call, and a model watching a
+     * long job called again and again, so the message never arrived.
+     */
+    @Test
+    void aWaitOnAJobEndsWhenTheUserHasTypedSomething() throws Exception {
+        assumeTrue(Executables.isAvailable("sh"), "needs a POSIX shell");
+        var api = new FakeExtensionAPI(new FakeExtensionRuntime());
+        var jobs = new JobRegistry();
+        new JobsExtension(jobs).init(api);
+        String id = (String) run(api, "jobs_run", Map.of("command", "sleep 30")).details().get("jobId");
+        try {
+            long start = System.nanoTime();
+            var result = JobsExtension.readOutput(jobs, new Tool.Args(Map.of("id", id, "wait_for_completion", true)),
+                                            () -> true);
+            long millis = (System.nanoTime() - start) / 1_000_000;
+
+            assertTrue(millis < 5_000, "returned in " + millis + " ms, not after the 120 s wait");
+            assertTrue(result.content().contains("the user sent a message"), result.content());
+        } finally {
+            JobsExtension.killJob(jobs, id, "sigkill");
+        }
+    }
 }

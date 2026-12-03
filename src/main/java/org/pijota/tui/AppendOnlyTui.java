@@ -1161,6 +1161,15 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             pickFileWithFzf(true); // @ opens fzf file completion; the chosen path is inserted as @"…"
             return true;
         }
+        // Alt+Enter mid-turn queues a follow-up, as in pi; idle it stays the newline it has always been, the one that
+        // works in terminals where Shift+Enter cannot be told from Enter.
+        if (key == Key.Special.ALT_ENTER && activity.isBusy() && session.isBusy() && !promptEditor.text().isBlank()) {
+            String text = promptEditor.text();
+            promptEditor.setText("");
+            handleSubmit(text, true);
+            redrawPrompt();
+            return true;
+        }
         var result = promptEditor.apply(remapSpecial(key, editorKeyRemaps));
         // Ctrl+R on an empty history opened nothing and said nothing, so an advertised key read as
         // broken. The editor reports no change in that case, so the redraw below never runs: say it here.
@@ -1663,13 +1672,24 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
      * first.
      */
     private void sendToModel(String payload, List<Message.Attachment> attachments) {
+        sendToModel(payload, attachments, false);
+    }
+
+    /**
+     * Mid-turn, as in pi: Enter steers (the turn takes it at its next step, after the tool calls in flight), and
+     * Alt+Enter queues a follow-up for when the model would stop. A follow-up was the only kind, and a model waiting on
+     * a long job never stopped, so a question typed meanwhile never arrived.
+     */
+    private void sendToModel(String payload, List<Message.Attachment> attachments, boolean followUp) {
         if (activity.isBusy() && session.isBusy()) {
-            if (!attachments.isEmpty()) // followUp steers with text only; attachments can't ride along mid-turn
+            if (!attachments.isEmpty()) // queued text only; attachments can't ride along mid-turn
                 appendPlain(List.of(theme.styled("toolError",
                                                 "attachments aren't sent mid-turn. Resend after this turn")));
-            // Shown queued above the prompt until sent; the transcript gets it then (AgentEvent.FollowUpSent), after
-            // the answer it waited behind rather than in the middle of it.
-            session.followUp(payload);
+            // Shown queued above the prompt until sent; the transcript gets it then (AgentEvent.FollowUpSent).
+            if (followUp)
+                session.followUp(payload);
+            else
+                session.steer(payload);
             redrawPrompt();
             return;
         }
@@ -1698,6 +1718,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     }
 
     private void handleSubmit(String text) {
+        handleSubmit(text, false);
+    }
+
+    private void handleSubmit(String text, boolean followUp) {
         String cleaned = Util.stripSystemReminders(text);
         // A leading space escapes command/shell syntax: " /review …" or " !cmd" is sent to the model as a literal
         // message; only an unindented "/" or "!" is treated as a command.
@@ -1716,7 +1740,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         if (!literal && routeAsCommand(payload))
             return;
         warnUnreadableAttachments(attachments);
-        sendToModel(payload, attachments);
+        sendToModel(payload, attachments, followUp);
     }
 
     static boolean isBareHelp(String payload) {
@@ -2973,8 +2997,9 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
         @Override
         public Body compose(int width, AnsiTheme theme, PromptSnapshot ctx) {
-            // Labelled before collapsing, so the "… N more" row collapse appends is not itself labelled "queued".
-            var labelled = ctx.pendingMessages().stream().map(msg -> "queued  " + msg).toList();
+            // Labelled by the queue ("Steering: …", "Follow-up: …") before collapsing, so the "… N more" row collapse
+            // appends is not itself labelled.
+            var labelled = ctx.pendingMessages();
             var rows = new ArrayList<String>();
             for (String row : collapse(labelled, expanded.getAsBoolean(), PENDING_COLLAPSED_LINES))
                 rows.add(theme.styled("statusWarn", AnsiWidth.truncateVisual(row, width)));

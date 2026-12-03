@@ -775,6 +775,11 @@ public final class ExtensionRegistry {
         }
 
         @Override
+        public boolean hasQueuedSteering() {
+            return agentContext != null && agentContext.hasQueuedSteering();
+        }
+
+        @Override
         public boolean isClosed() {
             return agentContext != null && agentContext.isClosed();
         }

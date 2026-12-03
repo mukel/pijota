@@ -125,6 +125,17 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
   terminal does (images, PDFs, audio and video, with quoted paths and globs), inlines text, and
   refuses a missing file, a directory or unreadable bytes before any turn is paid for. `@file`
   with no prompt is refused rather than silently dropped, and a directory is no longer listed.
+- **A message typed mid-turn steers it**, as in pi: Enter during a turn is taken at the next
+  step, after the tool calls in flight, and `Alt+Enter` queues a follow-up for when the model
+  stops. The queue shows which is which (`Steering: …`, `Follow-up: …`). Only follow-ups existed,
+  so a model that kept calling tools never took a question typed meanwhile, and a `jobs_output`
+  wait now ends as soon as one is typed.
+- **Exiting leaves the terminal as it was.** A double Ctrl+C could end the process before the
+  terminal was restored, and a Ctrl+Z / `fg` left the shell in the Kitty keyboard protocol, so
+  Ctrl+C and other shortcuts stopped working in the shell afterwards.
+- **Windows can start the terminal UI** (it had no console provider), `$SHELL` is used only when
+  it is a POSIX shell that exists (fish, nushell, Git Bash's MSYS path), and Windows paths work
+  with `@file`.
 - **The tests pass on macOS** (#2).
 
 ## v0.2.2
