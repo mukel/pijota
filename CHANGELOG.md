@@ -2,7 +2,7 @@
 
 ## v0.2.3
 
-129 commits since v0.2.2: 89 fixes, 19 features. The themes: every provider is current and is
+132 commits since v0.2.2: 90 fixes, 19 features. The themes: every provider is current and is
 sent the thinking level you chose, a stream that is cut off is an error rather than a short
 answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
 frontends catch up with the terminal, and the web UI and terminal both get a quieter look.
@@ -150,6 +150,12 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
 - **The web UI shows the end of every reply.** The settled reply was told apart by carrying
   token usage, so with an OpenAI-compatible server that reports none, the last words of a reply
   could stay missing in the browser.
+- **`/transcend` works with `PIJOTA_HOME` set.** A test read the real environment, so every
+  rebuild by someone who sets it failed its own test run.
+- **For extension authors: two hooks that never fired are gone.** `onBashToolCall` was
+  registered but never called, so an extension using it to block a command silently did not;
+  use `onToolCall`, which sees every bash call. `registerThinkingHeaderText` collected text that
+  nothing displayed. An extension calling either no longer compiles, where before it did nothing.
 - **The tests pass on macOS** (#2).
 
 ## v0.2.2

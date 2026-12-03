@@ -17,12 +17,19 @@ public final class PijotaHome {
      * The config directory itself. Resolved on each call so tests, relaunches, and env/property overrides are honored.
      */
     public static Path dir() {
-        String override = System.getProperty("pijota.home");
-        if (override == null || override.isBlank())
-            override = System.getenv("PIJOTA_HOME");
+        return dir(System.getProperty("pijota.home"), System.getenv("PIJOTA_HOME"), System.getProperty("user.home"));
+    }
+
+    /**
+     * The directory for these settings: the property, else the environment variable, else {@code ~/.pijota}. Apart from
+     * the process so the default can be checked whatever the environment: the test that read the real one failed in any
+     * build run with {@code PIJOTA_HOME} set, which is every {@code /transcend} by someone who sets it.
+     */
+    static Path dir(String property, String env, String userHome) {
+        String override = property != null && !property.isBlank() ? property : env;
         return override != null && !override.isBlank()
                                         ? Path.of(override).toAbsolutePath().normalize()
-                                        : Path.of(System.getProperty("user.home"), ".pijota");
+                                        : Path.of(userHome, ".pijota");
     }
 
     /**

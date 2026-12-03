@@ -11,17 +11,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PijotaHomeTest {
 
-    /** The fallback, so the override has to be out of the way: the suite sets one for every test. */
+    /**
+     * The fallback, and the order of the overrides. Asked of the pure function: the environment cannot be cleared from
+     * a test, and the version that read it failed in any build run with PIJOTA_HOME set (every /transcend by someone
+     * who sets it).
+     */
     @Test
     void defaultDirStaysUnderUserHome() {
-        String previous = System.getProperty("pijota.home");
-        System.clearProperty("pijota.home");
-        try {
-            assertEquals(Path.of(System.getProperty("user.home"), ".pijota"), PijotaHome.dir());
-        } finally {
-            if (previous != null)
-                System.setProperty("pijota.home", previous);
-        }
+        assertEquals(Path.of("/home/u", ".pijota"), PijotaHome.dir(null, null, "/home/u"));
+        assertEquals(Path.of("/home/u", ".pijota"), PijotaHome.dir(" ", "", "/home/u"), "blank is unset");
+        assertEquals(Path.of("/env/pj"), PijotaHome.dir(null, "/env/pj", "/home/u"));
+        assertEquals(Path.of("/prop/pj"), PijotaHome.dir("/prop/pj", "/env/pj", "/home/u"), "the property wins");
     }
 
     @Test

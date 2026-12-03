@@ -282,6 +282,8 @@
                  on in-memory streams without naming one, and JLine's own order prefers jni, which opens a real pty and
                  waits for the answer to a terminal probe that never comes. -->
             <org.jline.terminal.providers>exec</org.jline.terminal.providers>
+            <!-- And no native library, as pijota itself on Unix: JLine loads it for any terminal that allows jni. -->
+            <org.jline.terminal.jni>false</org.jline.terminal.jni>
             <!-- No automatic model discovery from the suite. Logging in or out triggers a refresh, and a unit test
                  driving that path asked every configured provider over the network, using whatever credentials the
                  developer had in their environment, and wrote a models-cache.json into their own home. This is the
