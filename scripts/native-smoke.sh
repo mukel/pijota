@@ -3,7 +3,7 @@
 # Each family has a distinct native-image surface (reflection metadata for its wire format),
 # so one turn per family catches what a single-provider test cannot:
 #   - openai-compatible : deepseek/deepseek-flash (fallback: openai/gpt-6-luna)
-#   - anthropic-style   : kimi-coding/k3.1-pro (fallback: anthropic/claude-haiku-5-5)
+#   - anthropic-style   : anthropic/claude-haiku-5-5 (fallback: kimi-coding/kimi-for-coding)
 #   - gemini            : google/gemini-3.8-flash (fallback: google/gemini-4-hydrogen)
 # Families whose provider has no configured key are SKIPPED, not failed.
 set -u
@@ -89,7 +89,7 @@ run_family() {
     fi
 }
 run_family "openai-compatible" "deepseek/deepseek-flash" "openai/gpt-6-luna"
-run_family "anthropic-style" "kimi-coding/k3.1-pro" "anthropic/claude-haiku-5-5"
+run_family "anthropic-style" "anthropic/claude-haiku-5-5" "kimi-coding/kimi-for-coding"
 run_family "gemini" "google/gemini-3.8-flash" "google/gemini-4-hydrogen"
 
 say "== stdin pipe =="
