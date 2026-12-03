@@ -271,7 +271,7 @@ public final class ArgParser {
         System.out.println();
         printHelpBlock("""
                                         MISC:
-                                          --export <file>           Export session to Markdown
+                                          --export <file>           Export session to Markdown (HTML for .html)
                                           --list-models [filter]    List available models
                                           --refresh-models [filter]  Ask each provider what it serves, and remember it
                                           --verbose                 Debug logging to ~/.pijota/logs

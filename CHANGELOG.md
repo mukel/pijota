@@ -2,7 +2,7 @@
 
 ## v0.2.3
 
-114 commits since v0.2.2: 82 fixes, 16 features. The themes: every provider is current and is
+119 commits since v0.2.2: 83 fixes, 16 features. The themes: every provider is current and is
 sent the thinking level you chose, a stream that is cut off is an error rather than a short
 answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
 frontends catch up with the terminal, and the web UI and terminal both get a quieter look.

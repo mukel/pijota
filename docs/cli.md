@@ -11,6 +11,7 @@ pj                                  # interactive
 pj -p "explain this repo"           # one shot
 echo "explain this repo" | pj       # from stdin
 pj -c                               # continue the last session
+pj @shot.png "what is wrong here?"  # with a file attached
 ```
 
 ## Frontends
@@ -24,9 +25,17 @@ Positional, before the flags. Only `web` takes a value.
 | `telegram` | Telegram bot; needs `TELEGRAM_BOT_TOKEN` |
 | `acp` | Agent Client Protocol over stdio, for Zed and JetBrains |
 
-Give a flag a value with `--flag=value`. An [extension](#extensions) flag takes one no other way: without `=` it is a
-switch, and the word after it is the prompt, so `pj --todo fix the login bug` runs "fix the login bug" with the
-todo panel on.
+An option below takes its value either way, `--thinking high` or `--thinking=high`. An [extension](#extensions) flag
+takes one only with `=`: without it the flag is a switch and the word after it is the prompt, so
+`pj --todo fix the login bug` runs "fix the login bug" with the todo panel on. An option that names nothing, or a value
+given to one that takes none, is a usage error (exit 2), so a typo such as `--readonyl` never runs.
+
+## Files
+
+`@path` attaches a file to a one-shot prompt; repeat it for more. Images, PDFs, audio and video go to the model as
+media (dropped or converted when the model cannot take them), anything else is inlined as text. Quote a path with
+spaces: `@"my notes.md"`. A missing file, a directory, media over 5 MB or bytes that are neither media nor text is a
+usage error, checked before anything is sent; so is `@path` with no prompt.
 
 ## Model
 
@@ -59,7 +68,7 @@ todo panel on.
 | `--recover` | resume a session a self-rebuild interrupted ([transcendence](extensions.md)); for an ordinary session use `-c` or `-r` |
 | `--fork <id>` | fork into a new session |
 | `--no-session` | do not write a session file |
-| `--export <file>` | export to Markdown and exit |
+| `--export <file>` | export to Markdown, or HTML for a `.html` file, and exit |
 
 A session opened by any of these comes up on its own model and thinking level; `--model`,
 `--provider` and `--thinking` on the same command line take precedence.
