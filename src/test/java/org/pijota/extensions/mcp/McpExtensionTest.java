@@ -408,4 +408,50 @@ class McpExtensionTest {
         return new McpServerConfig(name, "cmd", args, Map.of(), true);
     }
 
+    private static McpServerConfig server(String name, Boolean deferred, String description) {
+        return new McpServerConfig(name, "cmd", List.of(), Map.of(), true, deferred, description);
+    }
+
+    /**
+     * As pi, MCP tools wait for tool_search unless told otherwise: every tool's schema rode along on every request. The
+     * server's own setting wins over the flag either way.
+     */
+    @Test
+    void mcpToolsAreDeferredByDefaultAndAServersOwnSettingWins() {
+        var runtime = new FakeExtensionRuntime();
+        assertTrue(McpExtension.deferred(server("a", null, null), runtime), "deferred by default");
+        assertFalse(McpExtension.deferred(server("a", false, null), runtime), "\"deferred\": false declares them");
+
+        runtime.setFlag("mcp-defer", "false"); // --no-mcp-defer
+        assertFalse(McpExtension.deferred(server("a", null, null), runtime), "--no-mcp-defer declares them");
+        assertTrue(McpExtension.deferred(server("a", true, null), runtime), "\"deferred\": true still defers");
+    }
+
+    /**
+     * The model learns from the system prompt which servers exist and what they are for, as pi's mcp_servers section:
+     * tool_search lists nothing until asked, so a model that never heard of a server had no reason to search.
+     */
+    @Test
+    void theSystemPromptNamesEveryDeferredServer() {
+        var disabled = new McpServerConfig("off", "cmd", List.of(), Map.of(), false, true, "never shown");
+        String section = McpExtension.serversSection(List.of(server("zeta-docs", null, "Project docs\nsecond line"),
+                                        server("alpha", null, null), server("direct", false, "declared, so not listed"),
+                                        disabled), c -> c.deferred() == null || c.deferred());
+
+        assertEquals("""
+                                        MCP servers whose tools are not declared to you. Load the tools of `tool_search` \
+                                        servers with `tool_search`.
+                                        - mcp__alpha (tool_search)
+                                        - mcp__zeta-docs (tool_search): Project docs""",
+                                        section);
+        assertNull(McpExtension.serversSection(List.of(server("direct", false, null)), c -> false));
+
+        var many = new java.util.ArrayList<McpServerConfig>();
+        for (int i = 0; i < 40; i++)
+            many.add(server("server" + i, null, "x".repeat(400)));
+        String capped = McpExtension.serversSection(many, c -> true);
+        assertTrue(capped.length() <= McpExtension.MAX_SECTION_CHARS, "within pi's limit: " + capped.length());
+        assertTrue(capped.lines().anyMatch(l -> l.contains("more servers")), "what does not fit is counted");
+        assertTrue(capped.lines().noneMatch(l -> l.length() > McpExtension.MAX_SUMMARY_CHARS + 60), "summaries capped");
+    }
 }

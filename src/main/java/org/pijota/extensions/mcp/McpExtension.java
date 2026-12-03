@@ -101,6 +101,55 @@ public final class McpExtension implements Extension {
                                         "Manage MCP servers: list | connect | disconnect | reconnect <name> | reload",
                                         List.of("servers"), this::handleCommand));
         api.registerStatusLines(this::statusLines);
+        api.registerSystemPrompt(() -> serversSection(configLoader.apply(api.runtime().cwd()),
+                                        cfg -> deferred(cfg, api.runtime())));
+    }
+
+    /**
+     * Whether a server's tools wait for {@code tool_search}: what its config says, else {@code --mcp-defer}, which is
+     * on unless {@code --no-mcp-defer}. On by default, as pi keeps MCP tools out of the model's declarations: every
+     * tool's schema rode along on every request, for servers most turns never touch.
+     */
+    static boolean deferred(McpServerConfig cfg, ExtensionRuntime runtime) {
+        return cfg.deferred() != null ? cfg.deferred() : runtime.getFlag("mcp-defer", true);
+    }
+
+    /** Characters of a server's summary in {@link #serversSection}, and of the whole section, as pi allows. */
+    static final int MAX_SUMMARY_CHARS = 250, MAX_SECTION_CHARS = 4096;
+
+    /**
+     * The {@code mcp_servers} system prompt section, as pi's: every enabled server whose tools are deferred, with its
+     * one-line description, so the model knows what there is to search for; {@code tool_search} itself lists nothing
+     * until asked. Built from the config, not the connections, so it is the same from the first request on and keeps
+     * the cached prefix stable. Null when no server is deferred.
+     */
+    static String serversSection(List<McpServerConfig> configs,
+                                    java.util.function.Predicate<McpServerConfig> deferred) {
+        var listed = configs.stream().filter(c -> c.enabled() && deferred.test(c))
+                                        .sorted(java.util.Comparator.comparing(McpServerConfig::name)).toList();
+        if (listed.isEmpty())
+            return null;
+        var lines = new ArrayList<String>();
+        lines.add("MCP servers whose tools are not declared to you. Load the tools of `tool_search` servers with "
+                                        + "`tool_search`.");
+        int size = lines.get(0).length();
+        for (int i = 0; i < listed.size(); i++) {
+            var cfg = listed.get(i);
+            String summary = cfg.description() == null ? "" : cfg.description().strip().lines().findFirst().orElse("");
+            if (summary.length() > MAX_SUMMARY_CHARS)
+                summary = summary.substring(0, MAX_SUMMARY_CHARS - 1).stripTrailing() + "…";
+            String line = "- mcp__" + McpToolBridge.sanitize(cfg.name()) + " (tool_search)"
+                                            + (summary.isEmpty() ? "" : ": " + summary);
+            String more = "- … " + (listed.size() - i) + " more server" + (listed.size() - i == 1 ? "" : "s")
+                                            + "; find their tools with `tool_search`";
+            if (size + 1 + line.length() + 1 + more.length() > MAX_SECTION_CHARS && i < listed.size() - 1) {
+                lines.add(more);
+                break;
+            }
+            lines.add(line);
+            size += 1 + line.length();
+        }
+        return String.join("\n", lines);
     }
 
     @Override
@@ -157,7 +206,7 @@ public final class McpExtension implements Extension {
                 client = new McpClient(cfg.name(), transport, completion());
                 client.connect(CONNECT_TIMEOUT);
                 List<McpToolDescriptor> tools = client.listTools(LIST_TIMEOUT);
-                boolean defer = cfg.deferred() || runtime.getFlag("mcp-defer", false);
+                boolean defer = deferred(cfg, runtime);
                 for (var descriptor : tools) {
                     var def = McpToolBridge.toDefinition(cfg.name(), descriptor, client, CALL_TIMEOUT);
                     registry.register(defer ? def.withDeferred(true).toTool() : def.toTool());

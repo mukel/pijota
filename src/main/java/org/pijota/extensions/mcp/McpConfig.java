@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  * <p>
  * String values in {@code command}, {@code args} and {@code env} may contain {@code ${VAR}} placeholders, expanded from
  * the parent process environment (so secrets stay out of the file). A missing variable expands to the empty string. The
- * file shape is {@code {"servers": {"<name>": {"command", "args", "env", "enabled"}}}}.
+ * file shape is {@code {"servers": {"<name>": {"command", "args", "env", "enabled", "deferred", "description"}}}}.
  */
 final class McpConfig {
 
@@ -69,9 +69,8 @@ final class McpConfig {
             if (raw == null || raw.command == null || raw.command.isBlank())
                 continue;
             boolean enabled = raw.enabled == null || raw.enabled;
-            boolean deferred = Boolean.TRUE.equals(raw.deferred);
             out.add(new McpServerConfig(entry.getKey(), expand(raw.command, env), expandAll(raw.args, env),
-                                            expandValues(raw.env, env), enabled, deferred));
+                                            expandValues(raw.env, env), enabled, raw.deferred, raw.description));
         }
         return out;
     }
@@ -123,6 +122,7 @@ final class McpConfig {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record RawServer(String command, List<String> args, Map<String, String> env, Boolean enabled, Boolean deferred) {
+    record RawServer(String command, List<String> args, Map<String, String> env, Boolean enabled, Boolean deferred,
+                                    String description) {
     }
 }

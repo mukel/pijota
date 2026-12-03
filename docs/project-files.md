@@ -104,7 +104,7 @@ As `~/.pijota/prompts/sec.md`, that is `/sec src/`.
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"],
       "env": { "LOG_LEVEL": "warn" },
-      "enabled": true
+      "description": "Read and write files under /tmp"
     }
   }
 }
@@ -116,6 +116,13 @@ As `~/.pijota/prompts/sec.md`, that is `/sec src/`.
 | `args` | its arguments |
 | `env` | extra environment; `${VAR}` expands from the current environment |
 | `enabled` | set `false` to keep the entry without starting it |
+| `deferred` | `false` declares the tools to the model up front; otherwise they wait for `tool_search` |
+| `description` | one line on what the server is for, shown to the model so it knows what to search for |
 
 Servers connect in the background: the prompt appears at once and tools arrive a moment later. A
 failure is reported with the tail of its stderr.
+
+As in pi, MCP tools are not declared to the model up front, so their schemas don't ride along on
+every request. The system prompt lists each server (`mcp__<name>`) with its `description`, and the
+model loads the tools it needs with `tool_search`, which makes them callable from the next step.
+`"deferred": false` on a server, or `--no-mcp-defer` for all of them, declares the tools directly.

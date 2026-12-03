@@ -2,7 +2,7 @@
 
 ## v0.2.3
 
-128 commits since v0.2.2: 89 fixes, 18 features. The themes: every provider is current and is
+129 commits since v0.2.2: 89 fixes, 19 features. The themes: every provider is current and is
 sent the thinking level you chose, a stream that is cut off is an error rather than a short
 answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
 frontends catch up with the terminal, and the web UI and terminal both get a quieter look.
@@ -19,9 +19,11 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
   rows that open into a card, and a single rounded composer. Still fully offline.
 - **A calmer terminal**: a softer dark palette, your turns tinted, a one-row footer, and a
   placeholder in the empty prompt.
-- **`tool_search`**: MCP tools marked `"deferred": true` (or all of them, with `--mcp-defer`)
-  stay out of the context until the model searches for one, so a large MCP setup no longer
-  costs its whole schema on every request.
+- **MCP tools stay out of the context until needed**, as in pi: they are no longer declared up
+  front, the system prompt names each server with its `description`, and the model loads the
+  tools it needs with the new `tool_search`. A large MCP setup no longer costs its whole schema
+  on every request. `"deferred": false` on a server, or `--no-mcp-defer`, declares tools
+  directly.
 - **`Ctrl+V` pastes an image** from the clipboard into the prompt.
 - **Sessions title themselves** after the first turn (`--no-auto-title` turns it off).
 - **Claude 4.6 and later get adaptive thinking**, with the level sent as an effort, thinking

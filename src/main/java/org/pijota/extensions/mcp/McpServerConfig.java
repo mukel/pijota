@@ -9,12 +9,18 @@ import java.util.Map;
  *
  * @param name
  *            logical server name (the JSON key); used to namespace its tools as {@code mcp__<name>__<tool>}
+ * @param deferred
+ *            whether its tools wait for {@code tool_search}; null when the config does not say, which defers them
+ *            unless {@code --no-mcp-defer}
+ * @param description
+ *            what the server is for, in a line: the model reads it in the {@code mcp_servers} section to know what to
+ *            search for; null when not given
  */
 public record McpServerConfig(String name, String command, List<String> args, Map<String, String> env, boolean enabled,
-                                boolean deferred) {
+                                Boolean deferred, String description) {
 
     public McpServerConfig(String name, String command, List<String> args, Map<String, String> env, boolean enabled) {
-        this(name, command, args, env, enabled, false);
+        this(name, command, args, env, enabled, null, null);
     }
 
     public McpServerConfig {

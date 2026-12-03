@@ -43,7 +43,11 @@ public final class ToolSearchTool implements Tool {
 
     @Override
     public String description() {
-        return "Search deferred tools by capability or name and load matching tools so they become callable.";
+        // pi's wording, fixed so it does not change as servers connect (the cached prefix stays stable).
+        return "# Tool discovery\n\nSearches over deferred tool names and descriptions and makes the matching tools "
+                                        + "callable from the next step.\n\nSome of the tools, such as tools of MCP servers, "
+                                        + "may not have been provided to you upfront, and you should use this tool (`tool_search`) "
+                                        + "to search for the required tools. For MCP tool discovery, always use `tool_search`.";
     }
 
     @Override

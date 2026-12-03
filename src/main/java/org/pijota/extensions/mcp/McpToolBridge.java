@@ -41,7 +41,7 @@ final class McpToolBridge {
         return full.substring(0, MAX_NAME - suffix.length()) + suffix;
     }
 
-    private static String sanitize(String s) {
+    static String sanitize(String s) {
         if (s == null || s.isBlank())
             return "x";
         return s.replaceAll("[^A-Za-z0-9_-]", "_");

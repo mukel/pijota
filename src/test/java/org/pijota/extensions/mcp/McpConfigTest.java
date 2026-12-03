@@ -135,4 +135,16 @@ class McpConfigTest {
         var servers = McpConfig.load(global, null, k -> "SHOULD_NOT_BE_USED");
         assertEquals(List.of("a $b c"), servers.getFirst().args(), "a bare $ without ${} is left untouched");
     }
+
+    /** "deferred" unset stays unset (the default applies), false is false, and a description is read. */
+    @Test
+    void deferredAndDescriptionAreReadAsWritten(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        Path file = write(dir, "mcp.json", """
+                                        {"servers": {"a": {"command": "x"}, "b": {"command": "x", "deferred": false,
+                                         "description": "Issue tracker"}}}""");
+        var servers = McpConfig.load(file, dir.resolve("none.json"), k -> null);
+        assertNull(servers.get(0).deferred());
+        assertEquals(Boolean.FALSE, servers.get(1).deferred());
+        assertEquals("Issue tracker", servers.get(1).description());
+    }
 }
