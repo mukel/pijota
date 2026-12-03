@@ -111,8 +111,7 @@ final class PromptPresenter {
                                         .withContextPct(tokenPct()).withPendingMessages(queued)
                                         .withExtensionLines(mergedExtensionLines())
                                         .withPromptState(promptState(snapshot, status))
-                                        .withStreamTail(host.liveStreamTail()).withWarning(status)
-                                        .withBorderSlot(thinking == ThinkingLevel.OFF ? null : thinking.themeSlot());
+                                        .withStreamTail(host.liveStreamTail()).withWarning(status);
         // Only into an empty box: the affordance shares the ghost slot with the editor's own suggestion, and the
         // editor's is the one that matters once there is something to complete.
         String affordance = dialogs.caretAffordance();

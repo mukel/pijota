@@ -229,16 +229,6 @@ class PromptPresenterTest {
         assertTrue(statusBar().contains("/undo"), "and how to get it back: " + statusBar());
     }
 
-    @Test
-    void borderSlotTracksActiveThinkingLevelAndDropsOnOff() {
-        level = ThinkingLevel.OFF;
-        assertNull(decorate().borderSlot());
-        level = ThinkingLevel.MEDIUM;
-        assertEquals(ThinkingLevel.MEDIUM.themeSlot(), decorate().borderSlot());
-        level = ThinkingLevel.HIGH;
-        assertEquals(ThinkingLevel.HIGH.themeSlot(), decorate().borderSlot());
-    }
-
     // ---- the workspace line and prompt state ----------------------------------------------------------------------
 
     @Test

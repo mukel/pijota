@@ -186,11 +186,7 @@ class PromptRegionTest {
             assertTrue(AnsiWidth.visibleWidth(row) <= 16, "narrow row exceeds width 16: " + row);
 
         assertEquals("hr", PromptRegion.ruleSlot(snapshot));
-        assertEquals("thinkingMedium", PromptRegion.ruleSlot(snapshot.withBorderSlot("thinkingMedium")));
-        var bashSnapshot = new PromptSnapshot(List.of("!ls"), 0, 3, List.of()).withBorderSlot("thinkingMedium");
-        assertEquals("bashMode", PromptRegion.ruleSlot(bashSnapshot));
-        assertEquals("toolError", PromptRegion
-                                        .ruleSlot(bashSnapshot.withPromptState(PromptSnapshot.PromptState.ERROR)));
+        assertEquals("toolError", PromptRegion.ruleSlot(snapshot.withPromptState(PromptSnapshot.PromptState.ERROR)));
 
         var split = snapshot.withStatus("4.27K/1M (0%)").withStatusRight("deepseek/flash · medium").withWarning("warn")
                                         .withExtensionLines(List.of("🔒 untrusted"));
