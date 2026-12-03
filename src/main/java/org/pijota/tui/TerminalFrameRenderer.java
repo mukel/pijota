@@ -39,6 +39,7 @@ final class TerminalFrameRenderer {
             layout.eraseCurrent(out, width, height);
         // Append committed lines write-then-trim, wrapping them to physical rows ourselves so no terminal auto-wrap can
         // leave stale content a per-line clear would miss. No frame blanks the region up front, so nothing strobes.
+        int committed = 0;
         for (var line : lines) {
             for (var physical : line.rows(width)) {
                 out.print(lead);
@@ -48,8 +49,10 @@ final class TerminalFrameRenderer {
                 if (AnsiWidth.visibleWidth(physical) < width)
                     out.print("\033[K");
                 out.print("\r\n");
+                committed++;
             }
         }
+        layout.recordCommittedRows(committed);
         if (showPrompt && snapshot != null) {
             out.print(AUTOWRAP_OFF);
             layout.renderAfterErase(out, width, height, theme, snapshot);

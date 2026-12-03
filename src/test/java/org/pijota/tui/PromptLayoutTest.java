@@ -326,4 +326,71 @@ class PromptLayoutTest {
         assertEquals(0, eraseUpRows(layout), "a single-row frame parks its cursor on its only row");
         assertFalse(AnsiStripper.strip(sw.toString()).contains("bad\r\nrow"), sw.toString());
     }
+
+    @Test
+    void bottomAnchoredFramePinsStatusBarToBottomRowOnStartupAndShrinksGapAsTranscriptGrows() {
+        int width = 60, height = 16;
+        var layout = new PromptLayout(List.of(new PromptRegion.Editor(), new PromptRegion.StatusBar()), true,
+                                        PromptLayout.Reflow.REWRAPS, true);
+        var renderer = new TerminalFrameRenderer(layout);
+        var vt = new VtEmulator(width, height);
+        var snap = snapshot().withCwd("/repo").withStatus("1K/1M");
+
+        vt.feed(renderer.renderFrame(width, height, snap, List.of(StyledLine.of("banner")), true, true,
+                                        AnsiTheme.dark()));
+        var screen = vt.screenLines();
+        assertEquals("banner", screen.get(0), "banner starts at top: " + screen);
+        assertEquals("/repo", screen.get(height - 2), "cwd sits above bottom status row: " + screen);
+        assertEquals("1K/1M", screen.get(height - 1),
+                                        "status bar sits flush on bottom row (row " + (height - 1) + "): " + screen);
+
+        // Appending transcript lines writes them right under the banner and shrinks the gap without leaving blanks.
+        vt.feed(renderer.renderFrame(width, height, snap, List.of(StyledLine.of("line 1"), StyledLine.of("line 2"),
+                                        StyledLine.of("line 3"), StyledLine.of("line 4")), true, true,
+                                        AnsiTheme.dark()));
+        screen = vt.screenLines();
+        assertEquals("banner", screen.get(0));
+        assertEquals("line 1", screen.get(1), "transcript grows contiguously under banner: " + screen);
+        assertEquals("line 4", screen.get(4));
+        assertEquals("/repo", screen.get(height - 2));
+        assertEquals("1K/1M", screen.get(height - 1), "status bar stays pinned on bottom row: " + screen);
+    }
+
+    @Test
+    void bottomAnchoredFrameLeavesZeroBlankRowsBelowStatusBarWhenOverlayCloses() {
+        int width = 60, height = 16;
+        var layout = new PromptLayout(List.of(new PromptRegion.Editor(), new PromptRegion.Completions(),
+                                        new PromptRegion.StatusBar()), true, PromptLayout.Reflow.REWRAPS, true);
+        var renderer = new TerminalFrameRenderer(layout);
+        var vt = new VtEmulator(width, height);
+
+        // Fill screen past height so viewportFloor is 0.
+        var initial = java.util.stream.IntStream.range(0, 20).mapToObj(i -> StyledLine.of("msg " + i)).toList();
+        var baseSnap = snapshot().withCwd("/repo").withStatus("1K/1M");
+        vt.feed(renderer.renderFrame(width, height, baseSnap, initial, true, true, AnsiTheme.dark()));
+
+        // Open completions (grows frame taller), then close them (frame shrinks back).
+        var openSnap = baseSnap.withCwd("/repo").withStatus("1K/1M");
+        var items = List.of(new CompletionItem("/help", "help"), new CompletionItem("/model", "model"),
+                                        new CompletionItem("/quit", "quit"));
+        var openCompletions = new PromptSnapshot(List.of("/"), 0, 1, items, 0).withCwd("/repo").withStatus("1K/1M");
+        vt.feed(renderer.renderFrame(width, height, openCompletions, List.of(), true, true, AnsiTheme.dark()));
+        vt.feed(renderer.renderFrame(width, height, openSnap, List.of(), true, true, AnsiTheme.dark()));
+
+        var screen = vt.screenLines();
+        assertEquals("/repo", screen.get(height - 2));
+        assertEquals("1K/1M", screen.get(height - 1),
+                                        "closing overlay leaves zero empty rows below status bar: " + screen);
+
+        // Next committed lines consume the floor slack cleanly without a blank gap in scrollback.
+        vt.feed(renderer.renderFrame(width, height, openSnap, List.of(StyledLine.of("after 1"),
+                                        StyledLine.of("after 2"), StyledLine.of("after 3"), StyledLine.of("after 4"),
+                                        StyledLine.of("after 5")), true, true, AnsiTheme.dark()));
+        screen = vt.screenLines();
+        assertEquals("/repo", screen.get(height - 2));
+        assertEquals("1K/1M", screen.get(height - 1), screen.toString());
+        assertFalse(screen.contains("") && screen.indexOf("after 1") > 0
+                                        && screen.get(screen.indexOf("after 1") - 1).isEmpty(),
+                                        "no blank canyon before after 1: " + screen);
+    }
 }

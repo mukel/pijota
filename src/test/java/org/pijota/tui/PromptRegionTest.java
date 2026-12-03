@@ -162,39 +162,35 @@ class PromptRegionTest {
     }
 
     @Test
-    void statusBarSplitsCwdAndStatusOntoOneRowWhenRoomAllowsAndWrapsWhenNarrow() {
+    void statusBarRendersTwoLinesForCwdAndStatusWithBranchTruncationAndFittedHint() {
         var region = new PromptRegion.StatusBar();
         var snapshot = new PromptSnapshot(List.of(""), 0, 0, List.of()).withCwd("/proj").withStatus("1K/1M · gpt");
 
-        var wide = region.compose(60, THEME, snapshot).rows();
-        assertEquals(1, wide.size(), "cwd and status combine onto one split row when they fit");
-        assertEquals(59, AnsiWidth.visibleWidth(wide.get(0)), "aligned to width - 1: " + wide.get(0));
-        assertTrue(AnsiStripper.strip(wide.get(0)).startsWith("/proj"));
-        assertTrue(AnsiStripper.strip(wide.get(0)).endsWith("1K/1M · gpt"));
+        var twoLine = region.compose(60, THEME, snapshot).rows();
+        assertEquals(2, twoLine.size(), "cwd on row 1, status on row 2: " + twoLine);
+        assertEquals("/proj", AnsiStripper.strip(twoLine.get(0)));
+        assertEquals("1K/1M · gpt", AnsiStripper.strip(twoLine.get(1)));
 
         var longCwd = new PromptSnapshot(List.of(""), 0, 0, List.of())
                                         .withCwd("~/Desktop/very-deep/workspace/project/subpackage (feat/speed)")
                                         .withStatus("1K/1M · gpt");
-        var fitted = region.compose(50, THEME, longCwd).rows();
-        assertEquals(1, fitted.size(), "long cwd middle-truncates rather than wrapping footer to 2 rows: " + fitted);
-        assertEquals(49, AnsiWidth.visibleWidth(fitted.get(0)), fitted.get(0));
-        String fittedPlain = AnsiStripper.strip(fitted.get(0));
-        assertTrue(fittedPlain.contains("…"), fittedPlain);
-        assertTrue(fittedPlain.contains("(feat/speed)"), "branch stays intact without orphaned parens: " + fittedPlain);
-        assertTrue(fittedPlain.endsWith("1K/1M · gpt"), fittedPlain);
+        var fitted = region.compose(32, THEME, longCwd).rows();
+        assertEquals(2, fitted.size());
+        assertTrue(AnsiWidth.visibleWidth(fitted.get(0)) <= 31, fitted.get(0));
+        String fittedCwd = AnsiStripper.strip(fitted.get(0));
+        assertTrue(fittedCwd.contains("…"), fittedCwd);
+        assertTrue(fittedCwd.contains("(feat/speed)"), "branch stays intact without orphaned parens: " + fittedCwd);
 
         var narrow = region.compose(16, THEME, snapshot).rows();
-        assertTrue(narrow.size() >= 2, "narrow terminal falls back to separate rows: " + narrow);
         for (String row : narrow)
             assertTrue(AnsiWidth.visibleWidth(row) <= 16, "narrow row exceeds width 16: " + row);
 
         var withHint = snapshot.withHint(TuiCopy.START_HINT);
         var hinted = region.compose(80, THEME, withHint).rows();
-        assertEquals(2, hinted.size(), "row 1 split footer + row 2 fitted hint: " + hinted);
-        assertEquals(79, AnsiWidth.visibleWidth(hinted.get(0)));
-        assertTrue(AnsiStripper.strip(hinted.get(1)).contains("/help"));
+        assertEquals(3, hinted.size(), "2-line status bar + 1 fitted hint row: " + hinted);
+        assertTrue(AnsiStripper.strip(hinted.get(2)).contains("/help"));
         var narrowHint = region.compose(40, THEME, withHint).rows();
-        assertEquals(2, narrowHint.size());
-        assertTrue(AnsiWidth.visibleWidth(narrowHint.get(1)) <= 39, "hint drops whole chips cleanly");
+        assertEquals(3, narrowHint.size());
+        assertTrue(AnsiWidth.visibleWidth(narrowHint.get(2)) <= 39, "hint drops whole chips cleanly");
     }
 }

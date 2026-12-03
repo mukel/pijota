@@ -440,7 +440,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         regions.add(new LogViewerRegion(logViewer));
         regions.add(new PromptRegion.StatusBar());
         this.promptLayout = new PromptLayout(regions, promptGlyphs.topDivider(),
-                                        PromptLayout.Reflow.of(System.getenv()));
+                                        PromptLayout.Reflow.of(System.getenv()), true);
         this.terminalUi = new TerminalCoordinator(terminal, theme, promptLayout);
         this.streamRenderer = new StreamRenderer(terminalUi::appendLines, theme, thinkingTheme,
                                         () -> terminal.getWidth() - 4, this::showThinking, () -> thinkingLevel.label(),

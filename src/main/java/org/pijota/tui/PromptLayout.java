@@ -23,6 +23,7 @@ public final class PromptLayout {
     private final List<PromptRegion> regions;
     private final boolean topDivider;
     private final Reflow reflow;
+    private final boolean anchorBottom;
 
     /**
      * Where the previous frame left the terminal: the visible width of every row drawn above the one the cursor was
@@ -35,20 +36,35 @@ public final class PromptLayout {
     }
 
     private Stamp stamp = Stamp.NONE;
+    private int committedRows;
+    private int floorHeight;
 
     /** Forget the old frame after an external screen reset (resize recovery or shutdown). */
     void reset() {
         stamp = Stamp.NONE;
+        floorHeight = 0;
+    }
+
+    void recordCommittedRows(int count) {
+        if (count <= 0)
+            return;
+        committedRows = Math.min(1_000_000, committedRows + count);
+        floorHeight = Math.max(0, floorHeight - count);
     }
 
     public PromptLayout(List<PromptRegion> regions) {
-        this(regions, true, Reflow.KEEPS);
+        this(regions, true, Reflow.KEEPS, false);
     }
 
     public PromptLayout(List<PromptRegion> regions, boolean topDivider, Reflow reflow) {
+        this(regions, topDivider, reflow, false);
+    }
+
+    public PromptLayout(List<PromptRegion> regions, boolean topDivider, Reflow reflow, boolean anchorBottom) {
         this.regions = List.copyOf(regions);
         this.topDivider = topDivider;
         this.reflow = reflow;
+        this.anchorBottom = anchorBottom;
     }
 
     /** What the terminal does with the rows already on screen when its window is resized. */
@@ -155,6 +171,8 @@ public final class PromptLayout {
     public void eraseCurrent(PrintWriter out, int width, int height) {
         if (reflow == Reflow.TMUX && widthChanged(width)) {
             out.print("\r\033[J" + "\r\n".repeat(height) + "\033[H");
+            committedRows = 0;
+            floorHeight = 0;
             return;
         }
         int up = 0;
@@ -175,6 +193,8 @@ public final class PromptLayout {
     }
 
     private Frame composeFrame(int width, int terminalHeight, AnsiTheme theme, PromptSnapshot snapshot) {
+        if (widthChanged(width))
+            floorHeight = 0;
         // Regions compose first: their total decides how many rows are left for the live stream tail.
         var bodies = new ArrayList<PromptRegion.Body>(regions.size());
         int regionsTotal = 0;
@@ -184,10 +204,7 @@ public final class PromptLayout {
             regionsTotal += body.rows().size();
         }
 
-        var rows = new ArrayList<String>();
-        int cursorRow = -1;
-        int cursorCol = -1;
-
+        var tailRows = new ArrayList<String>();
         // The in-progress line is previewed live above the separator, wrapped to physical rows by the SAME routine that
         // wraps committed lines (wrapPreservingAnsi) and at the same width, so styling, which never changes a glyph's
         // visible width, can't move a wrap point: committing the line changes only colors, never layout (no reflow).
@@ -199,26 +216,50 @@ public final class PromptLayout {
         String tail = snapshot.streamTail();
         if (tail != null) {
             int tailBudget = Math.max(1, terminalHeight - regionsTotal - 3); // less gap, separator, one spare row
-            var tailRows = AnsiWidth.wrapPreservingAnsi(tail, width);
-            rows.addAll(tailRows.subList(Math.max(0, tailRows.size() - tailBudget), tailRows.size()));
+            var wrapped = AnsiWidth.wrapPreservingAnsi(tail, width);
+            tailRows.addAll(wrapped.subList(Math.max(0, wrapped.size() - tailBudget), wrapped.size()));
         }
+
+        var bottomRows = new ArrayList<String>();
+        int bottomCursorRow = -1;
+        int cursorCol = -1;
 
         // Top rule of the prompt frame (the Editor draws the matching bottom rule): a clean frame without a box; the
         // in-box caret carries state, so the rule stays plain. Tinted by state (red on error). Optional (top_divider).
         if (topDivider) {
-            rows.add(""); // the answer above ends before the frame begins, not against its rule
-            rows.add(theme.styled(PromptRegion.ruleSlot(snapshot), PromptRegion.rule(width)));
+            bottomRows.add(""); // the answer above ends before the frame begins, not against its rule
+            bottomRows.add(theme.styled(PromptRegion.ruleSlot(snapshot), PromptRegion.rule(width)));
         }
 
         for (var body : bodies) {
             if (body.cursorRow() >= 0) {
-                cursorRow = rows.size() + body.cursorRow();
+                bottomCursorRow = bottomRows.size() + body.cursorRow();
                 cursorCol = body.cursorCol();
             }
-            rows.addAll(body.rows());
+            bottomRows.addAll(body.rows());
         }
-        if (rows.isEmpty())
+        if (tailRows.isEmpty() && bottomRows.isEmpty())
+            bottomRows.add("");
+
+        int naturalHeight = tailRows.size() + bottomRows.size();
+        int pad = 0;
+        if (anchorBottom) {
+            // Keep slack above the divider instead of leaving dead erased rows below the status bar: on startup
+            // (committedRows < terminalHeight) and whenever an overlay/tail/hint shrinks the frame.
+            int viewportFloor = Math.max(0, terminalHeight - committedRows);
+            int targetHeight = Math.min(terminalHeight, Math.max(naturalHeight, Math.max(floorHeight, viewportFloor)));
+            pad = Math.max(0, targetHeight - naturalHeight);
+        }
+
+        var rows = new ArrayList<String>(naturalHeight + pad);
+        rows.addAll(tailRows);
+        for (int i = 0; i < pad; i++)
             rows.add("");
+        rows.addAll(bottomRows);
+        int cursorRow = bottomCursorRow >= 0 ? tailRows.size() + pad + bottomCursorRow : -1;
+
+        if (anchorBottom)
+            floorHeight = Math.min(terminalHeight, rows.size());
 
         // Clamp the frame to the screen, keeping the BOTTOM rows (the prompt): relative cursor moves can't reach rows
         // that scrolled off the top, so a taller-than-screen frame would lose its anchor and drift on every redraw.

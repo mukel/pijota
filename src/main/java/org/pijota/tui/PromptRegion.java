@@ -252,26 +252,12 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
         public Body compose(int width, AnsiTheme theme, PromptSnapshot ctx) {
             var rows = new ArrayList<String>();
 
-            // When cwd + stats both fit within the rule width (width - 1), combine them into a single split footer:
-            // workspace/session flush-left, model/usage flush-right. Otherwise fall back cleanly to 2 rows.
-            boolean hasCwd = hasText(ctx.cwd());
-            boolean hasStatus = hasText(ctx.status());
+            // Two-line footer (pi grammar): cwd (+ branch/session) on line 1, usage/model/thinking on line 2.
             int maxCols = Math.max(1, width - 1);
-            int leftW = hasCwd ? AnsiWidth.visibleWidth(ctx.cwd()) : 0;
-            int rightW = hasStatus ? AnsiWidth.visibleWidth(ctx.status()) : 0;
-            if (hasCwd && hasStatus && leftW + 2 + rightW <= maxCols) {
-                rows.add(theme.styled("cwdLine", ctx.cwd()) + " ".repeat(maxCols - leftW - rightW) + ctx.status());
-            } else if (hasCwd && hasStatus && rightW + 2 + 12 <= maxCols) {
-                String fittedCwd = fitCwd(ctx.cwd(), maxCols - rightW - 2);
-                int fittedW = AnsiWidth.visibleWidth(fittedCwd);
-                rows.add(theme.styled("cwdLine", fittedCwd) + " ".repeat(Math.max(2, maxCols - fittedW - rightW))
-                                                + ctx.status());
-            } else {
-                if (hasCwd)
-                    rows.add(theme.styled("cwdLine", fitCwd(ctx.cwd(), width)));
-                if (hasStatus)
-                    rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.status(), width));
-            }
+            if (hasText(ctx.cwd()))
+                rows.add(theme.styled("cwdLine", fitCwd(ctx.cwd(), maxCols)));
+            if (hasText(ctx.status()))
+                rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.status(), width));
 
             if (hasText(ctx.hint()))
                 rows.add(theme.styled("dim", TuiCopy.fit(ctx.hint(), maxCols)));
