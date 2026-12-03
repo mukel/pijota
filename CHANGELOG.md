@@ -2,7 +2,7 @@
 
 ## v0.2.3
 
-127 commits since v0.2.2: 88 fixes, 18 features. The themes: every provider is current and is
+128 commits since v0.2.2: 89 fixes, 18 features. The themes: every provider is current and is
 sent the thinking level you chose, a stream that is cut off is an error rather than a short
 answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
 frontends catch up with the terminal, and the web UI and terminal both get a quieter look.
@@ -145,6 +145,9 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
 - **A numbered answer to a question is sent as the option it names**: typing `2` for "2) apple"
   sends "apple", as the web UI and Telegram already did, instead of a digit the model had to map
   back to its own list.
+- **The web UI shows the end of every reply.** The settled reply was told apart by carrying
+  token usage, so with an OpenAI-compatible server that reports none, the last words of a reply
+  could stay missing in the browser.
 - **The tests pass on macOS** (#2).
 
 ## v0.2.2

@@ -67,6 +67,10 @@ public final class WebServer implements AutoCloseable {
                                                        // content
 
     private volatile long lastStreamAt;
+    /**
+     * Set when a reply's stream ends: the assistant frame that follows is the settled reply, the one to always send.
+     */
+    private volatile boolean streamEnded;
     private volatile List<String> lastStatusLines = List.of();
     private volatile Map<String, Object> lastStats = Map.of();
 
@@ -481,11 +485,14 @@ public final class WebServer implements AutoCloseable {
             case AgentEvent.TurnStart ignored -> broadcast("turn", Map.of("busy", true));
             case AgentEvent.TurnEnd ignored -> broadcast("turn", Map.of("busy", false));
             case AgentEvent.MessageStreamStart s -> broadcast("stream_start", Map.of("type", s.messageType()));
+            case AgentEvent.MessageStreamEnd e -> streamEnded = true;
             case AgentEvent.AssistantMessage(Message.Assistant m, var usage) -> {
                 // Fires per token with the FULL accumulated content; coalesce intermediate frames so a long answer
-                // doesn't serialize+push O(n²) bytes on the streaming thread. The final frame (usage != null) always
-                // sends so the browser ends on complete content.
-                boolean isFinal = usage != null;
+                // doesn't serialize+push O(n²) bytes on the streaming thread. The settled reply, which follows the
+                // stream's end, always sends, so the browser ends on complete content. It was told apart by carrying
+                // usage, and a server that reports none (some OpenAI-compatible ones) lost the reply's last words.
+                boolean isFinal = streamEnded || usage != null;
+                streamEnded = false;
                 long now = System.currentTimeMillis();
                 if (isFinal || now - lastStreamAt >= STREAM_COALESCE_MS) {
                     lastStreamAt = now;

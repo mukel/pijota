@@ -357,8 +357,8 @@ class WebServerTest {
                                             HttpResponse.BodyHandlers.ofInputStream());
             readUntil(events.body(), "event: history", Duration.ofSeconds(5));
             ts.llm().blockUntilAborted(); // the first reply holds for two seconds, then ends
-            ts.llm().enqueue(org.pijota.testkit.FauxLlm.Response.contentWithUsage("answered")); // a final frame, as
-                                                                                                // real replies end
+            // No usage, as some OpenAI-compatible servers send: the settled reply must reach the browser all the same.
+            ts.llm().enqueue(org.pijota.testkit.FauxLlm.Response.content("answered"));
             postPrompt(client, base, "first");
             org.pijota.testkit.Await.until(ts.session()::isBusy);
 
@@ -371,6 +371,7 @@ class WebServerTest {
             int bubble = later.indexOf("and also this");
             int answer = later.indexOf("answered");
             assertTrue(bubble > 0 && bubble < answer, "the bubble when it is taken, then the answer to it: " + later);
+            assertTrue(later.contains("\"final\":true"), "the answer arrives as the settled frame: " + later);
         });
     }
 
