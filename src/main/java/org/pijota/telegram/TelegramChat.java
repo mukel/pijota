@@ -122,8 +122,8 @@ public final class TelegramChat implements ChatHandler, AutoCloseable {
         if (text.strip().startsWith("/") && handleCommand(text.strip()))
             return; // a slash command (handled before busy/followUp so /stop can interrupt a running turn)
         if (session.isBusy()) {
-            session.followUp(text); // queue it onto the running turn
-            tg.sendMessage(chatId, "➕ Queued. I'll get to it after the current turn.");
+            session.steer(text); // into the running turn at its next step, as Enter does in the terminal
+            tg.sendMessage(chatId, "➕ Queued. I'll take it at the next step.");
             return;
         }
         runTurn(text, List.of());

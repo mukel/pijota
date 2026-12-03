@@ -57,6 +57,8 @@ public final class AcpFrontend {
 
     private volatile String sessionId;
     private volatile boolean cancelled;
+    /** The turn a session/prompt started, so a prompt arriving while it runs can wait for it rather than race it. */
+    private volatile CompletableFuture<List<Message>> turn = CompletableFuture.completedFuture(List.of());
     private volatile ThinkingLevel thinkingLevel;
     private volatile boolean fsReadEnabled;
     private volatile boolean fsWriteEnabled;
@@ -162,7 +164,8 @@ public final class AcpFrontend {
         AcpMessages.PromptContent content = AcpMessages.parsePrompt(params.path("prompt"));
         List<Message.Attachment> attachments = content.attachments();
 
-        cancelled = false;
+        if (!session.isBusy())
+            cancelled = false; // a steer shares the running turn, and how that turn ends
         String trimmed = content.text().strip();
 
         // A prior select/confirm may be waiting for this message as its answer.
@@ -172,7 +175,16 @@ public final class AcpFrontend {
         if (trimmed.startsWith("/") && trimmed.length() > 1 && attachments.isEmpty())
             return runCommand(sid, trimmed);
 
-        return session.prompt(content.text(), attachments).thenApply(messages -> stopReason());
+        // Mid-turn it steers, as Enter does in the terminal: the running turn takes it at its next step, and this
+        // prompt is answered when that turn ends. Starting a turn here ran a second agent loop on the same history.
+        if (session.isBusy()) {
+            if (!attachments.isEmpty())
+                emit("Attachments aren't added mid-turn; resend them after this turn.");
+            session.steer(content.text());
+            return turn.thenApply(messages -> stopReason());
+        }
+        turn = session.prompt(content.text(), attachments);
+        return turn.thenApply(messages -> stopReason());
     }
 
     /** Runs a slash command locally (not sent to the LLM), relaying its output back as message chunks. */

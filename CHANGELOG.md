@@ -2,7 +2,7 @@
 
 ## v0.2.3
 
-126 commits since v0.2.2: 88 fixes, 17 features. The themes: every provider is current and is
+127 commits since v0.2.2: 88 fixes, 18 features. The themes: every provider is current and is
 sent the thinking level you chose, a stream that is cut off is an error rather than a short
 answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
 frontends catch up with the terminal, and the web UI and terminal both get a quieter look.
@@ -131,7 +131,9 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
   step, after the tool calls in flight, and `Alt+Enter` queues a follow-up for when the model
   stops. The queue shows which is which (`Steering: …`, `Follow-up: …`). Only follow-ups existed,
   so a model that kept calling tools never took a question typed meanwhile, and a `jobs_output`
-  wait now ends as soon as one is typed.
+  wait now ends as soon as one is typed. The web UI, Telegram and editors (ACP) steer the same way;
+  an editor's second prompt mid-turn used to start a second agent loop on the same history,
+  and the first prompt was never answered.
 - **Exiting leaves the terminal as it was.** A double Ctrl+C could end the process before the
   terminal was restored, and a Ctrl+Z / `fg` left the shell in the Kitty keyboard protocol, so
   Ctrl+C and other shortcuts stopped working in the shell afterwards.

@@ -346,8 +346,9 @@ class WebServerTest {
     }
 
     /**
-     * A message sent while the model answers is acknowledged at once, but its bubble comes when it is sent, after the
-     * answer it waited behind. Shown at once, it sat in the middle of that answer.
+     * A message sent while the model answers steers the reply, as Enter does in the terminal: acknowledged at once, its
+     * bubble comes when the reply's next step takes it, and the answer to it follows. Shown at once, it sat in the
+     * middle of the reply it was waiting for.
      */
     @Test
     void aMessageSentMidReplyGetsItsBubbleWhenItIsSent() throws Exception {
@@ -356,20 +357,20 @@ class WebServerTest {
                                             HttpResponse.BodyHandlers.ofInputStream());
             readUntil(events.body(), "event: history", Duration.ofSeconds(5));
             ts.llm().blockUntilAborted(); // the first reply holds for two seconds, then ends
-            ts.llm().enqueue(org.pijota.testkit.FauxLlm.Response.content("answered"));
+            ts.llm().enqueue(org.pijota.testkit.FauxLlm.Response.contentWithUsage("answered")); // a final frame, as
+                                                                                                // real replies end
             postPrompt(client, base, "first");
             org.pijota.testkit.Await.until(ts.session()::isBusy);
 
             postPrompt(client, base, "and also this");
 
-            String atOnce = readUntil(events.body(), "Queued", Duration.ofSeconds(5));
-            assertTrue(atOnce.contains("Queued"), atOnce);
+            String atOnce = readUntil(events.body(), "Steering", Duration.ofSeconds(5));
+            assertTrue(atOnce.contains("Steering"), atOnce);
             assertFalse(atOnce.contains("and also this"), "no bubble while the reply runs: " + atOnce);
-            String later = readUntil(events.body(), "and also this", Duration.ofSeconds(10));
+            String later = readUntil(events.body(), "answered", Duration.ofSeconds(10));
             int bubble = later.indexOf("and also this");
-            int firstReplyEnds = later.indexOf("\"busy\":false");
-            assertTrue(bubble > 0 && firstReplyEnds >= 0 && firstReplyEnds < bubble,
-                                            "the bubble follows the reply it waited behind: " + later);
+            int answer = later.indexOf("answered");
+            assertTrue(bubble > 0 && bubble < answer, "the bubble when it is taken, then the answer to it: " + later);
         });
     }
 

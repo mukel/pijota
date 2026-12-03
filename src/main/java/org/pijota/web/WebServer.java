@@ -404,14 +404,15 @@ public final class WebServer implements AutoCloseable {
             if (t.stripLeading().startsWith("/"))
                 runCommand(t.strip());
             else if (session.isBusy()) {
-                // Mid-reply: queued, text only (attachments can't ride along). Its bubble comes when it is sent
-                // (AgentEvent.FollowUpSent), after the reply it waits behind; drawn now, it sat in the middle of that
-                // reply, and a stop that dropped it left it reading as sent.
+                // Mid-reply it steers, as Enter does in the terminal: taken at the reply's next step, after the tool
+                // calls in flight. Text only (attachments can't ride along). Its bubble comes when it is sent
+                // (AgentEvent.FollowUpSent); drawn now, it sat in the middle of the reply, and a stop that dropped it
+                // left it reading as sent.
                 broadcast("status", Map.of("message", attachments.isEmpty()
-                                                ? "Queued: sent when this reply finishes."
-                                                : "Queued without its attachments: they aren't added mid-reply. Resend them after this turn.",
+                                                ? "Steering: taken at the next step of this reply."
+                                                : "Steering without its attachments: they aren't added mid-reply. Resend them after this turn.",
                                                 "alert", !attachments.isEmpty()));
-                session.followUp(t);
+                session.steer(t);
             } else {
                 broadcast("user", userEvent(t, attachments)); // thumbnails + named chips in the user bubble
                 // A failed turn is already reported to the browser by onEvent(AgentEvent.Error) (which also clears the

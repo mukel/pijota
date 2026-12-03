@@ -13,6 +13,11 @@ One agent core, six ways in. The TUI is the default; the rest are positional sub
 | Telegram | `pj telegram` |
 | editor (ACP) | `pj acp` |
 
+A message sent while a turn runs steers it, in every interactive frontend: the turn takes it at its
+next step, after the tool calls in flight, and answers it before it ends. In the terminal,
+`Alt+Enter` queues a follow-up instead, sent once the model stops. From an editor, the second
+prompt's response comes when the turn it joined ends.
+
 ## Web
 
 ```bash
