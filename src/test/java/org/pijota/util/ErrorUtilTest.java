@@ -14,6 +14,31 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ErrorUtilTest {
 
+    /**
+     * The same fact is spelled {@code api key}, {@code api-key}, {@code api_key} or {@code x-api-key}, and matching one
+     * spelling missed Anthropic's {@code invalid x-api-key}: a bad Anthropic key printed the provider's words with no
+     * way to fix it.
+     */
+    @Test
+    void theAuthHintSurvivesEverySpellingOfApiKey() {
+        for (String said : new String[] {"invalid x-api-key", // Anthropic
+                "x-api-key header is required", // Anthropic, no key at all
+                "incorrect api key provided", // OpenAI
+                "invalid_api_key", // OpenAI, machine form
+                "API key not valid", // Gemini
+                "Authentication Fails, Your api key: *** is invalid", // DeepSeek
+                "authentication_error", // Anthropic's error type
+                "Unauthorized"}) { // generic
+            String hint = ErrorUtil.hint(new IllegalStateException(said), "anthropic");
+            assertTrue(hint.contains("login anthropic"), said + " -> " + hint);
+        }
+        // Quota and network wording is spelled variously too, and must not be mistaken for an auth problem.
+        assertTrue(ErrorUtil.hint(new IllegalStateException("insufficient_quota"), "x").contains("credit"));
+        assertTrue(ErrorUtil.hint(new IllegalStateException("insufficient-quota"), "x").contains("credit"));
+        assertTrue(ErrorUtil.hint(new java.net.ConnectException(), "x").contains("network"));
+        assertEquals("", ErrorUtil.hint(new IllegalStateException("something else"), "x"));
+    }
+
     @Test
     void messagelessNetworkErrorsBecomeActionableText() {
         // a bare "ConnectException" tells a user nothing. message() should explain it

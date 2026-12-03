@@ -50,18 +50,34 @@ public final class ErrorUtil {
     public static String hint(Throwable t, String provider, String login) {
         // message(), not getMessage(): a messageless ConnectException is described as "couldn't reach the model
         // server (connection refused)", and that is the text the network branch below has to recognise.
-        String msg = message(t).toLowerCase(java.util.Locale.ROOT);
-        boolean auth = msg.contains("api key") || msg.contains("unauthorized") || msg.contains("authentication")
-                                        || msg.contains("invalid_api_key") || msg.contains("permission denied");
+        String msg = flat(message(t));
+        boolean auth = contains(msg, "api key", "unauthorized", "authentication", "invalid api key",
+                                        "permission denied");
         if (auth)
             return "run `" + login + (provider == null || provider.isBlank() ? "" : " " + provider)
                                             + "` to update the key";
-        if (msg.contains("insufficient_quota") || msg.contains("out of budget") || msg.contains("billing")
-                                        || msg.contains("available balance") || msg.contains("usage limit"))
+        if (contains(msg, "insufficient quota", "out of budget", "billing", "available balance", "usage limit"))
             return "the account is out of credit or over its plan limit; check the provider's billing page";
-        if (msg.contains("connection refused") || msg.contains("unknown host") || msg.contains("no route to host"))
+        if (contains(msg, "connection refused", "unknown host", "no route to host"))
             return "check the network, and the provider's base URL if this is a local server";
         return "";
+    }
+
+    /**
+     * Lower-cased, with every separator spelled the same way. Providers write the same fact as {@code api key},
+     * {@code api-key}, {@code api_key} and {@code x-api-key}, and matching one spelling missed Anthropic's
+     * {@code invalid x-api-key} -- so a bad Anthropic key printed the provider's words and no way to fix it.
+     */
+    private static String flat(String text) {
+        return text.toLowerCase(java.util.Locale.ROOT).replace('-', ' ').replace('_', ' ');
+    }
+
+    /** Whether {@code flatMessage} (already {@linkplain #flat flattened}) contains any of these phrases. */
+    private static boolean contains(String flatMessage, String... phrases) {
+        for (String phrase : phrases)
+            if (flatMessage.contains(flat(phrase)))
+                return true;
+        return false;
     }
 
     /**
