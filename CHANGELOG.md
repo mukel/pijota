@@ -2,7 +2,7 @@
 
 ## v0.2.3
 
-132 commits since v0.2.2: 90 fixes, 19 features. The themes: every provider is current and is
+144 commits since v0.2.2: 93 fixes, 20 features. The themes: every provider is current and is
 sent the thinking level you chose, a stream that is cut off is an error rather than a short
 answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
 frontends catch up with the terminal, and the web UI and terminal both get a quieter look.
@@ -17,8 +17,16 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
 - **A new web UI**: one ink colour on white or near-black, a centred landing page, your turns
   as soft pills, answers as plain text set larger for reading, tool calls and thinking as quiet
   rows that open into a card, and a single rounded composer. Still fully offline.
-- **A calmer terminal**: a softer dark palette, your turns tinted, a one-row footer, and a
-  placeholder in the empty prompt.
+- **A calmer, anchored terminal**: bottom-anchored editor and two-line split footer (workspace on
+  row 1, usage left and model · thinking right on row 2), clean empty prompt, two-line launch
+  strip with an active context cue (`AGENTS.md` and loaded skills), tinted user turns, active-row
+  selection bars, hairline headers, railed dialogs/errors, and two new built-in themes
+  (`catppuccin-mocha`, `tokyo-night`).
+- **Faster perceived streaming and live tool feedback**: 60fps stream tail, live rolling output
+  previews for running bash and parallel tools, zero-wakeup terminal writer, and pure-Java
+  `.git/HEAD` branch resolution.
+- **Shared `/think`, `/usage`, `/status` and `/name` across frontends**: available in web,
+  Telegram, ACP, and TUI from one implementation.
 - **MCP tools stay out of the context until needed**, as in pi: they are no longer declared up
   front, the system prompt names each server with its `description`, and the model loads the
   tools it needs with the new `tool_search`. A large MCP setup no longer costs its whole schema
