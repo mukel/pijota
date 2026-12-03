@@ -21,7 +21,7 @@ fetch, so subsequent builds work offline.
 1. Bump the version in `pom.xml` (`<marked.version>` / `<dompurify.version>` / `<highlightjs.version>`).
 2. Get the new checksum, e.g.:
    ```sh
-   curl -fsSL https://cdn.jsdelivr.net/npm/marked@<new>/marked.min.js | openssl dgst -sha512
+   curl -fsSL https://cdn.jsdelivr.net/npm/marked@<new>/lib/marked.umd.js | openssl dgst -sha512
    ```
 3. Replace the matching `<sha512>` in the plugin's `<execution>`.
 4. `mvn clean package`. The build re-downloads and verifies. Commit the `pom.xml` diff (version + hash).

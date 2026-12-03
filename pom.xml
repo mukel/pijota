@@ -60,15 +60,15 @@
 
     <maven.compiler.release>21</maven.compiler.release>
 
-    <commonmark.version>0.29.0</commonmark.version>
-    <jackson.version>2.22.1</jackson.version>
-    <jline.version>4.3.1</jline.version>
-    <junit.version>6.1.2</junit.version>
-    <langchain4j.version>1.24.0</langchain4j.version>
-    <slf4j.version>2.0.18</slf4j.version>
+    <commonmark.version>0.33.0</commonmark.version>
+    <jackson.version>2.23.0</jackson.version>
+    <jline.version>4.7.1</jline.version>
+    <junit.version>6.1.3</junit.version>
+    <langchain4j.version>1.24.1</langchain4j.version>
+    <slf4j.version>2.0.20</slf4j.version>
     <!-- logback 1.6.x still targets slf4j 2.0.18, so this pair stays consistent; slf4j 2.1.0 is
          alpha-only, which is why slf4j.version does not move with it -->
-    <logback.version>1.6.1</logback.version>
+    <logback.version>1.6.8</logback.version>
 
     <!-- Collapse BrowserSession's settle/consent waits for the test suite (overridable: make test-live sets false so
          the real-browser @Tag("live") tests keep production timings). -->
@@ -83,12 +83,12 @@
     <musl.libdir>${user.home}/.local/share/pijota-staticlibs/lib</musl.libdir>
 
     <!-- web-UI libraries downloaded into the build (not committed); see web/vendor/README.md -->
-    <marked.version>12.0.0</marked.version>
-    <dompurify.version>3.0.9</dompurify.version>
-    <highlightjs.version>11.9.0</highlightjs.version>
-    <inter.version>5.1.1</inter.version>
+    <marked.version>18.4.0</marked.version>
+    <dompurify.version>3.5.1</dompurify.version>
+    <highlightjs.version>11.12.0</highlightjs.version>
+    <inter.version>5.3.0</inter.version>
     <!-- Inter variable (Latin subset) for readable, OS-consistent UI type -->
-    <inter.sha512>5e90f48b923bb95aeb49691d03dade8825c119b2fa28977ea170c41548900f4e0165e2869f97c7a9380d7ff8ff331a1da855500e5f7b0dfd2b9abd77a386bbf3</inter.sha512>
+    <inter.sha512>9acec3e7a411a1eb6d072c3773bb14e5aa74d85d334674ec0fb018b7937174d5b612b756b2ce7aa3993d31dfe172516e7aaec79c7dd209eac5fd15d9aea077e9</inter.sha512>
     <!-- PDF.js (legacy UMD build) downloaded into the build for browser-side PDF→markdown; see browser/README.md -->
     <pdfjs.version>3.11.174</pdfjs.version>
   </properties>
@@ -237,12 +237,12 @@
         <!-- Reads the maven.compiler.release property automatically; no <configuration> needed. -->
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
-        <version>3.14.1</version>
+        <version>3.16.0</version>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-jar-plugin</artifactId>
-        <version>3.5.0</version>
+        <version>3.5.1</version>
         <configuration>
           <archive>
             <manifest>
@@ -260,7 +260,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.5.4</version>
+        <version>3.6.1</version>
         <configuration>
           <!-- Run test classes across 4 reused JVMs (sweet spot on this suite: ~19s vs ~27s serial; more forks lose
                to JVM-startup overhead). Safe here, tests use ephemeral ports and per-JVM system properties. -->
@@ -318,9 +318,9 @@
             </goals>
             <phase>generate-resources</phase>
             <configuration>
-              <url>https://cdn.jsdelivr.net/npm/marked@${marked.version}/marked.min.js</url>
+              <url>https://cdn.jsdelivr.net/npm/marked@${marked.version}/lib/marked.umd.js</url>
               <outputFileName>marked.min.js</outputFileName>
-              <sha512>b6383c23677a162d0e046cf572c9abed17c8e2eba961a09f2ff46a8554534b8d91306c1f06c8f00469a1ce123e7b674f9b27b0f1c164a319d5906bc00c32ef6e</sha512>
+              <sha512>53bd263c55741e455d71c29d5e5e73643e8bf69b3281162df36e79abf20c8e5ed171ca99d4d4d7ba713cb197618fdb179cd058034c135a3d9bc7584f9feb0e08</sha512>
             </configuration>
           </execution>
           <execution>
@@ -332,7 +332,7 @@
             <configuration>
               <url>https://cdn.jsdelivr.net/npm/dompurify@${dompurify.version}/dist/purify.min.js</url>
               <outputFileName>purify.min.js</outputFileName>
-              <sha512>f7e8a500e79763cab2d9bc3f879d4c9a588d347bddca14e92c896a0e65690f6eb3f158d526c509b64e6b85b0c852f6220fe1291a802ed314daecc859a211508c</sha512>
+              <sha512>19ac74b50421226198a4a10e54cf38221ee000f93789f4b0e6d23ef3d7484eaaa9134fdaf23f3dd069404e60d3fd186c3639309ad6ffce6ebdbb10d417645f4e</sha512>
             </configuration>
           </execution>
           <execution>
@@ -344,7 +344,7 @@
             <configuration>
               <url>https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@${highlightjs.version}/build/highlight.min.js</url>
               <outputFileName>highlight.min.js</outputFileName>
-              <sha512>0fd814cb1aa36bb841b645a93d61adf707db7da30656df609f20af61afa3a23c303c72c2cd49b98bcae993bbc3ef035e7bd6c0df9798223a1b60f690b8a4b531</sha512>
+              <sha512>833a87025235855773278c22423fcc929a43aface011d0a806cad729189d71a66c48fbcd437172e69ecfa4cb7ff2696dc53c4c1e3d54af93566c976a21fa7180</sha512>
             </configuration>
           </execution>
           <execution>
@@ -415,7 +415,7 @@
       <plugin>
         <groupId>com.diffplug.spotless</groupId>
         <artifactId>spotless-maven-plugin</artifactId>
-        <version>3.7.0</version>
+        <version>3.12.0</version>
         <configuration>
           <java>
             <eclipse>
@@ -518,7 +518,7 @@
           <plugin>
             <groupId>org.jacoco</groupId>
             <artifactId>jacoco-maven-plugin</artifactId>
-            <version>0.8.15</version>
+            <version>0.8.16</version>
             <executions>
               <execution>
                 <id>prepare-agent</id>
@@ -545,7 +545,7 @@
           <plugin>
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-shade-plugin</artifactId>
-            <version>3.6.0</version>
+            <version>3.6.2</version>
             <executions>
               <execution>
                 <goals>
@@ -591,8 +591,8 @@
             <groupId>org.graalvm.buildtools</groupId>
             <artifactId>native-maven-plugin</artifactId>
             <!-- Do not go back to 1.1.6: it fails at native-image time with NoClassDefFoundError
-                 org/apache/maven/shared/utils/logging/MessageUtils, which 1.1.7 fixes. -->
-            <version>1.1.7</version>
+                 org/apache/maven/shared/utils/logging/MessageUtils, which 1.1.7 fixed. -->
+            <version>1.1.20</version>
             <extensions>true</extensions>
             <configuration>
               <imageName>pj</imageName>
