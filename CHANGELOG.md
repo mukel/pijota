@@ -2,7 +2,7 @@
 
 ## v0.2.3
 
-119 commits since v0.2.2: 83 fixes, 16 features. The themes: every provider is current and is
+126 commits since v0.2.2: 88 fixes, 17 features. The themes: every provider is current and is
 sent the thinking level you chose, a stream that is cut off is an error rather than a short
 answer, compaction never deletes what its summary did not cover, the web, Telegram and editor
 frontends catch up with the terminal, and the web UI and terminal both get a quieter look.
@@ -138,6 +138,11 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
 - **Windows can start the terminal UI** (it had no console provider), `$SHELL` is used only when
   it is a POSIX shell that exists (fish, nushell, Git Bash's MSYS path), and Windows paths work
   with `@file`.
+- **A bad Anthropic key says how to fix it.** Anthropic's `invalid x-api-key` was not recognised
+  as an auth error, so it printed the provider's words and no `pj login anthropic` hint.
+- **A numbered answer to a question is sent as the option it names**: typing `2` for "2) apple"
+  sends "apple", as the web UI and Telegram already did, instead of a digit the model had to map
+  back to its own list.
 - **The tests pass on macOS** (#2).
 
 ## v0.2.2
