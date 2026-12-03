@@ -13,6 +13,6 @@ public final class PromptSelectorRegion implements PromptRegion.Custom {
 
     @Override
     public Body compose(int width, AnsiTheme theme, PromptSnapshot ctx) {
-        return selector.active() ? Body.of(selector.renderLines(theme)) : Body.EMPTY;
+        return selector.active() ? Body.of(selector.renderLines(theme, width)) : Body.EMPTY;
     }
 }

@@ -229,4 +229,18 @@ class LogViewerTest {
         assertTrue(body.contains("/usage   Show cumul…"), body.toString());
         assertTrue(body.contains("short"), "an uncut line has no ellipsis: " + body);
     }
+
+    @Test
+    void activeSearchMatchUsesSelectionBgAndHeaderUsesHairline() {
+        var v = new LogViewer();
+        v.show("agent.log", List.of("alpha", "needle line"));
+        v.setViewport(10);
+        v.handleKey(new Key.Char('/'));
+        type(v, "needle");
+        v.handleKey(Key.Special.ENTER);
+
+        var rendered = v.renderLines(AnsiTheme.dark(), 60);
+        assertTrue(AnsiStripper.strip(rendered.get(0)).contains("─"));
+        assertTrue(rendered.get(2).contains(AnsiTheme.dark().style("selectionBg")));
+    }
 }

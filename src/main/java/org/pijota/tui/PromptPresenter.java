@@ -70,20 +70,14 @@ final class PromptPresenter {
         String status = statusOverride.current();
 
         AnsiTheme theme = host.theme();
-        // Two-slot footer: cwd (+ session) on the left, model/usage/thinking (+ live turn activity) on the right.
+        // Two-line footer: row 1 is cwd (+ session); row 2 splits tokens/cost/activity flush-left and
+        // model · thinking flush-right.
         var cwd = new StringBuilder(host.cwd() != null ? host.cwd() : "");
         String sessionName = host.sessionName();
         if (sessionName != null && !sessionName.isBlank())
             cwd.append(TuiCopy.GROUP).append(sessionName);
 
         var stats = new StringBuilder(theme.styled("statusText", tokens));
-        stats.append(theme.styled("commandMeta", TuiCopy.GROUP + modelLabel(host.provider(), host.model())));
-        // Every level, including OFF. Hiding it made the chip vanish on the one press that turns thinking off, so a
-        // piece of the bar disappeared where a setting should have appeared -- and Shift+Tab has no other feedback.
-        // Themes give OFF a near-invisible tone for exactly this: present and readable, saying nothing loudly.
-        ThinkingLevel thinking = host.thinkingLevel();
-        stats.append(theme.styled("commandMeta", TuiCopy.CHIP))
-                                        .append(theme.styled(thinking.themeSlot(), thinking.label()));
         // Spend at a glance, once there is a cent of it; /usage has the breakdown. Unpriced models say nothing rather
         // than a $0.00 that reads as free.
         double cost = host.sessionCost();
@@ -104,10 +98,19 @@ final class PromptPresenter {
         if (!queued.isEmpty())
             stats.append(theme.styled("statusText",
                                             TuiCopy.GROUP + "queued " + queued.size() + TuiCopy.CHIP + "/undo"));
+
+        // Every level, including OFF. Hiding it made the chip vanish on the one press that turns thinking off, so a
+        // piece of the bar disappeared where a setting should have appeared -- and Shift+Tab has no other feedback.
+        // Themes give OFF a near-invisible tone for exactly this: present and readable, saying nothing loudly.
+        ThinkingLevel thinking = host.thinkingLevel();
+        String statusRight = theme.styled("commandMeta", modelLabel(host.provider(), host.model()))
+                                        + theme.styled("commandMeta", TuiCopy.CHIP)
+                                        + theme.styled(thinking.themeSlot(), thinking.label());
         String hint = queued.isEmpty() && !activity.isBusy() && host.messageCount() == 0 ? TuiCopy.START_HINT : null;
 
-        var decorated = snapshot.withCwd(cwd.toString()).withStatus(stats.toString()).withContextPct(tokenPct())
-                                        .withPendingMessages(queued).withExtensionLines(mergedExtensionLines())
+        var decorated = snapshot.withCwd(cwd.toString()).withStatus(stats.toString()).withStatusRight(statusRight)
+                                        .withContextPct(tokenPct()).withPendingMessages(queued)
+                                        .withExtensionLines(mergedExtensionLines())
                                         .withPromptState(promptState(snapshot, status))
                                         .withStreamTail(host.liveStreamTail()).withWarning(status).withHint(hint);
         // Only into an empty box: the affordance shares the ghost slot with the editor's own suggestion, and the

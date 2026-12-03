@@ -82,7 +82,16 @@ final class MarkdownInline {
         if (n instanceof Text t) {
             sb.append(strip ? marksStrip(t.getLiteral(), style) : applyTextMarks(t.getLiteral()));
         } else if (n instanceof Code c) {
-            sb.append(strip ? styled("inlineCode", c.getLiteral()) : delim("`", "inlineCode", c.getLiteral(), "`"));
+            if (strip) {
+                String bg = theme.enabled && (theme.name == null || !theme.name.endsWith("-thinking"))
+                                                ? theme.style("userBg")
+                                                : "";
+                sb.append(bg.isEmpty()
+                                                ? styled("inlineCode", c.getLiteral())
+                                                : bg + theme.style("inlineCode") + c.getLiteral() + theme.reset());
+            } else {
+                sb.append(delim("`", "inlineCode", c.getLiteral(), "`"));
+            }
         } else if (n instanceof Emphasis) {
             if (strip)
                 recur(n, style.emphasised(), sb);

@@ -298,7 +298,7 @@ final class LogViewer {
     List<String> renderLines(AnsiTheme theme, int width) {
         var out = new ArrayList<String>();
         int bodyWidth = Math.max(8, width);
-        out.add(theme.styled("hr", header()));
+        out.add(PromptRegion.sectionHeader(theme, width, title.isEmpty() ? "log" : title, headerMeta()));
         int rows = lines.isEmpty() ? 0 : visibleRows();
         int current = currentMatchLine();
         // Body lines are rendered flush-left (no prefix/indent) so copy-and-paste yields the raw log text; the
@@ -310,7 +310,7 @@ final class LogViewer {
                                             ? line
                                             : AnsiWidth.truncateVisual(line, bodyWidth - 1) + "…";
             if (i == current) {
-                out.add(theme.styled("heading", text));
+                out.add(PromptRegion.highlightRow(theme.styled("heading", text), theme, width));
             } else if (matches.contains(i)) {
                 out.add(theme.styled("toolLabel", text));
             } else {
@@ -323,9 +323,9 @@ final class LogViewer {
         return out;
     }
 
-    private String header() {
-        var sb = new StringBuilder(title.isEmpty() ? "log" : title);
-        sb.append("  ").append(lines.size()).append(" lines");
+    private String headerMeta() {
+        var sb = new StringBuilder();
+        sb.append(lines.size()).append(" lines");
         if (!query.isEmpty()) {
             sb.append("  /").append(query);
             sb.append(matches.isEmpty() ? "  (no matches)" : "  " + (matchPos + 1) + "/" + matches.size());

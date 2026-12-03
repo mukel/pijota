@@ -93,8 +93,10 @@ class PromptSelectorTest {
 
         var lines = visible(s);
         assertTrue(lines.stream().anyMatch(l -> l.contains("logs")), lines.toString());
-        assertTrue(lines.stream().anyMatch(l -> l.contains(">") && l.contains("first")), lines.toString());
+        assertTrue(lines.stream().anyMatch(l -> l.contains("›") && l.contains("first")), lines.toString());
         assertTrue(lines.stream().anyMatch(l -> l.contains("navigate")), lines.toString());
+        var styled = s.renderLines(AnsiTheme.dark(), 60);
+        assertTrue(styled.get(1).contains(AnsiTheme.dark().style("selectionBg")));
     }
 
     @Test
@@ -128,7 +130,7 @@ class PromptSelectorTest {
 
         var lines = visible(s);
         // The highlighted row (item-20) must be on screen even though it is far down the list.
-        assertTrue(lines.stream().anyMatch(l -> l.contains(">") && l.contains("item-20")), lines.toString());
+        assertTrue(lines.stream().anyMatch(l -> l.contains("›") && l.contains("item-20")), lines.toString());
         // Items above and below the window are summarized, not dropped silently.
         assertTrue(lines.stream().anyMatch(l -> l.contains("↑") && l.contains("more")), lines.toString());
         assertTrue(lines.stream().anyMatch(l -> l.contains("↓") && l.contains("more")), lines.toString());

@@ -36,7 +36,11 @@ final class DialogHandler {
         // No "[y/n]" on the question: the caret says it, one row below, and saying it twice reads as being asked
         // twice. They were a status line before that, which rendered in the warning slot beneath the stats row --
         // measured, eleven rows below the question they belonged to, dim yellow, reading as a stray warning.
-        host.appendPlain(List.of(host.styled("toolLabel", "confirm"), question));
+        var lines = new ArrayList<String>();
+        lines.add("");
+        lines.add(host.styled("toolLabel", "? confirm"));
+        appendRailedBody(lines, question);
+        host.appendPlain(lines);
         host.redrawPrompt();
         return future;
     }
@@ -44,7 +48,11 @@ final class DialogHandler {
     CompletableFuture<String> prompt(String question, String defaultValue) {
         var future = promptReq.open();
         pendingPromptDefault = defaultValue != null ? defaultValue : "";
-        host.appendPlain(List.of(host.styled("toolLabel", "prompt"), question));
+        var lines = new ArrayList<String>();
+        lines.add("");
+        lines.add(host.styled("toolLabel", "? prompt"));
+        appendRailedBody(lines, question);
+        host.appendPlain(lines);
         host.redrawPrompt();
         return future;
     }
@@ -80,25 +88,36 @@ final class DialogHandler {
         var q = asked.get(index);
         int total = asked.size();
         var lines = new ArrayList<String>();
-        lines.add(host.styled("toolLabel", "question"));
+        lines.add("");
+        var header = new StringBuilder(host.styled("toolLabel", "? question"));
         // Where you are in the set, so a second question does not read as the first one repeating itself.
         if (total > 1) {
-            String header = q.header() == null || q.header().isBlank() ? "" : "  " + q.header();
-            lines.add(host.styled("statusText", (index + 1) + " of " + total + header));
+            String label = q.header() == null || q.header().isBlank() ? "" : " · " + q.header();
+            header.append(host.styled("commandMeta", " · " + (index + 1) + " of " + total + label));
         }
-        lines.add(q.question());
+        lines.add(header.toString());
+        appendRailedBody(lines, q.question());
+        String rail = host.styled("commandMeta", "│ ");
         if (!q.options().isEmpty()) {
             for (int j = 0; j < q.options().size(); j++) {
                 var opt = q.options().get(j);
-                String desc = opt.description() == null || opt.description().isBlank() ? "" : " - " + opt.description();
-                lines.add(String.format("    %d) %s%s", j + 1, opt.label(), desc));
+                String desc = opt.description() == null || opt.description().isBlank()
+                                                ? ""
+                                                : host.styled("commandMeta", " · " + opt.description());
+                lines.add(rail + "  " + host.styled("prompt", (j + 1) + ")") + " " + opt.label() + desc);
             }
             // What kind of answer is accepted, kept in the transcript because that is the record; the live version of
             // it sits at the caret, where the eye is while typing.
-            lines.add(host.styled("statusText", answerHint(q)));
+            lines.add(host.styled("commandMeta", "└ " + answerHint(q)));
         }
         host.appendPlain(lines);
         host.redrawPrompt();
+    }
+
+    private void appendRailedBody(List<String> lines, String text) {
+        String rail = host.styled("commandMeta", "│ ");
+        for (String line : (text == null ? "" : text).split("\\R", -1))
+            lines.add(rail + line);
     }
 
     /**

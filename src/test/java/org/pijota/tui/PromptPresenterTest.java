@@ -93,9 +93,12 @@ class PromptPresenterTest {
         return presenter().decorate(new PromptSnapshot(lines, 0, 0, List.of()));
     }
 
-    /** The status line as drawn, stripped of styling. */
+    /** Both status clusters joined, stripped of styling. */
     private String statusBar() {
-        return AnsiStripper.strip(decorate().status());
+        var snap = decorate();
+        String left = snap.status() == null ? "" : AnsiStripper.strip(snap.status());
+        String right = snap.statusRight() == null ? "" : AnsiStripper.strip(snap.statusRight());
+        return right.isEmpty() ? left : left + "  " + right;
     }
 
     private String statusBar(ThinkingLevel forLevel) {
@@ -131,8 +134,11 @@ class PromptPresenterTest {
     /** The model is named the way it is named everywhere else: provider/id, verbatim, pasteable back into --model. */
     @Test
     void theStatusBarNamesTheModelTheWayEverythingElseDoes() {
-        assertTrue(statusBar(ThinkingLevel.MEDIUM).contains("deepseek/deepseek-v4-flash"),
-                                        statusBar(ThinkingLevel.MEDIUM));
+        level = ThinkingLevel.MEDIUM;
+        var snap = decorate();
+        String right = AnsiStripper.strip(snap.statusRight());
+        assertTrue(right.contains("deepseek/deepseek-v4-flash"), right);
+        assertFalse(AnsiStripper.strip(snap.status()).contains("deepseek/"), "model stays on right cluster");
     }
 
     // ---- the token meter -----------------------------------------------------------------------------------------

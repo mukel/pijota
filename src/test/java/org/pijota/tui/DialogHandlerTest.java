@@ -191,7 +191,8 @@ class DialogHandlerTest {
 
         handler.confirm("delete session 'x'?");
 
-        assertEquals("delete session 'x'?", transcript.get(transcript.size() - 1), "the question, and only it");
+        assertEquals("[commandMeta]│ delete session 'x'?", transcript.get(transcript.size() - 1),
+                                        "the question, and only it");
         assertEquals("y / n", handler.caretAffordance(), "the keys are one row below, at the caret");
         assertTrue(transcript.stream().noneMatch(l -> l.contains("y to confirm")),
                                         "no third copy adrift in the status slot: " + transcript);
@@ -376,5 +377,21 @@ class DialogHandlerTest {
         assertEquals("7", DialogHandler.chosen(one, "7"), "a number that names no option stays as typed");
         assertEquals("1,2", DialogHandler.chosen(one, "1,2"), "a single-choice question takes one number");
         assertEquals("2 apples", DialogHandler.chosen(one, "2 apples"));
+    }
+
+    @Test
+    void dialogsRenderAsRailedCards() {
+        var transcript = new java.util.ArrayList<String>();
+        var handler = new DialogHandler(fakeHost(transcript));
+        handler.confirm("deploy now?");
+        assertTrue(transcript.stream().anyMatch(l -> l.contains("? confirm")));
+        assertTrue(transcript.stream().anyMatch(l -> l.contains("│ deploy now?")));
+
+        transcript.clear();
+        handler.askQuestions(List.of(new SlashCommandTool.Question("mode?", "Mode",
+                                        List.of(new SlashCommandTool.Option("fast", "minimal wait")), false)));
+        assertTrue(transcript.stream().anyMatch(l -> l.contains("? question")));
+        assertTrue(transcript.stream().anyMatch(l -> l.contains("│   [prompt]1) fast")));
+        assertTrue(transcript.stream().anyMatch(l -> l.contains("└ type a number")));
     }
 }

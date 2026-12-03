@@ -103,21 +103,31 @@ final class PromptSelector {
 
     /** Lines to render in the prompt area, or empty when inactive. The window scrolls to keep the highlight visible. */
     List<String> renderLines(AnsiTheme theme) {
+        return renderLines(theme, 80);
+    }
+
+    List<String> renderLines(AnsiTheme theme, int width) {
         var current = labels;
         if (onConfirm == null || current == null || current.isEmpty())
             return List.of();
         var w = window(current);
         var out = new ArrayList<String>();
-        out.add(theme.styled("hr", title != null ? title : "select"));
+        out.add(PromptRegion.sectionHeader(theme, width, title != null ? title : "select",
+                                        String.valueOf(current.size())));
         if (w.moreAbove())
             out.add(theme.styled("dim", "  ↑ " + w.start() + " more"));
         for (int i = w.start(); i < w.start() + w.size(); i++) {
-            String prefix = i == index ? theme.styled("toolLabel", ">") : " ";
-            out.add(prefix + " " + current.get(i));
+            if (i == index) {
+                String row = theme.styled("prompt", "› ") + theme.styled("heading", current.get(i));
+                out.add(PromptRegion.highlightRow(row, theme, width));
+            } else {
+                out.add(AnsiWidth.truncateVisual("  " + theme.styled("statusText", current.get(i)), width));
+            }
         }
         if (w.moreBelow())
             out.add(theme.styled("dim", "  ↓ " + w.below() + " more"));
-        out.add(theme.styled("statusText", "  ↑/↓ navigate · Enter select · Esc cancel"));
+        out.add(TuiCopy.footer(theme, width, (index + 1) + "/" + current.size(), "↑/↓ navigate", "Enter select",
+                                        "Esc cancel"));
         return out;
     }
 }

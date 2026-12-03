@@ -192,5 +192,15 @@ class PromptRegionTest {
         var narrowHint = region.compose(40, THEME, withHint).rows();
         assertEquals(3, narrowHint.size());
         assertTrue(AnsiWidth.visibleWidth(narrowHint.get(2)) <= 39, "hint drops whole chips cleanly");
+
+        var split = snapshot.withStatus("4.27K/1M (0%)").withStatusRight("deepseek/flash · medium").withWarning("warn")
+                                        .withExtensionLines(List.of("🔒 untrusted"));
+        var rows = region.compose(80, THEME, split).rows();
+        assertEquals(4, rows.size(), rows.toString());
+        assertEquals(79, AnsiWidth.visibleWidth(rows.get(1)), "row 2 fills to width - 1: " + rows.get(1));
+        assertTrue(AnsiStripper.strip(rows.get(1)).startsWith("4.27K/1M (0%)"));
+        assertTrue(AnsiStripper.strip(rows.get(1)).endsWith("deepseek/flash · medium"));
+        assertEquals("warn", AnsiStripper.strip(rows.get(2)), "warning is flush-left");
+        assertEquals("🔒 untrusted", AnsiStripper.strip(rows.get(3)), "extension line is flush-left");
     }
 }

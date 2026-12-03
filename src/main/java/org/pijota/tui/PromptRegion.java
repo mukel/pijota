@@ -252,30 +252,40 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
         public Body compose(int width, AnsiTheme theme, PromptSnapshot ctx) {
             var rows = new ArrayList<String>();
 
-            // Two-line footer (pi grammar): cwd (+ branch/session) on line 1, usage/model/thinking on line 2.
+            // Two-line footer (pi grammar): cwd (+ branch/session) on line 1, usage/activity flush-left and
+            // model · thinking flush-right on line 2.
             int maxCols = Math.max(1, width - 1);
             if (hasText(ctx.cwd()))
                 rows.add(theme.styled("cwdLine", fitCwd(ctx.cwd(), maxCols)));
-            if (hasText(ctx.status()))
+            boolean hasLeft = hasText(ctx.status());
+            boolean hasRight = hasText(ctx.statusRight());
+            if (hasLeft && hasRight) {
+                int leftW = AnsiWidth.visibleWidth(ctx.status());
+                int rightW = AnsiWidth.visibleWidth(ctx.statusRight());
+                if (leftW + 2 + rightW <= maxCols)
+                    rows.add(ctx.status() + " ".repeat(maxCols - leftW - rightW) + ctx.statusRight());
+                else
+                    rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.status() + "  " + ctx.statusRight(), width));
+            } else if (hasLeft) {
                 rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.status(), width));
+            } else if (hasRight) {
+                rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.statusRight(), width));
+            }
 
             if (hasText(ctx.hint()))
                 rows.add(theme.styled("dim", TuiCopy.fit(ctx.hint(), maxCols)));
 
-            // Wrapped, like the status line directly above, and for the same reason. This one truncated instead, so
-            // at 30 columns "Sessions: Enter load, Ctrl+X delete" became "Sessions: Enter load, Ctrl+" -- losing the
-            // key that does the thing, and stopping mid-token, which does not read as narrow, it reads as broken.
-            // Two lines a row apart cannot answer the same question two different ways.
+            // Wrapped, like the status line directly above, and flush-left so the entire footer stack shares column 0.
             if (hasText(ctx.warning()))
                 for (String part : ctx.warning().split("\\n", -1))
-                    for (String row : AnsiWidth.wrapPreservingAnsi("  " + part, width))
+                    for (String row : AnsiWidth.wrapPreservingAnsi(part, width))
                         rows.add(theme.styled("statusWarn", row));
 
             // The supplier already capped/expanded the list (AppendOnlyTui.collapse); render whatever it gave,
             // dimming the "… N more / collapse" affordance line.
             for (String line : ctx.extensionLines())
                 rows.add(theme.styled(line.startsWith("… ") ? "dim" : "statusText",
-                                                AnsiWidth.truncateVisual("  " + line, width)));
+                                                AnsiWidth.truncateVisual(line, width)));
 
             return Body.of(rows);
         }

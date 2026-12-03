@@ -58,6 +58,9 @@ class RichMarkdownRendererTest {
     @Test
     void emphasisAndCodeConsumeDelimiters() {
         assertEquals("bold italic struck code", visible("**bold** *italic* ~~struck~~ `code`"));
+        String rawCode = raw("use `foo()`");
+        assertTrue(rawCode.contains(THEME.style("userBg")), "inline code chip uses subtle surface: " + rawCode);
+        assertTrue(rawCode.contains(THEME.style("inlineCode")), "inline code keeps foreground slot");
     }
 
     @Test
