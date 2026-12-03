@@ -49,8 +49,8 @@ public record AppConfig(@JsonProperty("default_provider") String defaultProvider
         // path that wouldn't exist on Windows. The bash tool stays bash (the model emits bash syntax), not the user's
         // $SHELL.
         this(null, null, Map.of(), "medium", Platform.defaultShell(), null, null, null, null, List.of(), List.of(),
-                                        true, false, false, "dots", null, "ask", new CompactionConfig(), Map.of(), null,
-                                        List.of(), Map.of(), "rich", null, null, new PromptGlyphs(), null);
+                                        true, false, false, "spinner", null, "ask", new CompactionConfig(), Map.of(),
+                                        null, List.of(), Map.of(), "rich", null, null, new PromptGlyphs(), null);
     }
 
     /** Back-compat positional constructor (pre-{@code prompt}); defaults the prompt glyphs. */

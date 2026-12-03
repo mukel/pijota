@@ -165,8 +165,10 @@ class PromptRegionTest {
         var fitted = region.compose(50, THEME, longCwd).rows();
         assertEquals(1, fitted.size(), "long cwd middle-truncates rather than wrapping footer to 2 rows: " + fitted);
         assertEquals(49, AnsiWidth.visibleWidth(fitted.get(0)), fitted.get(0));
-        assertTrue(AnsiStripper.strip(fitted.get(0)).contains("…"));
-        assertTrue(AnsiStripper.strip(fitted.get(0)).endsWith("1K/1M · gpt"));
+        String fittedPlain = AnsiStripper.strip(fitted.get(0));
+        assertTrue(fittedPlain.contains("…"), fittedPlain);
+        assertTrue(fittedPlain.contains("(feat/speed)"), "branch stays intact without orphaned parens: " + fittedPlain);
+        assertTrue(fittedPlain.endsWith("1K/1M · gpt"), fittedPlain);
 
         var narrow = region.compose(16, THEME, snapshot).rows();
         assertTrue(narrow.size() >= 2, "narrow terminal falls back to separate rows: " + narrow);

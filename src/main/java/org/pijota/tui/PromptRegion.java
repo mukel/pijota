@@ -238,13 +238,13 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
             if (hasCwd && hasStatus && leftW + 2 + rightW <= maxCols) {
                 rows.add(theme.styled("cwdLine", ctx.cwd()) + " ".repeat(maxCols - leftW - rightW) + ctx.status());
             } else if (hasCwd && hasStatus && rightW + 2 + 12 <= maxCols) {
-                String fittedCwd = AnsiWidth.truncateMiddle(ctx.cwd(), maxCols - rightW - 2);
+                String fittedCwd = fitCwd(ctx.cwd(), maxCols - rightW - 2);
                 int fittedW = AnsiWidth.visibleWidth(fittedCwd);
                 rows.add(theme.styled("cwdLine", fittedCwd) + " ".repeat(Math.max(2, maxCols - fittedW - rightW))
                                                 + ctx.status());
             } else {
                 if (hasCwd)
-                    rows.add(theme.styled("cwdLine", AnsiWidth.truncateMiddle(ctx.cwd(), width)));
+                    rows.add(theme.styled("cwdLine", fitCwd(ctx.cwd(), width)));
                 if (hasStatus)
                     rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.status(), width));
             }
@@ -269,6 +269,33 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
 
         private static boolean hasText(String s) {
             return s != null && !s.isBlank();
+        }
+
+        /**
+         * Fits {@code cwd} (optionally ending with {@code " (branch)"}) without slicing across the branch paren so
+         * truncation collapses parent dirs first rather than leaving an orphaned {@code )}.
+         */
+        static String fitCwd(String cwd, int maxWidth) {
+            if (cwd == null || maxWidth <= 0)
+                return "";
+            if (AnsiWidth.visibleWidth(cwd) <= maxWidth)
+                return cwd;
+            int branchStart = cwd.lastIndexOf(" (");
+            if (branchStart > 0 && cwd.endsWith(")")) {
+                String path = cwd.substring(0, branchStart);
+                String branch = cwd.substring(branchStart);
+                int branchW = AnsiWidth.visibleWidth(branch);
+                if (branchW + 8 <= maxWidth)
+                    return AnsiWidth.truncateMiddle(path, maxWidth - branchW) + branch;
+                if (maxWidth >= 14) {
+                    int pathBudget = Math.max(8, (maxWidth - 4) / 2);
+                    int branchBudget = Math.max(3, maxWidth - pathBudget - 3);
+                    String branchInner = branch.substring(2, branch.length() - 1);
+                    return AnsiWidth.truncateMiddle(path, pathBudget) + " ("
+                                                    + AnsiWidth.ellipsize(branchInner, branchBudget) + ")";
+                }
+            }
+            return AnsiWidth.truncateMiddle(cwd, maxWidth);
         }
     }
 

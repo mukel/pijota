@@ -70,8 +70,7 @@ final class PromptPresenter {
         String status = statusOverride.current();
 
         AnsiTheme theme = host.theme();
-        // Two-slot footer: cwd (+ session) on the left, model/usage/thinking on the right. Live turn activity
-        // moves to the focal live-tail row above the divider so the footer stays rock-steady when a turn starts.
+        // Two-slot footer: cwd (+ session) on the left, model/usage/thinking (+ live turn activity) on the right.
         var cwd = new StringBuilder(host.cwd() != null ? host.cwd() : "");
         String sessionName = host.sessionName();
         if (sessionName != null && !sessionName.isBlank())
@@ -90,6 +89,15 @@ final class PromptPresenter {
         double cost = host.sessionCost();
         if (cost >= 0.01)
             stats.append(theme.styled("statusText", TuiCopy.CHIP + String.format(Locale.ROOT, "$%.2f", cost)));
+        if (activity.isBusy()) {
+            stats.append(TuiCopy.GROUP).append(theme.styled("prompt", animation.frame()));
+            String phase = activity.phase();
+            if (phase != null && !phase.isBlank())
+                stats.append(theme.styled("statusText", TuiCopy.CHIP + phase));
+            long elapsed = activity.elapsedMillis();
+            if (elapsed >= 1000) // a running seconds counter so long turns visibly progress (not stuck)
+                stats.append(theme.styled("statusText", TuiCopy.CHIP + (elapsed / 1000) + "s"));
+        }
         // One list, so the count and the command can no longer disagree: what is offered is exactly what /undo will
         // find. The hint used to read off a counter the pending list had already been cleared out from under.
         var queued = queuedFollowUps.get();
@@ -99,38 +107,20 @@ final class PromptPresenter {
         else if (!activity.isBusy() && host.messageCount() == 0)
             stats.append(theme.styled("dim", TuiCopy.GROUP + TuiCopy.START_HINT));
 
-        String tail = host.liveStreamTail();
-        if (tail == null && activity.isBusy())
-            tail = busyActivityLine(theme);
-
         var decorated = snapshot.withCwd(cwd.toString()).withStatus(stats.toString()).withContextPct(tokenPct())
                                         .withPendingMessages(queued).withExtensionLines(mergedExtensionLines())
-                                        .withPromptState(promptState(snapshot, status)).withStreamTail(tail)
-                                        .withWarning(status);
+                                        .withPromptState(promptState(snapshot, status))
+                                        .withStreamTail(host.liveStreamTail()).withWarning(status);
         // Only into an empty box: the affordance shares the ghost slot with the editor's own suggestion, and the
         // editor's is the one that matters once there is something to complete.
         String affordance = dialogs.caretAffordance();
         boolean emptySingleLine = snapshot.lines().size() == 1 && snapshot.lines().get(0).isEmpty();
         if (affordance != null && snapshot.lines().stream().allMatch(String::isEmpty))
             return decorated.withSuggestion(affordance);
-        if (emptySingleLine && (snapshot.suggestion() == null || snapshot.suggestion().isEmpty())) {
-            if (activity.isBusy())
-                return decorated.withSuggestion("Steer turn…");
-            if (host.messageCount() == 0)
-                return decorated.withSuggestion("Ask anything…");
-        }
+        if (!activity.isBusy() && emptySingleLine && (snapshot.suggestion() == null || snapshot.suggestion().isEmpty())
+                                        && host.messageCount() == 0)
+            return decorated.withSuggestion("Ask anything…");
         return decorated;
-    }
-
-    private String busyActivityLine(AnsiTheme theme) {
-        var line = new StringBuilder(theme.styled("prompt", animation.frame()));
-        String phase = activity.phase();
-        if (phase != null && !phase.isBlank())
-            line.append(' ').append(theme.styled("statusText", phase));
-        long elapsed = activity.elapsedMillis();
-        if (elapsed >= 1000)
-            line.append(theme.styled("commandMeta", TuiCopy.CHIP + (elapsed / 1000) + "s"));
-        return line.toString();
     }
 
     /**

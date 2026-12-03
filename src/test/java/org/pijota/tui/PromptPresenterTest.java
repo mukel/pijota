@@ -196,18 +196,12 @@ class PromptPresenterTest {
     }
 
     @Test
-    void aRunningTurnMovesActivityAboveRuleAndKeepsFooterStatic() {
+    void aRunningTurnNamesItsPhaseInTheBarAndPassesHostStreamTail() {
         activity.begin("waiting for model");
-        var snap = decorate();
-        String tail = AnsiStripper.strip(snap.streamTail());
-        assertTrue(tail.contains("waiting for model"), tail);
-        assertFalse(statusBar().contains("waiting for model"), "footer stays static: " + statusBar());
-        assertEquals(PromptSnapshot.PromptState.BUSY, snap.promptState());
-    }
+        assertTrue(statusBar().contains("waiting for model"), statusBar());
+        assertNull(decorate().streamTail());
+        assertEquals(PromptSnapshot.PromptState.BUSY, decorate().promptState());
 
-    @Test
-    void hostLiveStreamTailTakesPrecedenceOverBusySpinner() {
-        activity.begin("waiting for model");
         liveTail = "$ mvn test";
         assertEquals("$ mvn test", decorate().streamTail());
     }
@@ -216,8 +210,7 @@ class PromptPresenterTest {
     @Test
     void onlyATurnWorthWaitingForIsTimed() {
         activity.begin("waiting for model");
-        String tail = AnsiStripper.strip(decorate().streamTail());
-        assertFalse(tail.matches(".*\\b0s\\b.*"), "an instant turn shows no counter: " + tail);
+        assertFalse(statusBar().matches(".*\\b0s\\b.*"), "an instant turn shows no counter: " + statusBar());
     }
 
     // ---- queued follow-ups and the start hint ---------------------------------------------------------------------
@@ -320,7 +313,6 @@ class PromptPresenterTest {
         messages = 2;
         assertNull(decorate().suggestion());
         activity.begin("waiting for model");
-        assertEquals("Steer turn…", decorate().suggestion());
-        assertNull(decorate("steer").suggestion());
+        assertNull(decorate().suggestion());
     }
 }
