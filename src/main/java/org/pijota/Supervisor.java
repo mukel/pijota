@@ -1,13 +1,16 @@
 package org.pijota;
 
+import org.pijota.util.Platform;
 import org.pijota.util.ProcessRunner;
 import org.pijota.util.SelfRespawn;
+import org.pijota.util.Util;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -32,6 +35,7 @@ final class Supervisor {
         List<String> command = initialWorkerCommand(originalArgs);
         boolean respawned = false; // is the current command a respawn (vs the initial launch)?
         boolean rolledBack = false; // auto-rollback is one-shot, to avoid a crash loop
+        String tty = ttySettings();
 
         while (true) {
             if (respawned)
@@ -47,6 +51,9 @@ final class Supervisor {
                 respawned = true;
                 continue;
             }
+
+            if (exitCode != 0)
+                restoreTerminal(tty);
 
             // No restart requested. If a freshly-respawned build crashed without ever signalling a healthy startup,
             // auto-roll-back to the previous build. A self-modification that compiles + tests but dies on boot must
@@ -77,6 +84,40 @@ final class Supervisor {
      */
     static void stopWorker() {
         ProcessRunner.killTree(worker);
+    }
+
+    /** The terminal's settings as {@code stty -g} prints them, or null off a terminal and on Windows. */
+    private static String ttySettings() {
+        if (Platform.isWindows() || !Util.stdoutIsTerminal())
+            return null;
+        try {
+            var stty = new ProcessBuilder("stty", "-g").redirectInput(new File("/dev/tty"))
+                                            .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            String settings = new String(stty.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+            return stty.waitFor() == 0 && !settings.isEmpty() ? settings : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Puts the terminal back after a worker that could not: killed outright, out of memory, crashed in native code. Its
+     * own shutdown hook restores the terminal on every exit a JVM sees; these it never sees, and the shell was left raw
+     * and in the Kitty keyboard protocol, where Ctrl+C and other shortcuts arrive as escape sequences it does not act
+     * on. Harmless after a worker that did restore it: the modes are reset, a Kitty pop with nothing pushed is ignored,
+     * and the settings are the ones the worker started from.
+     */
+    static void restoreTerminal(String ttySettings) {
+        if (ttySettings == null)
+            return;
+        // Kitty keyboard pop (KittyKeyboard.DISABLE), end sync, bracketed paste off, autowrap on, cursor, colours; then
+        // the frame from its caret row down, where a dead TUI leaves the cursor, so the shell's prompt does not land
+        // inside the rule and footer.
+        System.out.print("\033[<u\033[?2026l\033[?2004l\033[?7h\033[?25h\033[0m\r\033[J");
+        System.out.flush();
+        try {
+            new ProcessBuilder("stty", ttySettings).redirectInput(new File("/dev/tty")).start().waitFor();
+        } catch (Exception ignored) {}
     }
 
     /** Package-private so the -D propagation can be asserted; it has no other reason to be visible. */

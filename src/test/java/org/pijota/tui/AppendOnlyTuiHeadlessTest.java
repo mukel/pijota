@@ -422,4 +422,39 @@ class AppendOnlyTuiHeadlessTest {
             tui.close();
         }
     }
+
+    /**
+     * The Kitty keyboard protocol is a stack, so every push needs its pop. A Ctrl+Z then fg pushed twice (the SIGCONT
+     * repair and the resume) against one pop, and the entry left at exit kept the shell in the protocol: Ctrl+C and
+     * other shortcuts arrived as escape sequences it did not act on.
+     */
+    @Test
+    void aSuspendAndResumeLeavesTheKittyKeyboardStackAsItFoundIt() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(org.pijota.util.Platform.isWindows(), "SIGCONT is POSIX");
+        var out = new ByteArrayOutputStream();
+        var rawCalls = new AtomicInteger();
+        var terminal = countingRawMode(TerminalBuilder.builder().streams(new ByteArrayInputStream(new byte[0]), out)
+                                        .dumb(true).build(), rawCalls);
+        var ts = TestSession.in(tempDir).build();
+        var tui = tui(ts, terminal);
+        try {
+            var startup = AppendOnlyTui.class.getDeclaredMethod("assertTerminalModes");
+            startup.setAccessible(true);
+            startup.invoke(tui); // what start() does: raw mode, and our Kitty entry pushed
+            tui.installSigcontHandler();
+
+            tui.suspendTui();
+            int before = rawCalls.get();
+            sun.misc.Signal.raise(new sun.misc.Signal("CONT"));
+            Await.until(() -> rawCalls.get() > before, Duration.ofSeconds(5), "fg's SIGCONT repairs the modes");
+            tui.resumeTui();
+        } finally {
+            tui.close();
+        }
+        String written = out.toString(java.nio.charset.StandardCharsets.UTF_8);
+        int pushes = written.split(java.util.regex.Pattern.quote(KittyKeyboard.ENABLE), -1).length - 1;
+        int pops = written.split(java.util.regex.Pattern.quote(KittyKeyboard.DISABLE), -1).length - 1;
+        assertEquals(2, pushes, "startup, then once after fg");
+        assertEquals(pushes, pops, "every push popped, so the shell gets the stack back as it was");
+    }
 }

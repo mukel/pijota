@@ -95,6 +95,13 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final AtomicBoolean closed = new AtomicBoolean(false);
     private final CountDownLatch shutdownLatch = new CountDownLatch(1);
+    /**
+     * Open until {@link #close} has finished. Double Ctrl+C closes from the input thread, and the latch above lets the
+     * main thread return and exit at once; the shutdown hook's close then returned on the spot (already closed) and the
+     * JVM halted mid-teardown, leaving the frame on screen and the shell in pijota's modes. Callers after the first now
+     * wait for it.
+     */
+    private final CountDownLatch closeDone = new CountDownLatch(1);
     private final ExecutorService agentExecutor = Executors
                                     .newSingleThreadExecutor(Thread.ofPlatform().name("pijota-tui-agent").factory());
     private volatile Future<?> authTask; // in-flight OAuth login, cancellable via Esc/Ctrl+C
@@ -337,11 +344,15 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
      * ms on the path to the prompt when the terminal doesn't answer; pijota measures widths itself (AnsiWidth,
      * wcwidth-based) and uses JLine only for raw key I/O, so its grapheme setting is irrelevant to rendering. (2) A
      * {@code dumb} (no-color) terminal can't render ANSI, so drop the theme to plain rather than spray escape codes as
-     * garbage, mirroring the {@code NO_COLOR} behaviour.
+     * garbage, mirroring the {@code NO_COLOR} behaviour. (3) The provider is named per OS. Unix keeps {@code exec}
+     * (stty), which every release has shipped on; the Windows console has no stty, and with nothing else to offer JLine
+     * refused to build a terminal, so {@code pj} could not start there. Windows gets {@code jni}, and only Windows:
+     * JLine asks every enabled provider whether stdin is a terminal, and on Unix that alone loaded the native library
+     * and printed the JDK's restricted-method warning at every start.
      */
     private static Terminal systemTerminal(AnsiTheme theme) throws IOException {
         Terminal terminal = TerminalBuilder.builder().dumb(false).jna(false).jansi(false).graphemeCluster(false)
-                                        .build();
+                                        .jni(Platform.isWindows()).ffm(false).exec(!Platform.isWindows()).build();
         if (theme.enabled && isNoColorTerminal(terminal.getType()))
             theme.enabled = false;
         return terminal;
@@ -971,37 +982,59 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     @Override
     public void close() {
-        if (!closed.compareAndSet(false, true))
+        if (!closed.compareAndSet(false, true)) {
+            awaitClose();
             return;
-        running.set(false);
-        shutdownLatch.countDown();
-        if (inputThread != null && inputThread != Thread.currentThread())
-            inputThread.interrupt();
-        shellCommands.interruptThread();
-        agentExecutor.shutdownNow();
-        animator.shutdownNow();
-        session.extensionRegistry().cleanup();
-        if (jobRegistry != null)
-            jobRegistry.killAll(); // backgrounded ≠ daemonized; backstop for when the jobs extension is disabled
-        // Tear down any remote channel on EVERY exit, not just "/remote-control → stop": otherwise a foreground
-        // tunnel child (cloudflared / tailscale serve) outlives the TUI, still proxying to a dead socket.
-        remoteControl.stop(); // a no-op when nothing is running; the field is final and set in the constructor
-        if (SelfRespawn.isRespawnInProgress())
-            return;
-        try {
-            terminalUi.close();
-        } catch (Exception ignored) {}
-        restoreTerminalState();
-        SlashCommandTool.setQuestionHandler(null);
-        try {
-            terminal.close();
-        } catch (Exception | IOError ignored) {}
-        for (Path p : pastedImageFiles) {
-            try {
-                Files.deleteIfExists(p);
-            } catch (IOException ignored) {}
         }
-        pastedImageFiles.clear();
+        try {
+            running.set(false);
+            shutdownLatch.countDown();
+            if (inputThread != null && inputThread != Thread.currentThread())
+                inputThread.interrupt();
+            shellCommands.interruptThread();
+            agentExecutor.shutdownNow();
+            animator.shutdownNow();
+            // The terminal before the teardown below, which can be slow or never finish (an MCP server that ignores its
+            // shutdown, a job's grace period, a tunnel). Restored last, it was not restored at all whenever that
+            // happened:
+            // the user killed pj and the shell was left raw and in the Kitty keyboard protocol, Ctrl+C included.
+            boolean respawning = SelfRespawn.isRespawnInProgress();
+            if (!respawning) {
+                try {
+                    terminalUi.close();
+                } catch (Exception ignored) {}
+                restoreTerminalState();
+            }
+            session.extensionRegistry().cleanup();
+            if (jobRegistry != null)
+                jobRegistry.killAll(); // backgrounded ≠ daemonized; backstop for when the jobs extension is disabled
+            // Tear down any remote channel on EVERY exit, not just "/remote-control → stop": otherwise a foreground
+            // tunnel child (cloudflared / tailscale serve) outlives the TUI, still proxying to a dead socket.
+            remoteControl.stop(); // a no-op when nothing is running; the field is final and set in the constructor
+            if (respawning)
+                return;
+            SlashCommandTool.setQuestionHandler(null);
+            try {
+                terminal.close();
+            } catch (Exception | IOError ignored) {}
+            for (Path p : pastedImageFiles) {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException ignored) {}
+            }
+            pastedImageFiles.clear();
+        } finally {
+            closeDone.countDown();
+        }
+    }
+
+    /** Waits for a close already under way, bounded: a teardown that hangs must not hold the JVM's exit forever. */
+    private void awaitClose() {
+        try {
+            closeDone.await(3, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private void restoreTerminalState() {
@@ -1012,7 +1045,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             // show cursor (?25h), reset colors (0m).
             // Pop the Kitty keyboard mode first: once it is off, a late key release cannot arrive as a CSI-u
             // sequence that the shell would print as literal text.
-            terminal.writer().print(KittyKeyboard.DISABLE + "\033[?2026l\033[?2004l\033[?7h\033[?25h\033[0m");
+            terminal.writer().print(kittyPop() + "\033[?2026l\033[?2004l\033[?7h\033[?25h\033[0m");
             terminal.writer().flush();
         } catch (Exception ignored) {}
         try {
@@ -1346,6 +1379,22 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     // subprocess launch) only toggle the terminal on the outermost transition.
     private volatile int suspendDepth = 0;
 
+    /**
+     * Whether our entry is on the terminal's Kitty keyboard stack. The protocol is a stack, so a push is not
+     * idempotent: a Ctrl+Z then fg pushed twice (the SIGCONT repair and the resume) against one pop, and the entry left
+     * over at exit kept the shell in the protocol, where Ctrl+C and other shortcuts arrive as escape sequences it does
+     * not act on. Pushed once, popped once.
+     */
+    private final AtomicBoolean kittyPushed = new AtomicBoolean();
+
+    private String kittyPush() {
+        return kittyPushed.compareAndSet(false, true) ? KittyKeyboard.ENABLE : "";
+    }
+
+    private String kittyPop() {
+        return kittyPushed.compareAndSet(true, false) ? KittyKeyboard.DISABLE : "";
+    }
+
     public void suspendTui() {
         suspendTui(true);
     }
@@ -1364,7 +1413,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         // Hand a clean terminal to the suspended program / shell-out: end sync (?2026l) + restore autowrap (?7h, which
         // the render loop turns off while drawing) + show cursor + reset colors. resumeTui re-enters raw mode and the
         // next frame re-manages these, so nothing here needs undoing on resume.
-        String kitty = KittyKeyboard.DISABLE; // hand the shell-out a terminal it understands
+        String kitty = kittyPop(); // hand the shell-out a terminal it understands
         terminal.writer().print(freshLine
                                         ? kitty + "\033[?2026l\033[?7h\033[?25h\033[0m\r\n"
                                         : kitty + "\033[?2026l\033[?7h\033[?25h\033[0m");
@@ -1406,7 +1455,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             if (originalAttributes == null)
                 originalAttributes = attrs;
             // suspendTui popped the Kitty flags; the shell may also have toggled bracketed paste. Put both back.
-            terminal.writer().print(KittyKeyboard.ENABLE + "\033[?2004h");
+            terminal.writer().print(kittyPush() + "\033[?2004h");
             terminal.writer().flush();
         } catch (Exception ignored) {}
     }

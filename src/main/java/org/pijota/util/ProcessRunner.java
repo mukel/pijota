@@ -61,7 +61,15 @@ public final class ProcessRunner {
     private static final Map<Long, TrackedProcess> LIVE = new ConcurrentHashMap<>();
 
     static {
-        Runtime.getRuntime().addShutdownHook(new Thread(ProcessRunner::killLiveChildren, "pijota-children-shutdown"));
+        try {
+            Runtime.getRuntime().addShutdownHook(
+                                            new Thread(ProcessRunner::killLiveChildren, "pijota-children-shutdown"));
+        } catch (IllegalStateException shuttingDown) {
+            // First loaded by another shutdown hook (the supervisor's, stopping its worker): the JVM is already
+            // exiting,
+            // and nothing started from here on outlives it. Throwing made the class unloadable, and the
+            // ExceptionInInitializerError was printed across the screen pj had just left.
+        }
     }
 
     /**
