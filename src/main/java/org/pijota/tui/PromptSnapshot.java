@@ -5,7 +5,7 @@ import java.util.List;
 record PromptSnapshot(List<String> lines, int cursorRow, int cursorCol, List<CompletionItem> completions,
                                 int selectedCompletion, String cwd, int contextPct, String status, String statusRight,
                                 String warning, List<String> pendingMessages, List<String> extensionLines,
-                                PromptState promptState, String suggestion, String streamTail, String hint) {
+                                PromptState promptState, String suggestion, String streamTail, String borderSlot) {
     /**
      * What posture the input box is in. Two readers derive from it, {@code caretGlyph} and {@code promptPrefixSlot}, so
      * a state added here has to be given to both: one is a switch the compiler checks, the other an if-chain it does
@@ -30,67 +30,67 @@ record PromptSnapshot(List<String> lines, int cursorRow, int cursorCol, List<Com
 
     public PromptSnapshot withCwd(String cwd) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     public PromptSnapshot withContextPct(int contextPct) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     public PromptSnapshot withStatus(String status) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     /** Right-aligned cluster of the status row (provider/model · thinking). */
     public PromptSnapshot withStatusRight(String statusRight) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     public PromptSnapshot withWarning(String warning) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     public PromptSnapshot withPendingMessages(List<String> pendingMessages) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     public PromptSnapshot withExtensionLines(List<String> extensionLines) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     public PromptSnapshot withPromptState(PromptState promptState) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     public PromptSnapshot withSuggestion(String suggestion) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     /** The model's in-progress line, previewed live below the scrollback and above the prompt separator. */
     public PromptSnapshot withStreamTail(String streamTail) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
-    /** Optional footer hint row (trimmed cleanly with {@link TuiCopy#fit} on narrow screens). */
-    public PromptSnapshot withHint(String hint) {
+    /** Optional accent slot tinting the top and bottom prompt rules (e.g. active thinking level). */
+    public PromptSnapshot withBorderSlot(String borderSlot) {
         return copy(cwd, contextPct, status, statusRight, warning, pendingMessages, extensionLines, promptState,
-                                        suggestion, streamTail, hint);
+                                        suggestion, streamTail, borderSlot);
     }
 
     private PromptSnapshot copy(String cwd, int contextPct, String status, String statusRight, String warning,
                                     List<String> pendingMessages, List<String> extensionLines, PromptState promptState,
-                                    String suggestion, String streamTail, String hint) {
+                                    String suggestion, String streamTail, String borderSlot) {
         return new PromptSnapshot(lines, cursorRow, cursorCol, completions, selectedCompletion, cwd, contextPct, status,
                                         statusRight, warning, pendingMessages, extensionLines, promptState, suggestion,
-                                        streamTail, hint);
+                                        streamTail, borderSlot);
     }
 }

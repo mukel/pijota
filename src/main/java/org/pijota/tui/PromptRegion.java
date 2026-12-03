@@ -31,11 +31,18 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
     Body compose(int width, AnsiTheme theme, PromptSnapshot ctx);
 
     /**
-     * Colour of the prompt frame rules. Only genuinely input-relevant states restyle the frame; a running model must
-     * not (the input stays a live follow-up box), so BUSY looks the same as IDLE. Red on error, soft-grey otherwise.
+     * Colour of the prompt frame rules. Errors win, then bash mode, then the active thinking level's accent slot;
+     * otherwise the rules stay quiet grey.
      */
     static String ruleSlot(PromptSnapshot ctx) {
-        return ctx.promptState() == PromptSnapshot.PromptState.ERROR ? "toolError" : "hr";
+        if (ctx.promptState() == PromptSnapshot.PromptState.ERROR)
+            return "toolError";
+        String first = ctx.lines().isEmpty() ? "" : ctx.lines().get(0);
+        if (first.startsWith("!"))
+            return "bashMode";
+        if (ctx.borderSlot() != null && !ctx.borderSlot().isEmpty())
+            return ctx.borderSlot();
+        return "hr";
     }
 
     /**
@@ -271,9 +278,6 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
             } else if (hasRight) {
                 rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.statusRight(), width));
             }
-
-            if (hasText(ctx.hint()))
-                rows.add(theme.styled("dim", TuiCopy.fit(ctx.hint(), maxCols)));
 
             // Wrapped, like the status line directly above, and flush-left so the entire footer stack shares column 0.
             if (hasText(ctx.warning()))

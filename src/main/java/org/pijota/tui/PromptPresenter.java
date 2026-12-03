@@ -106,22 +106,18 @@ final class PromptPresenter {
         String statusRight = theme.styled("commandMeta", modelLabel(host.provider(), host.model()))
                                         + theme.styled("commandMeta", TuiCopy.CHIP)
                                         + theme.styled(thinking.themeSlot(), thinking.label());
-        String hint = queued.isEmpty() && !activity.isBusy() && host.messageCount() == 0 ? TuiCopy.START_HINT : null;
 
         var decorated = snapshot.withCwd(cwd.toString()).withStatus(stats.toString()).withStatusRight(statusRight)
                                         .withContextPct(tokenPct()).withPendingMessages(queued)
                                         .withExtensionLines(mergedExtensionLines())
                                         .withPromptState(promptState(snapshot, status))
-                                        .withStreamTail(host.liveStreamTail()).withWarning(status).withHint(hint);
+                                        .withStreamTail(host.liveStreamTail()).withWarning(status)
+                                        .withBorderSlot(thinking == ThinkingLevel.OFF ? null : thinking.themeSlot());
         // Only into an empty box: the affordance shares the ghost slot with the editor's own suggestion, and the
         // editor's is the one that matters once there is something to complete.
         String affordance = dialogs.caretAffordance();
-        boolean emptySingleLine = snapshot.lines().size() == 1 && snapshot.lines().get(0).isEmpty();
         if (affordance != null && snapshot.lines().stream().allMatch(String::isEmpty))
             return decorated.withSuggestion(affordance);
-        if (!activity.isBusy() && emptySingleLine && (snapshot.suggestion() == null || snapshot.suggestion().isEmpty())
-                                        && host.messageCount() == 0)
-            return decorated.withSuggestion("Ask anything…");
         return decorated;
     }
 

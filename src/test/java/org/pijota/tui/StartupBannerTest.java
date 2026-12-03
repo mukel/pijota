@@ -54,14 +54,22 @@ class StartupBannerTest {
     }
 
     @Test
-    void bannerOmitsModelAlreadyShownInFooterAndUsesHairlineRecentSessions(@TempDir Path tempDir) throws Exception {
+    void bannerHasCompactShortcutStripNoModelRepeatAndCleanRecentSessions(@TempDir Path tempDir) throws Exception {
         Path session = tempDir.resolve("s1.jsonl");
         Files.writeString(session, "{\"type\":\"message\",\"role\":\"user\",\"content\":\"fix the bug\"}\n");
 
-        var rendered = StartupBanner.lines(AnsiTheme.dark(), "0.2.3", "anthropic", "claude-opus-5-5", false, 80,
-                                        () -> List.of(session)).stream().map(AnsiStripper::strip).toList();
+        var theme = AnsiTheme.dark();
+        var raw = StartupBanner.lines(theme, "0.2.3", "anthropic", "claude-opus-5-5", false, 80,
+                                        () -> List.of(session));
+        var rendered = raw.stream().map(AnsiStripper::strip).toList();
         assertEquals("pijota 0.2.3", rendered.get(0));
+        assertTrue(rendered.get(1).contains("interrupt") && rendered.get(1).contains("/ commands"),
+                                        rendered.toString());
+        assertTrue(AnsiWidth.visibleWidth(rendered.get(1)) <= 79, rendered.get(1));
         assertTrue(rendered.stream().noneMatch(l -> l.contains("claude-opus-5-5")), rendered.toString());
-        assertTrue(rendered.stream().anyMatch(l -> l.startsWith("recent sessions ─")), rendered.toString());
+        assertTrue(rendered.contains("recent sessions"), "clean label without heavy rule: " + rendered);
+        String sessionRow = raw.get(raw.size() - 1);
+        assertTrue(sessionRow.contains(theme.styled("text", "  fix the bug")), sessionRow);
+        assertTrue(sessionRow.contains(theme.style("dim")), sessionRow);
     }
 }

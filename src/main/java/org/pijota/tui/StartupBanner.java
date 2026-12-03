@@ -24,6 +24,9 @@ final class StartupBanner {
     /** Columns a session title keeps whatever else wants room; below this a title says nothing at all. */
     private static final int MIN_TITLE = 8;
 
+    private static final String[][] STARTUP_HINTS = {{"Esc", "interrupt"}, {"Ctrl+C", "clear/exit"}, {"/", "commands"},
+            {"!", "bash"}, {"Ctrl+P", "palette"}, {"Shift+Tab", "thinking"}};
+
     private StartupBanner() {}
 
     /**
@@ -41,16 +44,17 @@ final class StartupBanner {
             return List.of(wordmark(theme) + theme.styled("bannerMeta", " " + version));
         }
         var lines = new ArrayList<String>();
-        // Model identity lives on row 2 of the persistent footer, so the launch banner stays quiet with just the
-        // wordmark, version, and optional recent sessions.
+        // Model identity lives on row 2 of the persistent footer, so the launch header stays compact: wordmark +
+        // version above a single two-tone shortcut strip that scrolls away with history.
         lines.add(wordmark(theme) + theme.styled("bannerMeta", " " + version));
+        lines.add(hintLine(theme, width));
 
         // recent sessions
         try {
             var items = SessionItem.fromPaths(resumableSessions.get(), 3);
             if (!items.isEmpty()) {
                 lines.add("");
-                lines.add(PromptRegion.sectionHeader(theme, width, "recent sessions", ""));
+                lines.add(theme.styled("toolLabel", "recent sessions"));
                 // The row is GROUP + title + GROUP + meta, so the two separators cost 4 columns and the title is
                 // promised MIN_TITLE of what remains. The meta is built to that budget rather than measured after
                 // the fact: it used to be built at full length and only the title was cut to fit, so once the meta
@@ -64,15 +68,38 @@ final class StartupBanner {
                 // Columns, not characters: a CJK title cut to N characters is 2N columns wide, and the row wrapped.
                 var titles = items.stream().map(it -> AnsiWidth.ellipsize(it.description(), titleRoom)).toList();
                 int titleColumn = titles.stream().mapToInt(AnsiWidth::visibleWidth).max().orElse(0);
-                // The title carries the emphasis and the age gives way, which was the wrong way round: statusText is
-                // dimmed and commandMeta is not, so the eye landed on "1h ago" rather than on which session it was.
+                // Titles carry crisp primary contrast while metadata drops to dim so the eye scans names first.
                 for (int i = 0; i < titles.size(); i++)
-                    lines.add(theme.styled("commandMeta",
-                                                    TuiCopy.GROUP + AppendOnlyTui.padRight(titles.get(i), titleColumn))
-                                                    + TuiCopy.GROUP + theme.styled("statusText", metas.get(i)));
+                    lines.add(theme.styled("text", TuiCopy.GROUP + AppendOnlyTui.padRight(titles.get(i), titleColumn))
+                                                    + TuiCopy.GROUP + theme.styled("dim", metas.get(i)));
             }
         } catch (Exception ignored) {}
         return lines;
+    }
+
+    /** Two-tone shortcut strip fitted cleanly inside {@code width - 1} columns by dropping trailing items. */
+    static String hintLine(AnsiTheme theme, int width) {
+        int maxCols = Math.max(1, width - 1);
+        var plain = new StringBuilder();
+        var styled = new StringBuilder();
+        String sep = TuiCopy.CHIP;
+        String styledSep = theme.styled("dim", sep);
+        for (var pair : STARTUP_HINTS) {
+            String itemPlain = Keys.label(pair[0]) + " " + pair[1];
+            int added = (plain.isEmpty() ? 0 : AnsiWidth.visibleWidth(sep)) + AnsiWidth.visibleWidth(itemPlain);
+            if (!plain.isEmpty() && AnsiWidth.visibleWidth(plain.toString()) + added > maxCols)
+                break;
+            if (!plain.isEmpty()) {
+                plain.append(sep);
+                styled.append(styledSep);
+            }
+            plain.append(itemPlain);
+            styled.append(theme.styled("dim", Keys.label(pair[0]))).append(' ')
+                                            .append(theme.styled("commandMeta", pair[1]));
+        }
+        if (AnsiWidth.visibleWidth(plain.toString()) > maxCols)
+            return theme.styled("dim", AnsiWidth.truncateVisual(plain.toString(), maxCols));
+        return styled.toString();
     }
 
     /**

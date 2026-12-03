@@ -230,23 +230,13 @@ class PromptPresenterTest {
     }
 
     @Test
-    void theStartHintAppearsOnlyOnAnEmptyConversation() {
-        messages = 0;
-        var empty = decorate();
-        assertTrue(empty.hint() != null && empty.hint().contains("/help"),
-                                        "a fresh session says where to start: " + empty.hint());
-        assertFalse(statusBar().contains("/help"), "hint stays off the main status row: " + statusBar());
-        messages = 1;
-        assertNull(decorate().hint(), "and stops once there is a conversation");
-    }
-
-    /** A queued message outranks the hint: it is news, and the hint is for someone who has not started. */
-    @Test
-    void aQueuedMessageTakesTheHintsPlaceRatherThanCrowdingIt() {
-        messages = 0;
-        queuedFollowUps.add("later");
-        assertTrue(statusBar().contains("queued 1"), statusBar());
-        assertNull(decorate().hint(), "both at once would be two things competing");
+    void borderSlotTracksActiveThinkingLevelAndDropsOnOff() {
+        level = ThinkingLevel.OFF;
+        assertNull(decorate().borderSlot());
+        level = ThinkingLevel.MEDIUM;
+        assertEquals(ThinkingLevel.MEDIUM.themeSlot(), decorate().borderSlot());
+        level = ThinkingLevel.HIGH;
+        assertEquals(ThinkingLevel.HIGH.themeSlot(), decorate().borderSlot());
     }
 
     // ---- the workspace line and prompt state ----------------------------------------------------------------------
@@ -312,16 +302,12 @@ class PromptPresenterTest {
     }
 
     @Test
-    void emptySessionShowsCalmPlaceholderThatYieldsToTypingOrHistory() {
+    void emptyPromptStaysCleanUnlessDialogOrHistorySuggestsText() {
         messages = 0;
-        assertEquals("Ask anything…", decorate().suggestion());
+        assertNull(decorate().suggestion());
         assertNull(decorate("hello").suggestion());
         assertEquals("prior prompt", presenter().decorate(
                                         new PromptSnapshot(List.of(""), 0, 0, List.of()).withSuggestion("prior prompt"))
                                         .suggestion());
-        messages = 2;
-        assertNull(decorate().suggestion());
-        activity.begin("waiting for model");
-        assertNull(decorate().suggestion());
     }
 }

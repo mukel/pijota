@@ -185,13 +185,12 @@ class PromptRegionTest {
         for (String row : narrow)
             assertTrue(AnsiWidth.visibleWidth(row) <= 16, "narrow row exceeds width 16: " + row);
 
-        var withHint = snapshot.withHint(TuiCopy.START_HINT);
-        var hinted = region.compose(80, THEME, withHint).rows();
-        assertEquals(3, hinted.size(), "2-line status bar + 1 fitted hint row: " + hinted);
-        assertTrue(AnsiStripper.strip(hinted.get(2)).contains("/help"));
-        var narrowHint = region.compose(40, THEME, withHint).rows();
-        assertEquals(3, narrowHint.size());
-        assertTrue(AnsiWidth.visibleWidth(narrowHint.get(2)) <= 39, "hint drops whole chips cleanly");
+        assertEquals("hr", PromptRegion.ruleSlot(snapshot));
+        assertEquals("thinkingMedium", PromptRegion.ruleSlot(snapshot.withBorderSlot("thinkingMedium")));
+        var bashSnapshot = new PromptSnapshot(List.of("!ls"), 0, 3, List.of()).withBorderSlot("thinkingMedium");
+        assertEquals("bashMode", PromptRegion.ruleSlot(bashSnapshot));
+        assertEquals("toolError", PromptRegion
+                                        .ruleSlot(bashSnapshot.withPromptState(PromptSnapshot.PromptState.ERROR)));
 
         var split = snapshot.withStatus("4.27K/1M (0%)").withStatusRight("deepseek/flash · medium").withWarning("warn")
                                         .withExtensionLines(List.of("🔒 untrusted"));
