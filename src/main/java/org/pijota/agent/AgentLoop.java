@@ -864,8 +864,13 @@ public final class AgentLoop implements AgentContext {
 
     /** A typed message joins the history, and is said to be sent: until now it could be withdrawn or dropped. */
     private void sendTyped(String typed) {
-        addUserMessage(new Message.User(extensionRegistry != null ? extensionRegistry.filterInput(typed) : typed));
+        addQueued(typed);
         fireEvent(new AgentEvent.FollowUpSent(typed));
+    }
+
+    /** Queued text as a user message, through the input handlers a prompt goes through. */
+    private void addQueued(String text) {
+        addUserMessage(new Message.User(extensionRegistry != null ? extensionRegistry.filterInput(text) : text));
     }
 
     /**
@@ -875,9 +880,7 @@ public final class AgentLoop implements AgentContext {
      */
     private List<String> drainAndProcess(List<String> list) {
         var drained = drain(list);
-        for (String msg : drained) {
-            addUserMessage(new Message.User(extensionRegistry != null ? extensionRegistry.filterInput(msg) : msg));
-        }
+        drained.forEach(this::addQueued);
         return drained;
     }
 

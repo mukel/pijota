@@ -113,14 +113,6 @@ final class AcpMessages {
         return state;
     }
 
-    /** A {@code current_mode_update} notifying the client the agent switched modes. */
-    static ObjectNode currentModeUpdate(String currentModeId) {
-        ObjectNode update = Util.MAPPER.createObjectNode();
-        update.put("sessionUpdate", "current_mode_update");
-        update.put("currentModeId", currentModeId);
-        return update;
-    }
-
     /** A {@code usage_update}: tokens currently in context ({@code used}) and the context window ({@code size}). */
     static ObjectNode usageUpdate(long used, long size) {
         ObjectNode update = Util.MAPPER.createObjectNode();

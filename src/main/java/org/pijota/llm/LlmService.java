@@ -578,16 +578,6 @@ public final class LlmService implements LlmClient {
         return lastResolvedKey;
     }
 
-    public void setModelName(String name) {
-        String old = this.modelName;
-        var providerModel = ModelRegistry.resolveProviderModel(this.providerName, name, null);
-        this.providerName = providerModel.provider();
-        this.modelName = providerModel.model();
-        modelCache.clear();
-        if (modelChangeCallback != null && !this.modelName.equals(old))
-            modelChangeCallback.accept(old, this.modelName);
-    }
-
     public void setModelChangeCallback(BiConsumer<String, String> callback) {
         this.modelChangeCallback = callback;
     }

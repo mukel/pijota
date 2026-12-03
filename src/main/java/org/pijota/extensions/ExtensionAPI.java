@@ -23,7 +23,7 @@ public interface ExtensionAPI {
 
     /**
      * Subscribe to observe-only lifecycle/turn/message/tool events. For events that <em>decide</em> an outcome, use the
-     * dedicated hooks: {@link #onToolCall}, {@link #onUserBash}, {@link #onBashToolCall}, {@link #onInput}.
+     * dedicated hooks: {@link #onToolCall}, {@link #onUserBash}, {@link #onInput}.
      */
     <E extends ExtensionEvent> ExtensionAPI on(Class<E> eventType, Consumer<E> handler);
 
@@ -40,9 +40,6 @@ public interface ExtensionAPI {
 
     /** Decides whether a user-initiated bash command may run. */
     ExtensionAPI onUserBash(Function<ExtensionEvent.UserBash, ExtensionResult.UserBashResult> handler);
-
-    /** Decides whether an LLM-initiated bash tool call may run. */
-    ExtensionAPI onBashToolCall(Function<ExtensionEvent.BashToolCall, ExtensionResult.BashToolCallResult> handler);
 
     /** Transforms or consumes raw user input before it is handled. */
     ExtensionAPI onInput(Function<String, ExtensionResult.InputResult> handler);
@@ -68,8 +65,6 @@ public interface ExtensionAPI {
     void registerExceptionHandler(ExceptionHandler handler);
 
     void registerSystemPrompt(Supplier<String> prompt);
-
-    void registerThinkingHeaderText(Supplier<String> text);
 
     // ---- message injection ----
 

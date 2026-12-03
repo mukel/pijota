@@ -40,9 +40,6 @@ record GoalState(String objective, Status status, long tokenBudget, String compl
     record Limits(long tokenBudget, int maxIterations, long maxTimeMs) {
         static final Limits NONE = new Limits(0, 0, 0);
 
-        static Limits ofTokens(long tokenBudget) {
-            return new Limits(tokenBudget, 0, 0);
-        }
     }
 
     static GoalState start(String objective, String completionCriterion, boolean continueOnIdle, Limits limits,

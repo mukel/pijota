@@ -104,14 +104,12 @@ class ExtensionRegistryTest {
             api.on(ExtensionEvent.BeforeProviderRequest.class, ignored -> events.add("before_provider_request"));
             api.on(ExtensionEvent.ModelSelect.class, ignored -> events.add("model_select"));
             api.onUserBash(ignored -> ExtensionResult.UserBashResult.allow());
-            api.onBashToolCall(ignored -> ExtensionResult.BashToolCallResult.allow());
             api.onInput(text -> new ExtensionResult.InputResult(text, false));
             api.on(ExtensionEvent.SessionBeforeCompact.class, ignored -> events.add("session_before_compact"));
             api.on(ExtensionEvent.SessionCompact.class, ignored -> events.add("session_compact"));
             api.registerStatusLines(() -> List.of("status-" + name));
             api.registerFooterLines(() -> List.of("footer-" + name));
             api.registerSystemPrompt(() -> "prompt-" + name);
-            api.registerThinkingHeaderText(() -> "thinking-" + name);
         }
 
         @Override
@@ -148,7 +146,6 @@ class ExtensionRegistryTest {
         public void init(ExtensionAPI api) {
             api.onToolCall(tc -> "bash".equals(tc.toolName()) ? new ExtensionResult.Block("blocked") : null);
             api.onUserBash(ignored -> ExtensionResult.UserBashResult.block("no"));
-            api.onBashToolCall(ignored -> ExtensionResult.BashToolCallResult.block("no"));
             api.onInput(text -> new ExtensionResult.InputResult(text.toUpperCase(), true));
             api.registerMessageRenderer(msg -> new ExtensionResult.MessageRender(List.of("rendered")));
         }
@@ -451,21 +448,6 @@ class ExtensionRegistryTest {
         assertEquals("no", result.reason());
     }
 
-    @Test
-    void fireBashToolCallAllowsByDefault() {
-        var reg = registry(new FakeAgentContext(), new FakeUiContext());
-        var result = reg.fireBashToolCall("id", "ls", "/tmp", 60);
-        assertFalse(result.blocked());
-    }
-
-    @Test
-    void fireBashToolCallBlockedByExtension() {
-        var reg = registry(new FakeAgentContext(), new FakeUiContext());
-        reg.register(new BlockingExtension());
-        var result = reg.fireBashToolCall("id", "ls", "/tmp", 60);
-        assertTrue(result.blocked());
-    }
-
     // ---- input filtering ----
 
     @Test
@@ -555,21 +537,6 @@ class ExtensionRegistryTest {
         assertTrue(lines.contains("status-x"));
         assertTrue(lines.contains("footer-x"));
         assertTrue(lines.contains("value"));
-    }
-
-    @Test
-    void thinkingHeaderTextReturnsFirstNonBlank() {
-        var ext = new CapturingExtension("x");
-        var reg = new ExtensionRegistry();
-        reg.register(ext);
-        assertEquals("thinking-x", reg.thinkingHeaderText());
-    }
-
-    @Test
-    void thinkingHeaderTextReturnsNullWhenBlank() {
-        var reg = new ExtensionRegistry();
-        reg.register(simple("blank", api -> api.registerThinkingHeaderText(() -> "  ")));
-        assertNull(reg.thinkingHeaderText());
     }
 
     @Test
@@ -670,7 +637,6 @@ class ExtensionRegistryTest {
             api.registerStatusLines(null);
             api.registerFooterLines(null);
             api.registerSystemPrompt(null);
-            api.registerThinkingHeaderText(null);
             api.registerSkills(null);
         });
         assertTrue(reg.statusLines().isEmpty());

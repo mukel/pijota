@@ -105,10 +105,6 @@ public final class ToolRegistry {
                                         && (!ToolSearchTool.NAME.equals(t.name()) || hasDeferred)).toList();
     }
 
-    public synchronized List<Tool.ToolInfo> registeredToolInfo() {
-        return registeredTools().stream().map(t -> new Tool.ToolInfo(t.name(), t.description())).toList();
-    }
-
     public synchronized List<Tool.ToolInfo> availableToolInfo() {
         return availableTools().stream().map(t -> new Tool.ToolInfo(t.name(), t.description())).toList();
     }
@@ -244,13 +240,6 @@ public final class ToolRegistry {
         if (value instanceof Boolean b)
             return "boolean " + b;
         return value.getClass().getSimpleName();
-    }
-
-    /**
-     * Invalidates the cached provider-facing tool manifest. Call when a registered tool's metadata changes in place.
-     */
-    public synchronized void invalidateManifestSnapshot() {
-        cachedManifestSnapshot = null;
     }
 
     synchronized ToolManifest.Snapshot cachedManifestSnapshot() {

@@ -165,14 +165,6 @@ class LlmServiceTest {
     }
 
     @Test
-    void setModelNameUpdatesModelAndClearsCache() {
-        var fake = new FakeModel().withContent("hi");
-        var service = serviceWithFake(fake, "anthropic", "claude-opus-4-5-20251101");
-        service.setModelName("claude-sonnet-4-5-20250929");
-        assertEquals("claude-sonnet-4-5-20250929", service.model());
-    }
-
-    @Test
     void setProviderAndModelUpdatesProvider() {
         var service = serviceWithFake(new FakeModel());
         service.setProviderAndModel("anthropic", "claude-opus-4-5-20251101", "new-key");
@@ -478,7 +470,7 @@ class LlmServiceTest {
         var service = serviceWithFake(fake, "anthropic", "claude-opus-4-5-20251101");
         var calls = new AtomicInteger();
         service.setModelChangeCallback((ignoredOld, ignoredNew) -> calls.incrementAndGet());
-        service.setModelName("claude-sonnet-4-5-20250929");
+        service.setProviderAndModel("anthropic", "claude-sonnet-4-5-20250929", null);
         assertEquals(1, calls.get());
     }
 
@@ -488,7 +480,7 @@ class LlmServiceTest {
         var service = serviceWithFake(fake, "anthropic", "claude-opus-4-5-20251101");
         var calls = new AtomicInteger();
         service.setModelChangeCallback((ignoredOld, ignoredNew) -> calls.incrementAndGet());
-        service.setModelName(service.model());
+        service.setProviderAndModel(service.provider(), service.model(), null);
         assertEquals(0, calls.get());
     }
 

@@ -172,14 +172,6 @@ class ProcessRunnerTest {
     }
 
     @Test
-    void captureFlagsAreRespected() throws IOException {
-        var result = ProcessRunner.command("/bin/sh", "-c", "true").captureStdout(false).captureStderr(false).run();
-        assertEquals(0, result.exitCode());
-        assertEquals("", result.stdout());
-        assertEquals("", result.stderr());
-    }
-
-    @Test
     void workDirChangesProcessDirectory() throws IOException {
         Path tmp = Files.createTempDirectory("pr-test");
         try {
@@ -334,8 +326,7 @@ class ProcessRunnerTest {
 
     @Test
     void redirectErrorStreamCapturesStderrInStdout() throws IOException {
-        var result = ProcessRunner.command("/bin/sh", "-c", "echo err >&2").redirectErrorStream(true)
-                                        .captureStderr(true).run();
+        var result = ProcessRunner.command("/bin/sh", "-c", "echo err >&2").redirectErrorStream(true).run();
         assertTrue(result.stdout().contains("err"));
     }
 

@@ -209,15 +209,6 @@ public class FakeExtensionAPI implements ExtensionAPI {
 
     @Override
     @SuppressWarnings({"unchecked", "rawtypes"})
-    public ExtensionAPI onBashToolCall(
-                                    Function<ExtensionEvent.BashToolCall, ExtensionResult.BashToolCallResult> handler) {
-        listeners.computeIfAbsent(ExtensionEvent.BashToolCall.class, ignored -> new CopyOnWriteArrayList<>())
-                                        .add((Function) handler);
-        return this;
-    }
-
-    @Override
-    @SuppressWarnings({"unchecked", "rawtypes"})
     public ExtensionAPI onToolCall(Function<ExtensionEvent.ToolCall, ExtensionResult.Block> handler) {
         listeners.computeIfAbsent(ExtensionEvent.ToolCall.class, ignored -> new CopyOnWriteArrayList<>())
                                         .add((Function) handler);
@@ -281,12 +272,6 @@ public class FakeExtensionAPI implements ExtensionAPI {
     public void registerSystemPrompt(Supplier<String> prompt) {
         if (prompt != null)
             systemPrompts.add(prompt);
-    }
-
-    @Override
-    public void registerThinkingHeaderText(Supplier<String> text) {
-        if (text != null)
-            thinkingHeaders.add(text);
     }
 
     @Override

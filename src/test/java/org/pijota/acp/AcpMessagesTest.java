@@ -103,13 +103,6 @@ class AcpMessagesTest {
     }
 
     @Test
-    void currentModeUpdateShape() {
-        JsonNode u = AcpMessages.currentModeUpdate("high");
-        assertEquals("current_mode_update", u.get("sessionUpdate").asText());
-        assertEquals("high", u.get("currentModeId").asText());
-    }
-
-    @Test
     void usageUpdateShape() {
         JsonNode u = AcpMessages.usageUpdate(1234, 200000);
         assertEquals("usage_update", u.get("sessionUpdate").asText());

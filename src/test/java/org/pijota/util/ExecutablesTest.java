@@ -26,7 +26,6 @@ class ExecutablesTest {
     void reportsAbsentToolsAsUnavailable() {
         assertFalse(Executables.isAvailable("definitely-not-a-real-binary-xyz-123"));
         assertNull(Executables.find("definitely-not-a-real-binary-xyz-123"));
-        assertFalse(Executables.anyAvailable(List.of("nope-aaa", "nope-bbb")));
         assertNull(Executables.findAny(List.of("nope-aaa", "nope-bbb")));
     }
 

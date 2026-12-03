@@ -8,7 +8,6 @@ import java.util.List;
  * <li>{@link Block}: veto a tool call</li>
  * <li>{@link InputResult}: transform or consume user input</li>
  * <li>{@link UserBashResult}: block/replace/allow a user-initiated command</li>
- * <li>{@link BashToolCallResult}: block/allow an LLM-initiated bash</li>
  * <li>{@link MessageRender}: render a custom extension message in the TUI</li>
  * </ul>
  */
@@ -34,17 +33,6 @@ public final class ExtensionResult {
 
         public static UserBashResult replace(String command) {
             return new UserBashResult(false, null, command);
-        }
-    }
-
-    /** Decision on an LLM-initiated bash tool call: allow or block with reason. */
-    public record BashToolCallResult(boolean blocked, String reason) {
-        public static BashToolCallResult allow() {
-            return new BashToolCallResult(false, null);
-        }
-
-        public static BashToolCallResult block(String reason) {
-            return new BashToolCallResult(true, reason);
         }
     }
 

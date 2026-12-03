@@ -78,10 +78,6 @@ public final class SelfRespawn {
         return true;
     }
 
-    public static boolean canRecover() {
-        return Files.exists(RECOVERY_FILE) && size(RECOVERY_FILE) > 0;
-    }
-
     private static Path stageLaunchJar(Path jar, Path mergeWorktree) throws IOException {
         Path normalizedJar = jar.toAbsolutePath().normalize();
         if (mergeWorktree == null)
@@ -402,17 +398,6 @@ public final class SelfRespawn {
         if (branch == null || branch.isBlank())
             throw new IOException("No branch specified");
         return ProcessRunner.command("git", "merge", branch).redirectErrorStream(true).run();
-    }
-
-    public static String backupStatus() {
-        if (!Files.exists(BACKUP_JAR))
-            return "no backup";
-        try {
-            long sz = Files.size(BACKUP_JAR);
-            return sz <= 0 ? "empty" : (sz / 1024 + "KB");
-        } catch (IOException e) {
-            return "unknown";
-        }
     }
 
     private static List<String> buildCommand(Path jar, Path sessionFile, boolean resumeSession) {

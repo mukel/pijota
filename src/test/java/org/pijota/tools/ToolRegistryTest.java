@@ -154,7 +154,7 @@ class ToolRegistryTest {
         r.register(TestTools.fake("a", true));
         r.register(TestTools.fake("b", false));
 
-        assertEquals(2, r.registeredToolInfo().size());
+        assertEquals(2, r.registeredTools().size());
         assertEquals(1, r.activeTools().size());
         assertEquals("a", r.activeTools().getFirst().name());
     }
@@ -264,19 +264,6 @@ class ToolRegistryTest {
 
         assertEquals(ToolManifest.snapshot(one).hash(), ToolManifest.snapshot(two).hash());
         assertEquals(ToolManifest.snapshot(one).json(), ToolManifest.snapshot(two).json());
-    }
-
-    @Test
-    void manifestSnapshotCanBeExplicitlyInvalidatedForMutableTools() {
-        var r = new ToolRegistry();
-        r.register(TestTools.fake("a", true));
-        var first = ToolManifest.snapshot(r);
-
-        r.invalidateManifestSnapshot();
-        var second = ToolManifest.snapshot(r);
-
-        assertNotSame(first, second);
-        assertEquals(first.json(), second.json());
     }
 
     @Test

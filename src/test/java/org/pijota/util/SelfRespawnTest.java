@@ -118,7 +118,6 @@ class SelfRespawnTest {
         Path jar = createTempJar("test");
         assertTrue(SelfRespawn.backupJar(jar));
         assertTrue(SelfRespawn.canRollback());
-        assertTrue(SelfRespawn.backupStatus().endsWith("KB") || SelfRespawn.backupStatus().matches("\\d+"));
     }
 
     @Test
@@ -141,13 +140,6 @@ class SelfRespawnTest {
     @Test
     void backupJarRejectsMissingFile() throws IOException {
         assertFalse(SelfRespawn.backupJar(Path.of("/does/not/exist.jar")));
-    }
-
-    @Test
-    void backupStatusReportsEmptyBackup() throws IOException {
-        Files.createDirectories(backupJar.getParent());
-        Files.writeString(backupJar, "");
-        assertEquals("empty", SelfRespawn.backupStatus());
     }
 
     @Test
@@ -204,7 +196,6 @@ class SelfRespawnTest {
         Path session = Files.createFile(tempDir.resolve("session.json"));
         Files.createDirectories(recoveryFile.getParent());
         Files.writeString(recoveryFile, session.toString());
-        assertTrue(SelfRespawn.canRecover());
         assertEquals(session, SelfRespawn.readRecoverySession());
         SelfRespawn.clearRecoveryFile();
         assertFalse(Files.exists(recoveryFile));
@@ -221,13 +212,6 @@ class SelfRespawnTest {
         Files.createDirectories(recoveryFile.getParent());
         Files.writeString(recoveryFile, "/does/not/exist.json");
         assertNull(SelfRespawn.readRecoverySession());
-    }
-
-    @Test
-    void canRecoverRejectsEmptyFile() throws IOException {
-        Files.createDirectories(recoveryFile.getParent());
-        Files.writeString(recoveryFile, "");
-        assertFalse(SelfRespawn.canRecover());
     }
 
     @Test

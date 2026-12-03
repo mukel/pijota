@@ -105,10 +105,6 @@ public final class TmuxClient {
         return run(List.of(TMUX, "kill-session", "-t", name), Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS));
     }
 
-    public Result killPane(String target) {
-        return run(List.of(TMUX, "kill-pane", "-t", target), Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS));
-    }
-
     private Result run(List<String> command, Duration timeout) {
         try {
             return runner.run(command, timeout);

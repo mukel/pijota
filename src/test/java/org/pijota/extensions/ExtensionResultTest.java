@@ -51,20 +51,6 @@ class ExtensionResultTest {
     }
 
     @Test
-    void bashToolCallAllow() {
-        var result = ExtensionResult.BashToolCallResult.allow();
-        assertFalse(result.blocked());
-        assertNull(result.reason());
-    }
-
-    @Test
-    void bashToolCallBlock() {
-        var result = ExtensionResult.BashToolCallResult.block("restricted");
-        assertTrue(result.blocked());
-        assertEquals("restricted", result.reason());
-    }
-
-    @Test
     void messageRenderStoresLines() {
         var render = new ExtensionResult.MessageRender(List.of("line1", "line2"));
         assertEquals(List.of("line1", "line2"), render.lines());

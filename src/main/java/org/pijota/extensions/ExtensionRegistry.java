@@ -60,7 +60,6 @@ public final class ExtensionRegistry {
     private final List<URLClassLoader> extensionClassLoaders = new CopyOnWriteArrayList<>();
     private final Map<String, String> keyedStatuses = new ConcurrentSkipListMap<>();
     private final List<Supplier<String>> systemPromptProviders = new CopyOnWriteArrayList<>();
-    private final List<Supplier<String>> thinkingHeaderTextProviders = new CopyOnWriteArrayList<>();
     private final ExtensionAPIImpl api = new ExtensionAPIImpl();
     private final ExtensionRuntimeImpl runtime = new ExtensionRuntimeImpl();
     private ToolRegistry toolRegistry;
@@ -411,13 +410,6 @@ public final class ExtensionRegistry {
                                         "user_bash").orElseGet(ExtensionResult.UserBashResult::allow);
     }
 
-    public ExtensionResult.BashToolCallResult fireBashToolCall(String toolCallId, String command, String workdir,
-                                    long timeoutSec) {
-        var event = new ExtensionEvent.BashToolCall(toolCallId, command, workdir, timeoutSec);
-        return firstVeto(event, ExtensionResult.BashToolCallResult.class, ExtensionResult.BashToolCallResult::blocked,
-                                        "bash_tool_call").orElseGet(ExtensionResult.BashToolCallResult::allow);
-    }
-
     // -- user input --
 
     public String filterInput(String input) {
@@ -486,15 +478,6 @@ public final class ExtensionRegistry {
             lines.addAll(provider.get());
         }
         return lines;
-    }
-
-    public String thinkingHeaderText() {
-        for (var provider : thinkingHeaderTextProviders) {
-            String text = provider.get();
-            if (text != null && !text.isBlank())
-                return text;
-        }
-        return null;
     }
 
     public void ready() {
@@ -599,13 +582,6 @@ public final class ExtensionRegistry {
         }
 
         @Override
-        public ExtensionAPI onBashToolCall(
-                                        Function<ExtensionEvent.BashToolCall, ExtensionResult.BashToolCallResult> handler) {
-            addListener(ExtensionEvent.BashToolCall.class, e -> handler.apply((ExtensionEvent.BashToolCall) e));
-            return this;
-        }
-
-        @Override
         public ExtensionAPI onToolCall(Function<ExtensionEvent.ToolCall, ExtensionResult.Block> handler) {
             addListener(ExtensionEvent.ToolCall.class, e -> handler.apply((ExtensionEvent.ToolCall) e));
             return this;
@@ -670,12 +646,6 @@ public final class ExtensionRegistry {
         public void registerSystemPrompt(Supplier<String> prompt) {
             if (prompt != null)
                 systemPromptProviders.add(prompt);
-        }
-
-        @Override
-        public void registerThinkingHeaderText(Supplier<String> text) {
-            if (text != null)
-                thinkingHeaderTextProviders.add(text);
         }
 
         @Override

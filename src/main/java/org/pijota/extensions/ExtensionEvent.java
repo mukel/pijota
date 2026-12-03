@@ -35,7 +35,6 @@ public sealed interface ExtensionEvent {
             case BeforeProviderRequest ignored -> "before_provider_request";
             case ModelSelect ignored -> "model_select";
             case UserBash ignored -> "user_bash";
-            case BashToolCall ignored -> "bash_tool_call";
             case Input ignored -> "input";
             case Error ignored -> "error";
         };
@@ -98,10 +97,6 @@ public sealed interface ExtensionEvent {
 
     /** User ran a command in bash mode (TUI), not a tool call. */
     record UserBash(String command, boolean excludeFromContext, Path cwd) implements ExtensionEvent {
-    }
-
-    /** The model invoked the bash tool; can be blocked or modified. */
-    record BashToolCall(String toolCallId, String command, String workdir, long timeoutSec) implements ExtensionEvent {
     }
 
     /**

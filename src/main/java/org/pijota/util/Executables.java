@@ -20,11 +20,6 @@ public final class Executables {
         return find(name) != null;
     }
 
-    /** Whether any of {@code names} resolves to an executable, for tools whose binary name differs by OS. */
-    public static boolean anyAvailable(List<String> names) {
-        return findAny(names) != null;
-    }
-
     /**
      * The path {@code name} resolves to on {@code PATH}, or {@code null} if not found. A {@code name} that is already a
      * path (contains a separator) is returned as-is when it points at an executable file.

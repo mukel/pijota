@@ -161,14 +161,6 @@ class TmuxClientTest {
     }
 
     @Test
-    void killPaneRunsCorrectCommand() {
-        var client = fakeClient(0, "", "");
-        var result = client.killPane("%0");
-        assertTrue(result.success());
-        assertEquals(List.of("tmux", "kill-pane", "-t", "%0"), commands.getLast());
-    }
-
-    @Test
     void missingBinaryReturnsActionableError() {
         var client = new TmuxClient((command, timeout) -> {
             throw new IOException("Cannot run program \"tmux\": error=2, No such file or directory");
@@ -236,11 +228,4 @@ class TmuxClientTest {
         assertTrue(result.stderr().contains("session not found"));
     }
 
-    @Test
-    void killPanePropagatesStderrOnFailure() {
-        var client = fakeClient(1, "", "pane not found");
-        var result = client.killPane("%99");
-        assertFalse(result.success());
-        assertTrue(result.stderr().contains("pane not found"));
-    }
 }

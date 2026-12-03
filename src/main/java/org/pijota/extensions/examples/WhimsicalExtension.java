@@ -58,8 +58,6 @@ public final class WhimsicalExtension implements Extension {
             maybeRotate();
             return List.of(displayPhrase());
         });
-
-        api.registerThinkingHeaderText(() -> enabled && !runtime.isIdle() ? displayPhrase() + Emojis.ELLIPSIS : null);
     }
 
     private void maybeRotate() {
