@@ -123,7 +123,21 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     @Override
     public void setStatus(String msg) {
-        setStatusOverride(msg);
+        if (msg == null || msg.isBlank()) {
+            clearStatusOverride();
+            redrawPrompt();
+            return;
+        }
+        if (msg.indexOf('\n') >= 0 || msg.indexOf('\r') >= 0) {
+            var lines = new ArrayList<String>();
+            lines.add("");
+            for (String part : msg.split("\\R", -1))
+                lines.add(theme.styled("statusText", TerminalText.printable(part)));
+            appendPlain(lines);
+        } else {
+            setTransientStatus(TerminalText.printable(msg), 3000);
+        }
+        redrawPrompt();
     }
 
     @Override
@@ -176,12 +190,12 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     @Override
     public void alert(String message) {
         String rail = theme.styled("commandMeta", "│ ");
-        String clean = TerminalText.printable(message == null ? "" : message);
+        String raw = message == null ? "" : message;
         var lines = new ArrayList<String>();
         lines.add("");
         lines.add(theme.styled("statusWarn", "! alert"));
-        for (String part : clean.split("\\R", -1))
-            lines.add(rail + theme.styled("text", part));
+        for (String part : raw.split("\\R", -1))
+            lines.add(rail + theme.styled("text", TerminalText.printable(part)));
         appendPlain(lines);
         redrawPrompt();
     }
@@ -2620,8 +2634,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         String hint = ErrorUtil.hint(t, session.llm().provider(), "/login"); // signing in here needs no restart
         if (!hint.isBlank()) {
             String rail = theme.styled("commandMeta", "│ ");
-            for (String part : TerminalText.printable(hint).split("\\R", -1))
-                lines.add(rail + theme.styled("statusText", part));
+            for (String part : hint.split("\\R", -1))
+                lines.add(rail + theme.styled("statusText", TerminalText.printable(part)));
         }
         appendPlain(lines);
     }

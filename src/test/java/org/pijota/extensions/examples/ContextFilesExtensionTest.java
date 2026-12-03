@@ -348,6 +348,21 @@ class ContextFilesExtensionTest {
         assertEquals(List.of("workspace/AGENTS.md", "AGENTS.md"), ext.loadedContextFiles());
     }
 
+    @Test
+    void loadedContextFilesDoesNotDuplicateSymlinkedAncestorFile() throws Exception {
+        Path parent = Files.createDirectories(tempDir.resolve("workspace"));
+        Path rootFile = Files.writeString(parent.resolve("AGENTS.md"), "ROOT RULES");
+        Path child = Files.createDirectories(parent.resolve("app"));
+        Files.createSymbolicLink(child.resolve("AGENTS.md"), rootFile);
+
+        var trust = newTrust();
+        grantTrust(trust, child);
+        var ext = new ContextFilesExtension(child.toString(), trust);
+        ext.init(new FakeExtensionAPI());
+
+        assertEquals(List.of("workspace/AGENTS.md"), ext.loadedContextFiles());
+    }
+
     private TrustStore newTrust() throws Exception {
         return new TrustStore(Files.createDirectories(tempDir.resolve("trust")).resolve("trust.json"));
     }

@@ -124,18 +124,26 @@ class CoreCommandsExtensionTest {
 
     @Test
     void usageStatusAndNameWorkAcrossFrontends() {
-        var w = wire();
-        w.api().slashCommand("usage").handler().accept("");
-        assertTrue(w.ui().statuses().stream().anyMatch(s -> s.contains("in") && s.contains("out")),
-                                        w.ui().statuses().toString());
+        var session = TestSession.in(tempDir).build();
+        var ui = new FakeUiContext();
+        var runtime = new FakeExtensionRuntime();
+        runtime.setUi(ui);
+        var api = new FakeExtensionAPI(runtime);
+        new CoreCommandsExtension(session.session(), null).init(api);
 
-        w.api().slashCommand("status").handler().accept("");
-        assertTrue(w.ui().statuses().stream().anyMatch(s -> s.contains("status: idle") && s.contains("cwd:")),
-                                        w.ui().statuses().toString());
+        api.slashCommand("usage").handler().accept("");
+        String usage = ui.statuses().getLast();
+        assertTrue(usage.contains("in") && usage.contains("out"), usage);
+        assertFalse(usage.contains("0.0000"), "no four-decimal zero spend: " + usage);
 
-        w.api().slashCommand("name").handler().accept("sprint cleanup");
-        assertTrue(w.ui().statuses().contains("named: sprint cleanup"), w.ui().statuses().toString());
-        w.api().slashCommand("name").handler().accept("");
-        assertTrue(w.ui().statuses().contains("sprint cleanup"), w.ui().statuses().toString());
+        api.slashCommand("think").handler().accept("high");
+        api.slashCommand("status").handler().accept("");
+        String status = ui.statuses().getLast();
+        assertTrue(status.contains("status: idle") && status.contains("cwd:") && status.contains(" · high"), status);
+
+        api.slashCommand("name").handler().accept("sprint cleanup");
+        assertTrue(ui.statuses().contains("named: sprint cleanup"), ui.statuses().toString());
+        api.slashCommand("name").handler().accept("");
+        assertTrue(ui.statuses().contains("sprint cleanup"), ui.statuses().toString());
     }
 }

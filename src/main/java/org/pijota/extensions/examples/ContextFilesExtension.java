@@ -168,17 +168,22 @@ public final class ContextFilesExtension implements Extension {
         for (int i = dirs.size() - 1; i >= 0; i--) {
             Path dir = dirs.get(i);
             String prefix = dir.equals(cwdPath) || dir.getFileName() == null ? "" : dir.getFileName() + "/";
-            if (loadFile(sb, dir, "AGENTS.override.md", seen))
-                names.add(prefix + "AGENTS.override.md");
-            else if (loadFile(sb, dir, "AGENTS.md", seen))
-                names.add(prefix + "AGENTS.md");
-            else if (loadFile(sb, dir, "CLAUDE.md", seen))
-                names.add(prefix + "CLAUDE.md");
+            if (!loadUnique(sb, dir, "AGENTS.override.md", prefix + "AGENTS.override.md", seen, names)
+                                            && !loadUnique(sb, dir, "AGENTS.md", prefix + "AGENTS.md", seen, names))
+                loadUnique(sb, dir, "CLAUDE.md", prefix + "CLAUDE.md", seen, names);
         }
-        if (loadFile(sb, cwdPath, ".pijota/CONTEXT.md", seen))
-            names.add(".pijota/CONTEXT.md");
+        loadUnique(sb, cwdPath, ".pijota/CONTEXT.md", ".pijota/CONTEXT.md", seen, names);
         this.loadedNames = List.copyOf(names);
         return sb.toString();
+    }
+
+    private static boolean loadUnique(StringBuilder sb, Path dir, String filename, String label, Set<Path> seen,
+                                    List<String> names) {
+        int before = seen.size();
+        boolean present = loadFile(sb, dir, filename, seen);
+        if (present && seen.size() > before)
+            names.add(label);
+        return present;
     }
 
     /** @return whether the file was there, so the caller knows a fallback is unnecessary. */

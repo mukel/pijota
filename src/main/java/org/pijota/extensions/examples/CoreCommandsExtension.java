@@ -19,6 +19,7 @@ import org.pijota.util.Util;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Built-in commands that work on every frontend. Each operates purely on {@link PijotaSession} and the active
@@ -232,9 +233,19 @@ public final class CoreCommandsExtension implements Extension {
 
     /** One-line token spend plus optional context window fill and budget summary. */
     public static String usageSummary(PijotaSession session) {
-        String base = "%s in · %s out · $%.4f".formatted(Util.fmtCount(session.totalInputTokens()),
-                                        Util.fmtCount(session.totalOutputTokens()), session.totalCost());
+        double cost = session.totalCost();
+        String spend = cost > 0 ? " · " + spendLabel(cost) : "";
+        String base = "%s in · %s out%s".formatted(Util.fmtCount(session.totalInputTokens()),
+                                        Util.fmtCount(session.totalOutputTokens()), spend);
         return base + contextLine(session.estimatedContextTokens(), contextWindow(session)) + budgetLine(session);
+    }
+
+    private static String spendLabel(double cost) {
+        if (cost <= 0)
+            return "$0";
+        if (cost < 0.01)
+            return "<$0.01";
+        return String.format(Locale.ROOT, "$%.2f", cost);
     }
 
     /** A {@code "context X/Y (Z%)"} line for {@code /usage}, or {@code ""} when the window is unknown. */
@@ -248,7 +259,9 @@ public final class CoreCommandsExtension implements Extension {
     /** Multi-line summary of session state, model, name, cwd, and token usage. */
     public static String statusSummary(PijotaSession session) {
         String state = session.isBusy() ? "busy" : "idle";
-        String model = session.llm().provider() + "/" + session.llm().model();
+        ThinkingLevel effort = currentThinkingLevel(session);
+        String model = session.llm().provider() + "/" + session.llm().model()
+                                        + (effort != null ? " · " + effort.label() : "");
         String name;
         try {
             name = session.sessionName();
@@ -326,7 +339,7 @@ public final class CoreCommandsExtension implements Extension {
 
     private static String budgetLine(PijotaSession session) {
         Double budget = session.costBudget();
-        return budget == null ? "" : "\nbudget $%.2f (spent $%.4f)".formatted(budget, session.totalCost());
+        return budget == null ? "" : "\nbudget $%.2f (%s spent)".formatted(budget, spendLabel(session.totalCost()));
     }
 
     private static String label(ModelInfo m) {
