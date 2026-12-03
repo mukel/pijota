@@ -90,7 +90,7 @@ final class PromptPresenter {
         if (cost >= 0.01)
             stats.append(theme.styled("statusText", TuiCopy.CHIP + String.format(Locale.ROOT, "$%.2f", cost)));
         if (activity.isBusy()) {
-            stats.append(TuiCopy.GROUP).append(theme.styled("prompt", animation.frame()));
+            stats.append(theme.styled("statusText", TuiCopy.GROUP + animation.frame()));
             String phase = activity.phase();
             if (phase != null && !phase.isBlank())
                 stats.append(theme.styled("statusText", TuiCopy.CHIP + phase));
