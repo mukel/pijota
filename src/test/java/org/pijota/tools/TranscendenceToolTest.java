@@ -1,6 +1,7 @@
 package org.pijota.tools;
 
 import org.pijota.util.ProcessRunner;
+import org.pijota.util.SelfBuild;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,7 +22,8 @@ class TranscendenceToolTest {
 
     // ─── test fixture: a TranscendenceTool whose external deps are stubbed ───
 
-    private static class TestTranscendenceTool extends TranscendenceTool {
+    /** Maven, the jars and the restart, stood in for. */
+    private static class StubBuild extends SelfBuild {
         ProcessRunner.Result buildResult = new ProcessRunner.Result(0, "BUILD SUCCESS", "", false, false);
         ProcessRunner.Result testResult = new ProcessRunner.Result(0, "Tests run: 1", "", false, false);
         boolean jarFound = true;
@@ -34,18 +36,18 @@ class TranscendenceToolTest {
         Path currentJar = Path.of("target", "pijota-current.jar");
 
         @Override
-        Path findCurrentJar() {
+        public Path currentJar() {
             return currentJar;
         }
 
         @Override
-        void backupJar(Path jar) throws IOException {
+        public void backupJar(Path jar) throws IOException {
             if (backupFails)
                 throw new IOException("backup failed");
         }
 
         @Override
-        ProcessRunner.Result buildJar(Path projectRoot) throws IOException {
+        public ProcessRunner.Result buildJar(Path projectRoot) throws IOException {
             if (buildThrows)
                 throw new IOException("build exploded");
             if (mvnNotFound)
@@ -54,38 +56,45 @@ class TranscendenceToolTest {
         }
 
         @Override
-        Path findJarIn(Path projectDir) {
-            if (!jarFound)
-                return null;
-            return projectDir.resolve("target").resolve("pijota-test.jar");
+        public Path findJarIn(Path projectDir) {
+            return jarFound ? projectDir.resolve("target").resolve("pijota-test.jar") : null;
         }
 
         @Override
-        ProcessRunner.Result runMvnTest(Path projectRoot) throws IOException {
+        public ProcessRunner.Result runTests(Path projectRoot) throws IOException {
             if (mvnNotFound)
                 throw new IOException("Cannot run program \"mvn\": error=2, No such file or directory");
             return testResult;
         }
 
         @Override
-        boolean requestRespawn(Path jar) {
+        public boolean requestRespawn(Path jar, String mergeBranch, Path mergeWorktree) {
             return respawnResult;
         }
 
         @Override
-        boolean requestRespawn(Path jar, String mergeBranch, Path mergeWorktree) {
-            return respawnResult;
-        }
-
-        @Override
-        boolean canRollback() {
+        public boolean canRollback() {
             return canRollbackResult;
         }
 
         @Override
-        void rollbackJar(Path jar) throws IOException {
+        public void rollback(Path jar) throws IOException {
             if (rollbackFails)
                 throw new IOException("rollback I/O error");
+        }
+    }
+
+    /** The tool over {@link StubBuild}; {@code stub} is the knob. */
+    private static class TestTranscendenceTool extends TranscendenceTool {
+        final StubBuild stub;
+
+        TestTranscendenceTool() {
+            this(new StubBuild());
+        }
+
+        private TestTranscendenceTool(StubBuild stub) {
+            super(stub);
+            this.stub = stub;
         }
     }
 
@@ -153,62 +162,23 @@ class TranscendenceToolTest {
         assertTrue(TranscendenceTool.resolveProjectRoot("  ", "  ").isAbsolute());
     }
 
-    // ─── failure() ───
+    // ─── the failure report ───
 
     @Test
-    void failureWithAllArgs() {
-        var result = TranscendenceTool.failure("step1", "step2", "error message", Path.of("/tmp/log"));
-        assertTrue(result.contains("step1"));
-        assertTrue(result.contains("step2"));
-        assertTrue(result.contains("error message"));
-        assertTrue(result.contains("/tmp/log"));
+    void theReportListsTheStepsThenWhyTheLogAndTheWayBack() {
+        var report = String.join("\n", SelfBuild.report(List.of(new SelfBuild.Step("✓ step1", null, null, null, null),
+                                        SelfBuild.failed("step2", "error message", Path.of("/tmp/log"),
+                                                                        "mvn package -Pfat -q"))));
+        assertTrue(report.contains("✓ step1") && report.contains("✕ step2"), report);
+        assertTrue(report.contains("Still running previous build"), report);
+        assertTrue(report.contains("error message") && report.contains("log: /tmp/log"), report);
+        assertTrue(report.contains("recovery: mvn package -Pfat -q"), report);
     }
 
     @Test
-    void failureWithNullStep() {
-        var result = TranscendenceTool.failure(null, "step2", "msg", null);
-        assertFalse(result.contains("null"));
-        assertTrue(result.contains("step2"));
-        assertTrue(result.contains("msg"));
-        assertFalse(result.contains("log:"));
-    }
-
-    @Test
-    void failureWithNullStep2() {
-        var result = TranscendenceTool.failure("step1", null, "msg", null);
-        assertTrue(result.contains("step1"));
-        assertTrue(result.contains("msg"));
-    }
-
-    @Test
-    void failureStartsWithTranscend() {
-        assertTrue(TranscendenceTool.failure("a", null, "msg", null).startsWith("→ Transcend"));
-    }
-
-    @Test
-    void failureWithRecoveryHint() {
-        var result = TranscendenceTool.failure("step1", "step2", "error message", Path.of("/tmp/log"),
-                                        "mvn package -Pfat -q");
-        assertTrue(result.contains("recovery: mvn package -Pfat -q"));
-        assertTrue(result.contains("step1"));
-    }
-
-    @Test
-    void failureWithNullRecoveryOmitsRecoveryLine() {
-        var result = TranscendenceTool.failure("step1", "step2", "error message", Path.of("/tmp/log"), null);
-        assertFalse(result.contains("recovery:"));
-    }
-
-    @Test
-    void failureWithBlankRecoveryOmitsRecoveryLine() {
-        var result = TranscendenceTool.failure("step1", "step2", "error message", Path.of("/tmp/log"), "  ");
-        assertFalse(result.contains("recovery:"));
-    }
-
-    @Test
-    void failureContainsStillRunningMessage() {
-        var result = TranscendenceTool.failure("s1", "s2", "msg", null);
-        assertTrue(result.contains("Still running previous build"));
+    void theReportLeavesOutALogOrRecoveryItDoesNotHave() {
+        var report = String.join("\n", SelfBuild.report(List.of(SelfBuild.failed("step", "msg", null, null))));
+        assertFalse(report.contains("log:") || report.contains("recovery:") || report.contains("null"), report);
     }
 
     // ─── execute() action dispatch ───
@@ -243,7 +213,7 @@ class TranscendenceToolTest {
     @Test
     void executeActionIsCaseInsensitive() {
         var tool = new TestTranscendenceTool();
-        tool.jarFound = false;
+        tool.stub.jarFound = false;
         var result = run(tool, Map.of("action", "BUILD", "worktree", "/tmp/no-pom"), "/cwd");
         assertTrue(result.isError());
         assertTrue(result.content().contains("No pom.xml"));
@@ -251,12 +221,12 @@ class TranscendenceToolTest {
 
     @Test
     void executeExceptionReturnsError() {
-        var tool = new TranscendenceTool() {
+        var tool = new TranscendenceTool(new SelfBuild() {
             @Override
-            Path findCurrentJar() {
+            public Path currentJar() {
                 throw new RuntimeException("unexpected");
             }
-        };
+        });
         var result = run(tool, Map.of("action", "build", "worktree", "/tmp/nonexistent-pom"), "/cwd");
         assertTrue(result.isError());
     }
@@ -278,13 +248,12 @@ class TranscendenceToolTest {
         assertFalse(result.isError());
         assertTrue(result.content().contains("compiled new build"));
         assertTrue(result.content().contains("pijota-test.jar"));
-        assertEquals(0, result.details().get("exitCode"));
     }
 
     @Test
     void buildFailureReturnsErrorWithExitCode() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.buildResult = new ProcessRunner.Result(1, "BUILD FAILURE", "", false, false);
+        tool.stub.buildResult = new ProcessRunner.Result(1, "BUILD FAILURE", "", false, false);
         var result = tool.doBuild(projectWithPom());
         assertTrue(result.isError());
         assertTrue(result.content().contains("Build exited 1"));
@@ -293,7 +262,7 @@ class TranscendenceToolTest {
     @Test
     void buildTimeoutReturnsError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.buildResult = new ProcessRunner.Result(0, "", "", true, false);
+        tool.stub.buildResult = new ProcessRunner.Result(0, "", "", true, false);
         var result = tool.doBuild(projectWithPom());
         assertTrue(result.isError());
         assertTrue(result.content().contains("timed out"));
@@ -302,7 +271,7 @@ class TranscendenceToolTest {
     @Test
     void buildSucceedsButNoJarReturnsError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.jarFound = false;
+        tool.stub.jarFound = false;
         var result = tool.doBuild(projectWithPom());
         assertTrue(result.isError());
         assertTrue(result.content().contains("no jar was found"));
@@ -311,7 +280,7 @@ class TranscendenceToolTest {
     @Test
     void buildMvnNotFoundReturnsSpecificError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.mvnNotFound = true;
+        tool.stub.mvnNotFound = true;
         var result = tool.doBuild(projectWithPom());
         assertTrue(result.isError());
         assertTrue(result.content().contains("Maven (mvn) not found"));
@@ -320,7 +289,7 @@ class TranscendenceToolTest {
     @Test
     void buildIOExceptionReturnsError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.buildThrows = true;
+        tool.stub.buildThrows = true;
         var result = tool.doBuild(projectWithPom());
         assertTrue(result.isError());
         assertTrue(result.content().contains("Build error"));
@@ -330,7 +299,7 @@ class TranscendenceToolTest {
     @Test
     void buildBackupFailureIsNonFatal() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.backupFails = true;
+        tool.stub.backupFails = true;
         var result = tool.doBuild(projectWithPom());
         assertFalse(result.isError());
         assertTrue(result.content().contains("compiled new build"));
@@ -339,7 +308,7 @@ class TranscendenceToolTest {
     @Test
     void buildSuccessDetailsIncludeLog() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.buildResult = new ProcessRunner.Result(0, "BUILD SUCCESS output", "", false, false);
+        tool.stub.buildResult = new ProcessRunner.Result(0, "BUILD SUCCESS output", "", false, false);
         var result = tool.doBuild(projectWithPom());
         assertFalse(result.isError());
         assertNotNull(result.details().get("log"));
@@ -362,13 +331,12 @@ class TranscendenceToolTest {
         assertFalse(result.isError());
         assertTrue(result.content().contains("tests passed"));
         assertTrue(result.content().contains("respawn"));
-        assertEquals(0, result.details().get("exitCode"));
     }
 
     @Test
     void testFailureReturnsErrorWithExitCode() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.testResult = new ProcessRunner.Result(1, "Tests failed", "", false, false);
+        tool.stub.testResult = new ProcessRunner.Result(1, "Tests failed", "", false, false);
         var result = tool.doTest(projectWithPom());
         assertTrue(result.isError());
         assertTrue(result.content().contains("Tests exited 1"));
@@ -377,7 +345,7 @@ class TranscendenceToolTest {
     @Test
     void testTimeoutReturnsError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.testResult = new ProcessRunner.Result(0, "", "", true, false);
+        tool.stub.testResult = new ProcessRunner.Result(0, "", "", true, false);
         var result = tool.doTest(projectWithPom());
         assertTrue(result.isError());
         assertTrue(result.content().contains("timed out"));
@@ -386,7 +354,7 @@ class TranscendenceToolTest {
     @Test
     void testMvnNotFoundReturnsSpecificError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.mvnNotFound = true;
+        tool.stub.mvnNotFound = true;
         var result = tool.doTest(projectWithPom());
         assertTrue(result.isError());
         assertTrue(result.content().contains("Maven (mvn) not found"));
@@ -415,7 +383,7 @@ class TranscendenceToolTest {
     @Test
     void respawnBuildFailureReturnsError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.buildResult = new ProcessRunner.Result(1, "BUILD FAILURE", "", false, false);
+        tool.stub.buildResult = new ProcessRunner.Result(1, "BUILD FAILURE", "", false, false);
         var result = tool.doRespawn(projectWithPom(), null);
         assertTrue(result.isError());
         assertTrue(result.content().contains("Build exited 1"));
@@ -424,7 +392,7 @@ class TranscendenceToolTest {
     @Test
     void respawnBuildTimeoutReturnsError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.buildResult = new ProcessRunner.Result(0, "", "", true, false);
+        tool.stub.buildResult = new ProcessRunner.Result(0, "", "", true, false);
         var result = tool.doRespawn(projectWithPom(), null);
         assertTrue(result.isError());
         assertTrue(result.content().contains("timed out"));
@@ -433,7 +401,7 @@ class TranscendenceToolTest {
     @Test
     void respawnBuildSucceedsButNoJarReturnsError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.jarFound = false;
+        tool.stub.jarFound = false;
         var result = tool.doRespawn(projectWithPom(), null);
         assertTrue(result.isError());
         assertTrue(result.content().contains("no jar was found"));
@@ -442,7 +410,7 @@ class TranscendenceToolTest {
     @Test
     void respawnMvnNotFoundReturnsSpecificError() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.mvnNotFound = true;
+        tool.stub.mvnNotFound = true;
         var result = tool.doRespawn(projectWithPom(), null);
         assertTrue(result.isError());
         assertTrue(result.content().contains("Maven (mvn) not found"));
@@ -451,7 +419,7 @@ class TranscendenceToolTest {
     @Test
     void respawnAlreadyPendingReturnsWarning() throws Exception {
         var tool = new TestTranscendenceTool();
-        tool.respawnResult = false;
+        tool.stub.respawnResult = false;
         var result = tool.doRespawn(projectWithPom(), null);
         assertFalse(result.isError());
         assertTrue(result.content().contains("restart already pending"));
@@ -479,7 +447,7 @@ class TranscendenceToolTest {
     @Test
     void rollbackWithoutBackupReturnsError() {
         var tool = new TestTranscendenceTool();
-        tool.canRollbackResult = false;
+        tool.stub.canRollbackResult = false;
         var result = tool.doRollback(Path.of("/tmp/project"));
         assertTrue(result.isError());
         assertTrue(result.content().contains("No backup jar found"));
@@ -488,7 +456,7 @@ class TranscendenceToolTest {
     @Test
     void rollbackSuccessReturnsRestoredMessage() {
         var tool = new TestTranscendenceTool();
-        tool.canRollbackResult = true;
+        tool.stub.canRollbackResult = true;
         var result = tool.doRollback(Path.of("/tmp/project"));
         assertFalse(result.isError());
         assertTrue(result.content().contains("restored previous build"));
@@ -498,8 +466,8 @@ class TranscendenceToolTest {
     @Test
     void rollbackFailureReturnsErrorWithRecovery() {
         var tool = new TestTranscendenceTool();
-        tool.canRollbackResult = true;
-        tool.rollbackFails = true;
+        tool.stub.canRollbackResult = true;
+        tool.stub.rollbackFails = true;
         var result = tool.doRollback(Path.of("/tmp/project"));
         assertTrue(result.isError());
         assertTrue(result.content().contains("Rollback failed"));
@@ -508,14 +476,10 @@ class TranscendenceToolTest {
 
     @Test
     void rollbackNoJarFoundAndNoCurrentJarReturnsError() {
-        var tool = new TestTranscendenceTool() {
-            @Override
-            Path findCurrentJar() {
-                return null;
-            }
-        };
-        tool.canRollbackResult = true;
-        tool.jarFound = false;
+        var tool = new TestTranscendenceTool();
+        tool.stub.currentJar = null;
+        tool.stub.canRollbackResult = true;
+        tool.stub.jarFound = false;
         var result = tool.doRollback(Path.of("/tmp/project"));
         assertTrue(result.isError());
         assertTrue(result.content().contains("Cannot determine target jar"));
@@ -524,9 +488,9 @@ class TranscendenceToolTest {
     @Test
     void rollbackFallsBackToCurrentJarWhenNoJarInProject() {
         var tool = new TestTranscendenceTool();
-        tool.canRollbackResult = true;
-        tool.jarFound = false;
-        tool.currentJar = Path.of("target", "pijota-fallback.jar");
+        tool.stub.canRollbackResult = true;
+        tool.stub.jarFound = false;
+        tool.stub.currentJar = Path.of("target", "pijota-fallback.jar");
         var result = tool.doRollback(Path.of("/tmp/project"));
         assertFalse(result.isError());
         assertTrue(result.content().contains("restored previous build"));
@@ -564,7 +528,7 @@ class TranscendenceToolTest {
     @Test
     void executeRollbackWithBackup() {
         var tool = new TestTranscendenceTool();
-        tool.canRollbackResult = true;
+        tool.stub.canRollbackResult = true;
         var result = run(tool, Map.of("action", "rollback"), "/cwd");
         assertFalse(result.isError());
         assertTrue(result.content().contains("restored"));

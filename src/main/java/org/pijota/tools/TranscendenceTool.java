@@ -1,23 +1,27 @@
 package org.pijota.tools;
 
 import org.pijota.llm.ToolSchema;
-import org.pijota.util.ProcessRunner;
-import org.pijota.util.SelfRespawn;
+import org.pijota.util.SelfBuild;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /** Builds, tests and respawns pijota from its own edited source. The self-modification path, JVM only. */
 public class TranscendenceTool implements Tool {
+    private final SelfBuild build;
 
-    private static final String MVN_NOT_FOUND = "✕ Transcend failed\n\nMaven (mvn) not found on PATH. "
-                                    + "Install Maven (https://maven.apache.org) or add it to PATH.";
+    public TranscendenceTool() {
+        this(new SelfBuild());
+    }
+
+    TranscendenceTool(SelfBuild build) {
+        this.build = build;
+    }
 
     @Override
     public String name() {
@@ -83,238 +87,84 @@ public class TranscendenceTool implements Tool {
         return Path.of(dir);
     }
 
-    ToolResult doBuild(Path projectRoot) throws IOException {
-        if (!Files.exists(projectRoot.resolve("pom.xml")))
-            return ToolResult.error("No pom.xml found at " + projectRoot + "\nRecovery: cd " + projectRoot
-                                            + " && mvn package -Pfat -q");
-
-        try {
-            Path currentJar = findCurrentJar();
-            backupJar(currentJar);
-        } catch (IOException e) {
-            // non-fatal; backup is best-effort
-        }
-
-        ProcessRunner.Result result;
-        try {
-            result = buildJar(projectRoot);
-        } catch (IOException e) {
-            if (ProcessRunner.isCommandNotFound(e))
-                return ToolResult.error(MVN_NOT_FOUND);
-            return ToolResult.error("✕ Transcend failed\n\nBuild error: " + e.getMessage() + "\n\nRecovery: cd "
-                                            + projectRoot + " && mvn package -Pfat -q");
-        }
-        Path log = writeTranscendLog("build", result.stdout());
-
-        if (result.timedOut()) {
-            return ToolResult.error(failure("✓ preserved current build", "✕ compiled new build", "Build timed out.",
-                                            log, "mvn package -Pfat -q"));
-        }
-
-        var details = new LinkedHashMap<String, Object>();
-        details.put("exitCode", result.exitCode());
-        if (log != null)
-            details.put("log", log.toString());
-
-        if (result.exitCode() != 0) {
-            return ToolResult.error(failure("✓ preserved current build", "✕ compiled new build",
-                                            "Build exited " + result.exitCode() + ".", log, "mvn package -Pfat -q"));
-        }
-
-        Path jar = findJarIn(projectRoot);
-        if (jar != null && Files.exists(jar)) {
-            details.put("jar", jar.getFileName().toString());
-        } else {
-            return ToolResult.error(failure("✓ preserved current build", "✕ compiled new build",
-                                            "Build finished, but no jar was found in target/.", log,
-                                            "mvn package -Pfat -q"));
-        }
-
-        return ToolResult.success("→ Transcend\n  ✓ preserved current build\n  ✓ compiled new build  "
-                                        + jar.getFileName(), details);
+    /**
+     * Preserves the running build (best effort: a model rebuilding from a classes directory has no jar to keep, and the
+     * build is still worth doing) and compiles the new one. The steps so far, the compile last.
+     */
+    private List<SelfBuild.Step> preserveAndCompile(Path root) {
+        return List.of(build.preserve(), build.compile(root));
     }
 
-    ToolResult doTest(Path projectRoot) throws IOException {
-        if (!Files.exists(projectRoot.resolve("pom.xml")))
-            return ToolResult.error("No pom.xml found at " + projectRoot + "\nRecovery: cd " + projectRoot
-                                            + " && mvn test");
-
-        ProcessRunner.Result result;
-        try {
-            result = runMvnTest(projectRoot);
-        } catch (IOException e) {
-            if (ProcessRunner.isCommandNotFound(e))
-                return ToolResult.error(MVN_NOT_FOUND);
-            throw e;
-        }
-        Path log = writeTranscendLog("test", result.stdout());
-
-        if (result.timedOut()) {
-            return ToolResult.error(failure("✕ tests failed", null, "Tests timed out.", log, "mvn test"));
-        }
-
-        var details = new LinkedHashMap<String, Object>();
-        details.put("exitCode", result.exitCode());
-        if (log != null)
-            details.put("log", log.toString());
-
-        if (result.exitCode() != 0) {
-            return ToolResult.error(failure("✕ tests failed", null, "Tests exited " + result.exitCode() + ".", log,
-                                            "mvn test"));
-        }
-
-        return ToolResult.success("→ Transcend\n  ✓ tests passed\n\nNext: transcendence action=\"respawn\" with the same worktree.",
-                                        details);
+    ToolResult doBuild(Path root) {
+        var steps = preserveAndCompile(root);
+        var compiled = steps.getLast();
+        if (!compiled.ok())
+            return failure(steps);
+        return ToolResult.success(checklist(steps), details(compiled, null));
     }
 
-    ToolResult doRespawn(Path projectRoot, String mergeBranch) throws IOException {
-        if (!Files.exists(projectRoot.resolve("pom.xml")))
-            return ToolResult.error("No pom.xml found at " + projectRoot + "\nRecovery: cd " + projectRoot
-                                            + " && mvn package -Pfat -q");
+    ToolResult doTest(Path root) {
+        var tested = build.test(root);
+        if (!tested.ok())
+            return failure(List.of(tested));
+        return ToolResult.success(checklist(List.of(tested))
+                                        + "\n\nNext: transcendence action=\"respawn\" with the same worktree.",
+                                        details(tested, null));
+    }
 
-        try {
-            Path currentJar = findCurrentJar();
-            backupJar(currentJar);
-        } catch (IOException e) {
-            // non-fatal; backup is best-effort
-        }
-
-        ProcessRunner.Result buildResult;
-        try {
-            buildResult = buildJar(projectRoot);
-        } catch (IOException e) {
-            if (ProcessRunner.isCommandNotFound(e))
-                return ToolResult.error(MVN_NOT_FOUND);
-            return ToolResult.error("✕ Transcend failed\n\nBuild error: " + e.getMessage() + "\n\nRecovery: cd "
-                                            + projectRoot + " && mvn package -Pfat -q");
-        }
-        Path log = writeTranscendLog("build", buildResult.stdout());
-
-        if (buildResult.exitCode() != 0 || buildResult.timedOut()) {
-            return ToolResult.error(failure("✓ preserved current build", "✕ compiled new build",
-                                            buildResult.timedOut()
-                                                                            ? "Build timed out."
-                                                                            : "Build exited " + buildResult.exitCode()
-                                                                                                            + ".",
-                                            log, "mvn package -Pfat -q"));
-        }
-
-        Path jar = findJarIn(projectRoot);
-        if (jar == null || !Files.exists(jar)) {
-            return ToolResult.error(failure("✓ preserved current build", "✕ compiled new build",
-                                            "Build finished, but no jar was found in target/.", log,
-                                            "mvn package -Pfat -q"));
-        }
-
-        if (!requestRespawn(jar, mergeBranch, projectRoot)) {
-            return ToolResult.success("→ Transcend\n  ✓ preserved current build\n  ✓ compiled new build  "
-                                            + jar.getFileName() + "\n  … restart already pending",
-                                            Map.of("jar", jar.getFileName().toString(), "warning",
+    ToolResult doRespawn(Path root, String mergeBranch) {
+        var steps = preserveAndCompile(root);
+        var compiled = steps.getLast();
+        if (!compiled.ok())
+            return failure(steps);
+        if (!build.requestRespawn(compiled.jar(), mergeBranch, root))
+            return ToolResult.success(checklist(steps) + "\n  … restart already pending",
+                                            Map.of("jar", compiled.jar().getFileName().toString(), "warning",
                                                                             "respawn already pending"));
-        }
-
-        var details = new LinkedHashMap<String, Object>();
-        details.put("jar", jar.getFileName().toString());
-        if (log != null)
-            details.put("log", log.toString());
-        if (mergeBranch != null && !mergeBranch.isBlank())
-            details.put("mergeBranch", mergeBranch.strip());
-
-        return ToolResult.success("→ Transcend\n  ✓ preserved current build\n  ✓ compiled new build  "
-                                        + jar.getFileName()
+        return ToolResult.success(checklist(steps)
                                         + "\n  ✓ restart queued\n\n✓ Pijota will restart into the new build after this turn.",
-                                        details);
+                                        details(compiled, mergeBranch));
     }
 
-    ToolResult doRollback(Path projectRoot) {
-        if (!canRollback())
-            return ToolResult.error("No backup jar found. Nothing to rollback to."
-                                            + "\nRecovery: mvn package -Pfat -q && retry transcend");
-
-        Path jar = findJarIn(projectRoot);
-        if (jar == null) {
-            jar = findCurrentJar();
-            if (jar == null)
-                return ToolResult.error("Cannot determine target jar for rollback. "
-                                                + "Restore manually: cp target/pijota-backup.jar target/<jar>");
-        }
-
+    ToolResult doRollback(Path root) {
+        if (!build.canRollback())
+            return ToolResult.error("No backup jar found. Nothing to rollback to." + "\nRecovery: " + SelfBuild.PACKAGE
+                                            + " && retry transcend");
+        Path jar = build.findJarIn(root);
+        if (jar == null)
+            jar = build.currentJar();
+        if (jar == null)
+            return ToolResult.error("Cannot determine target jar for rollback. "
+                                            + "Restore manually: cp target/pijota-backup.jar target/<jar>");
         try {
-            rollbackJar(jar);
+            build.rollback(jar);
         } catch (IOException e) {
             return ToolResult.error("Rollback failed: " + e.getMessage() + "\nRecovery: cp target/pijota-backup.jar "
                                             + jar);
         }
-
-        requestRespawn(jar);
+        build.requestRespawn(jar, null, null);
         return ToolResult.success("→ Transcend\n  ✓ restored previous build\n  ✓ restart queued");
     }
 
-    static String failure(String step1, String step2, String message, Path log) {
-        return failure(step1, step2, message, log, null);
-    }
-
-    static String failure(String step1, String step2, String message, Path log, String recovery) {
-        var sb = new StringBuilder("→ Transcend\n");
-        if (step1 != null)
-            sb.append("  ").append(step1).append('\n');
-        if (step2 != null)
-            sb.append("  ").append(step2).append('\n');
-        sb.append("\nStill running previous build.\n").append(message);
-        if (log != null)
-            sb.append("\nlog: ").append(log);
-        if (recovery != null && !recovery.isBlank())
-            sb.append("\nrecovery: ").append(recovery);
+    private static String checklist(List<SelfBuild.Step> steps) {
+        var sb = new StringBuilder("→ Transcend");
+        for (var step : steps)
+            sb.append("\n  ").append(step.line());
         return sb.toString();
     }
 
-    private static Path writeTranscendLog(String label, String output) {
-        if (output == null || output.isBlank())
-            return null;
-        try {
-            Path dir = Path.of(System.getProperty("java.io.tmpdir"), "pijota");
-            Files.createDirectories(dir);
-            Path file = Files.createTempFile(dir, "transcend-" + label + "-", ".log");
-            Files.writeString(file, output, StandardCharsets.UTF_8);
-            return file;
-        } catch (IOException ignored) {
-            return null;
-        }
+    private static ToolResult failure(List<SelfBuild.Step> steps) {
+        return ToolResult.error("→ Transcend\n" + String.join("\n", SelfBuild.report(steps)));
     }
 
-    Path findCurrentJar() {
-        return SelfRespawn.findCurrentJar();
-    }
-
-    void backupJar(Path jar) throws IOException {
-        SelfRespawn.backupJar(jar);
-    }
-
-    ProcessRunner.Result buildJar(Path projectRoot) throws IOException {
-        return SelfRespawn.buildJar(projectRoot);
-    }
-
-    Path findJarIn(Path projectDir) {
-        return SelfRespawn.findJarIn(projectDir);
-    }
-
-    ProcessRunner.Result runMvnTest(Path projectRoot) throws IOException {
-        return ProcessRunner.command("mvn", "test").workDir(projectRoot).redirectErrorStream(true).run();
-    }
-
-    boolean requestRespawn(Path jar) {
-        return SelfRespawn.requestRespawn(jar);
-    }
-
-    boolean requestRespawn(Path jar, String mergeBranch, Path mergeWorktree) {
-        return SelfRespawn.requestRespawn(jar, mergeBranch, mergeWorktree);
-    }
-
-    boolean canRollback() {
-        return SelfRespawn.canRollback();
-    }
-
-    void rollbackJar(Path jar) throws IOException {
-        SelfRespawn.rollback(jar);
+    private static Map<String, Object> details(SelfBuild.Step step, String mergeBranch) {
+        var details = new LinkedHashMap<String, Object>();
+        if (step.jar() != null)
+            details.put("jar", step.jar().getFileName().toString());
+        if (step.log() != null)
+            details.put("log", step.log().toString());
+        if (mergeBranch != null && !mergeBranch.isBlank())
+            details.put("mergeBranch", mergeBranch.strip());
+        return details;
     }
 }

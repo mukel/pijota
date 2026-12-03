@@ -5,11 +5,10 @@ import org.pijota.extensions.ExtensionRuntime;
 import org.pijota.util.Cli;
 import org.pijota.util.ErrorUtil;
 import org.pijota.util.ProcessRunner;
+import org.pijota.util.SelfBuild;
 import org.pijota.util.SelfRespawn;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,10 +18,16 @@ import java.util.concurrent.CompletionException;
 final class TranscendenceOrchestrator {
     private final ExtensionAPI api;
     private final ExtensionRuntime runtime;
+    private final SelfBuild build;
 
     public TranscendenceOrchestrator(ExtensionAPI api) {
+        this(api, new SelfBuild());
+    }
+
+    TranscendenceOrchestrator(ExtensionAPI api, SelfBuild build) {
         this.api = api;
         this.runtime = api.runtime();
+        this.build = build;
     }
 
     // Transcend progress is operation output (build/test/respawn status), not model output, so it goes to the terminal
@@ -159,79 +164,29 @@ final class TranscendenceOrchestrator {
 
     private void build(String projectRoot, boolean testMode, boolean showHeader) {
         Path root = Path.of(projectRoot);
-        if (!Files.exists(root.resolve("pom.xml"))) {
-            appendPlain(List.of(styled("toolError", "no pom.xml found at " + root),
-                                            styled("statusText", "recovery: cd " + root + " && mvn package -Pfat -q")));
-            return;
-        }
-
         beginBusy("transcending");
         boolean keepBusy = false;
-        long buildStart = System.currentTimeMillis();
         try {
             if (showHeader)
                 appendHeader();
-
-            try {
-                Path currentJar = SelfRespawn.findCurrentJar();
-                SelfRespawn.backupJar(currentJar);
-            } catch (Exception e) {
-                appendFailure(List.of(step("✕", "preserve current build")),
-                                                "Cannot preserve current build: " + e.getMessage(), null,
-                                                "mvn package -Pfat -q");
+            var steps = new ArrayList<SelfBuild.Step>();
+            if (!show(steps, build.preserve(), ""))
                 return;
-            }
-
-            appendPlain(List.of(styled("statusText", "  ") + stepIcon("✓")
-                                            + styled("statusText", " preserved current build")));
-
             appendPlain(List.of(styled("statusText", "  … compiling new build (mvn package, this can take a minute)")));
-            ProcessRunner.Result buildResult;
-            try {
-                buildResult = SelfRespawn.buildJar(root);
-            } catch (Exception e) {
-                appendFailure(List.of(step("✓", "preserved current build"), step("✕", "compile new build")),
-                                                "Build error: " + e.getMessage(), null, "mvn package -Pfat -q");
+            long start = System.currentTimeMillis();
+            var compiled = build.compile(root);
+            if (!show(steps, compiled, String.format(Locale.ROOT, "  (%.1fs)",
+                                            (System.currentTimeMillis() - start) / 1000.0)))
                 return;
-            }
-
-            Path log = writeLog("build", buildResult.stdout());
-
-            if (buildResult.exitCode() != 0 || buildResult.timedOut()) {
-                appendFailure(List.of(step("✓", "preserved current build"), step("✕", "compile new build")),
-                                                buildResult.timedOut()
-                                                                                ? "Build timed out."
-                                                                                : "Build exited " + buildResult.exitCode()
-                                                                                                                + ".",
-                                                log, "mvn package -Pfat -q");
-                return;
-            }
-
-            Path jar = SelfRespawn.findJarIn(root);
-            if (jar == null || !Files.exists(jar)) {
-                appendFailure(List.of(step("✓", "preserved current build"), step("✕", "compile new build")),
-                                                "Build finished, but no jar was found in " + root.resolve("target")
-                                                                                + ".",
-                                                log, "mvn package -Pfat -q");
-                return;
-            }
-
-            double buildSec = (System.currentTimeMillis() - buildStart) / 1000.0;
-            appendPlain(List.of(styled("statusText", "  ") + stepIcon("✓") + styled("statusText", " compiled ")
-                                            + styled("statusText", jar.getFileName().toString())
-                                            + styled("commandMeta", "  (" + String.format(Locale.ROOT, "%.1f", buildSec)
-                                                                            + "s)")));
-
-            Path sessionFile = sessionFile();
+            Path jar = compiled.jar();
 
             if (testMode) {
                 appendPlain(List.of(styled("statusText", "  … launching test instance")));
-
                 // The test instance is a full interactive child that takes the terminal. Hand it over (resume()
                 // restores raw mode and repaints the prompt afterwards).
                 runtime.ui().suspend();
                 try {
-                    int ec = SelfRespawn.runInteractive(jar, sessionFile, true);
+                    int ec = SelfRespawn.runInteractive(jar, sessionFile(), true);
                     runtime.ui().resume();
                     appendPlain(List.of(styled("statusText", "  ") + stepIcon("✓")
                                                     + styled("statusText", " test instance exited  code " + ec), "",
@@ -239,28 +194,44 @@ final class TranscendenceOrchestrator {
                                                     styled("statusText", "  rollback: /transcend --rollback")));
                 } catch (Exception e) {
                     runtime.ui().resume();
-                    appendFailure(List.of(step("✓", "preserved current build"), step("✓", "compiled new build"),
-                                                    step("✕", "launch test instance")),
-                                                    "Test instance error: " + e.getMessage(), log);
+                    show(steps, SelfBuild.failed("launch test instance", "Test instance error: " + e.getMessage(),
+                                                    compiled.log(), null), "");
                 }
                 return;
             }
 
             appendPlain(List.of(styled("statusText", "  → restarting")));
-            SelfRespawn.respawn(jar, sessionFile, true);
+            SelfRespawn.respawn(jar, sessionFile(), true);
             String err = SelfRespawn.lastRespawnError();
-            if (err != null) {
-                appendFailure(List.of(step("✓", "preserved current build"), step("✓", "compiled new build"),
-                                                step("✕", "restart into new build")), err, log,
-                                                "java -jar " + jar.getFileName());
-            } else {
+            if (err != null)
+                show(steps, SelfBuild.failed("restart into new build", err, compiled.log(),
+                                                "java -jar " + jar.getFileName()), "");
+            else
                 keepBusy = true;
-            }
         } finally {
-            if (!keepBusy) {
+            if (!keepBusy)
                 endBusy();
-            }
         }
+    }
+
+    /**
+     * Adds a step to the run and shows it: its checklist line when it went well, the whole report (the steps so far,
+     * why it stopped, the log, the way back) when it did not. Says whether the run goes on.
+     */
+    private boolean show(List<SelfBuild.Step> steps, SelfBuild.Step step, String suffix) {
+        steps.add(step);
+        if (step.ok()) {
+            appendPlain(List.of(styled("statusText", "  ") + stepIcon("✓")
+                                            + styled("statusText", step.line().substring(2))
+                                            + styled("commandMeta", suffix)));
+            return true;
+        }
+        var lines = new ArrayList<String>();
+        for (String line : SelfBuild.report(steps))
+            lines.add(styled(line.startsWith("  ✕") || line.equals("Still running previous build.")
+                                            || line.equals(step.error()) ? "toolError" : "statusText", line));
+        appendPlain(lines);
+        return false;
     }
 
     private String stepIcon(String icon) {
@@ -268,46 +239,8 @@ final class TranscendenceOrchestrator {
         return styled(slot, icon + " ");
     }
 
-    static String step(String icon, String label) {
-        return icon + " " + label;
-    }
-
     private void appendHeader() {
         appendPlain(List.of(styled("toolLabel", "→ Transcend")));
-    }
-
-    private void appendFailure(List<String> steps, String message, Path log, String recovery) {
-        var lines = new ArrayList<String>();
-        for (String step : steps) {
-            String slot = step.startsWith("✕") ? "toolError" : "statusText";
-            lines.add(styled(slot, "  " + step));
-        }
-        lines.add("");
-        lines.add(styled("toolError", "Still running previous build."));
-        lines.add(styled("toolError", message));
-        if (log != null)
-            lines.add(styled("statusText", "log: " + log));
-        if (recovery != null && !recovery.isBlank())
-            lines.add(styled("statusText", "recovery: " + recovery));
-        appendPlain(lines);
-    }
-
-    private void appendFailure(List<String> steps, String message, Path log) {
-        appendFailure(steps, message, log, null);
-    }
-
-    private Path writeLog(String label, String output) {
-        if (output == null || output.isBlank())
-            return null;
-        try {
-            Path dir = Path.of(System.getProperty("java.io.tmpdir"), "pijota");
-            Files.createDirectories(dir);
-            Path file = Files.createTempFile(dir, "transcend-" + label + "-", ".log");
-            Files.writeString(file, output, StandardCharsets.UTF_8);
-            return file;
-        } catch (IOException ignored) {
-            return null;
-        }
     }
 
     private void submitGoal(String goal, String worktreePath) {
@@ -387,80 +320,31 @@ final class TranscendenceOrchestrator {
     private void finalizeGoal(String worktree, String branch) {
         if (SelfRespawn.isPending() || SelfRespawn.isRespawnInProgress())
             return;
-
         Path root = Path.of(worktree);
         appendPlain(List.of(styled("toolLabel", "→ Transcend"), styled("statusText", "  … finalizing worktree build")));
-
-        ProcessRunner.Result buildResult;
-        try {
-            buildResult = SelfRespawn.buildJar(root);
-        } catch (Exception e) {
-            appendFailure(List.of("✕ compile final build"), "Build error: " + e.getMessage(), null,
-                                            "mvn package -Pfat -q");
+        var steps = new ArrayList<SelfBuild.Step>();
+        var compiled = build.compile(root);
+        if (!show(steps, compiled, "") || !show(steps, build.test(root), ""))
             return;
-        }
-        Path buildLog = writeLog("final-build", buildResult.stdout());
-        if (buildResult.exitCode() != 0 || buildResult.timedOut()) {
-            appendFailure(List.of("✕ compile final build"),
-                                            buildResult.timedOut()
-                                                                            ? "Build timed out."
-                                                                            : "Build exited " + buildResult.exitCode()
-                                                                                                            + ".",
-                                            buildLog, "mvn package -Pfat -q");
-            return;
-        }
-        appendPlain(List.of(styled("statusText", "  ✓ compiled final build")));
-
-        appendPlain(List.of(styled("statusText", "  … running tests (mvn test)")));
-        ProcessRunner.Result testResult;
-        try {
-            testResult = ProcessRunner.command("mvn", "test").workDir(root).redirectErrorStream(true).run();
-        } catch (Exception e) {
-            appendFailure(List.of("✓ compiled final build", "✕ run final tests"), "Test error: " + e.getMessage(), null,
-                                            "mvn test");
-            return;
-        }
-        Path testLog = writeLog("final-test", testResult.stdout());
-        if (testResult.exitCode() != 0 || testResult.timedOut()) {
-            appendFailure(List.of("✓ compiled final build", "✕ run final tests"), testResult.timedOut()
-                                            ? "Tests timed out."
-                                            : "Tests exited " + testResult.exitCode() + ".", testLog, "mvn test");
-            return;
-        }
-        appendPlain(List.of(styled("statusText", "  ✓ final tests passed")));
-
-        Path jar = SelfRespawn.findJarIn(root);
-        if (jar == null || !Files.exists(jar)) {
-            appendFailure(List.of("✓ compiled final build", "✓ final tests passed", "✕ find final jar"),
-                                            "Jar not found in " + root.resolve("target") + ".", buildLog,
-                                            "mvn package -Pfat -q");
-            return;
-        }
-
-        try {
-            SelfRespawn.backupJar(SelfRespawn.findCurrentJar());
-        } catch (Exception ignored) {}
-
-        if (!SelfRespawn.requestRespawn(jar, branch, root)) {
+        build.preserve(); // best effort: the goal's own build is what is about to run
+        if (!build.requestRespawn(compiled.jar(), branch, root)) {
             appendPlain(List.of(styled("statusWarn", "  … restart already pending")));
             return;
         }
-
         appendPlain(List.of(styled("statusText", "  → restarting")));
         SelfRespawn.maybeRespawn();
     }
 
     private void rollback() {
-        if (!SelfRespawn.canRollback()) {
+        if (!build.canRollback()) {
             appendPlain(List.of(styled("toolError", "no backup jar - nothing to rollback to"),
                                             styled("statusText", "recovery: mvn package -Pfat -q && /transcend")));
             return;
         }
 
-        Path jar = SelfRespawn.findCurrentJar();
-        if (jar == null) {
-            jar = SelfRespawn.findJarIn(Path.of(projectDir()));
-        }
+        Path jar = build.currentJar();
+        if (jar == null)
+            jar = build.findJarIn(Path.of(projectDir()));
         if (jar == null) {
             appendPlain(List.of(styled("toolError", "cannot determine target jar for rollback"), styled("statusText",
                                             "recovery: cp target/pijota-backup.jar target/pijota-$(date +%s).jar")));
@@ -468,7 +352,7 @@ final class TranscendenceOrchestrator {
         }
 
         try {
-            SelfRespawn.rollback(jar);
+            build.rollback(jar);
         } catch (Exception e) {
             appendPlain(List.of(styled("toolError", "rollback failed: " + e.getMessage()),
                                             styled("statusText", "recovery: cp target/pijota-backup.jar " + jar)));
@@ -480,7 +364,8 @@ final class TranscendenceOrchestrator {
         SelfRespawn.respawn(jar, sessionFile(), true);
         String err = SelfRespawn.lastRespawnError();
         if (err != null)
-            appendFailure(List.of("✓ restored previous build", "✕ restart"), err, null, "mvn package -Pfat -q");
+            show(new ArrayList<>(List.of(new SelfBuild.Step("✓ restored previous build", null, null, null, jar))),
+                                            SelfBuild.failed("restart", err, null, SelfBuild.PACKAGE), "");
     }
 
     private void merge(String branch) {

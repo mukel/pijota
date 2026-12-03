@@ -148,21 +148,51 @@ class TranscendenceOrchestratorTest {
     }
 
     @Test
-    void stepConcatenatesIconAndLabel() {
-        assertEquals("✓ done", TranscendenceOrchestrator.step("✓", "done"));
-    }
-
-    @Test
-    void stepHandlesErrorIcon() {
-        assertEquals("✕ failed", TranscendenceOrchestrator.step("✕", "failed"));
-    }
-
-    @Test
     void handleDoesNotThrowWhenUiIsNull(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
         var runtime = new org.pijota.extensions.testkit.FakeExtensionRuntime();
         runtime.setCwd(dir);
         var api = new org.pijota.extensions.testkit.FakeExtensionAPI(runtime);
         var orchestrator = new TranscendenceOrchestrator(api);
         assertDoesNotThrow(() -> orchestrator.handle(""));
+    }
+
+    /**
+     * /transcend runs the same steps as the model's tool, and a step that fails shows the same report: the steps so
+     * far, why, and that the running build is untouched.
+     */
+    @Test
+    void aFailedBuildShowsTheStepsWhyAndThatTheRunningBuildStays(
+                                    @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        java.nio.file.Files.createDirectory(dir.resolve(".git")); // a repository, but no pom.xml to build
+        var runtime = new org.pijota.extensions.testkit.FakeExtensionRuntime();
+        runtime.setCwd(dir);
+        var shown = new java.util.ArrayList<String>();
+        runtime.setUi(new org.pijota.extensions.testkit.FakeUiContext() {
+            @Override
+            public void appendOutput(java.util.List<String> lines) {
+                shown.addAll(lines);
+            }
+
+            @Override
+            public org.pijota.theme.AnsiTheme theme() {
+                return org.pijota.theme.AnsiTheme.plain();
+            }
+        });
+        var build = new org.pijota.util.SelfBuild() {
+            @Override
+            public java.nio.file.Path currentJar() {
+                return null;
+            }
+
+            @Override
+            public void backupJar(java.nio.file.Path jar) {}
+        };
+
+        new TranscendenceOrchestrator(new org.pijota.extensions.testkit.FakeExtensionAPI(runtime), build).handle("");
+
+        String out = org.pijota.testkit.AnsiStripper.strip(String.join("\n", shown));
+        assertTrue(out.contains("✓ preserved current build"), out);
+        assertTrue(out.contains("✕ compile new build"), out);
+        assertTrue(out.contains("Still running previous build.") && out.contains("No pom.xml found at"), out);
     }
 }
