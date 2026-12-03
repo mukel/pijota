@@ -159,6 +159,15 @@ class PromptRegionTest {
         assertTrue(AnsiStripper.strip(wide.get(0)).startsWith("/proj"));
         assertTrue(AnsiStripper.strip(wide.get(0)).endsWith("1K/1M · gpt"));
 
+        var longCwd = new PromptSnapshot(List.of(""), 0, 0, List.of())
+                                        .withCwd("~/Desktop/very-deep/workspace/project/subpackage (feat/speed)")
+                                        .withStatus("1K/1M · gpt");
+        var fitted = region.compose(50, THEME, longCwd).rows();
+        assertEquals(1, fitted.size(), "long cwd middle-truncates rather than wrapping footer to 2 rows: " + fitted);
+        assertEquals(49, AnsiWidth.visibleWidth(fitted.get(0)), fitted.get(0));
+        assertTrue(AnsiStripper.strip(fitted.get(0)).contains("…"));
+        assertTrue(AnsiStripper.strip(fitted.get(0)).endsWith("1K/1M · gpt"));
+
         var narrow = region.compose(16, THEME, snapshot).rows();
         assertTrue(narrow.size() >= 2, "narrow terminal falls back to separate rows: " + narrow);
         for (String row : narrow)

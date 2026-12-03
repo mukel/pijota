@@ -15,17 +15,17 @@ public final class WorkingAnimation {
     private static final Map<String, String[]> ANIMATIONS = new LinkedHashMap<>();
 
     static {
+        ANIMATIONS.put("spinner", new String[] {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"});
         ANIMATIONS.put("dots", new String[] {"●  ●●  ", " ● ●●  ", "  ●●●  ", "  ●● ● ", "  ●●  ●", "  ●● ● ",
                 "  ●●●  ", " ● ●●  "});
         ANIMATIONS.put("moon", new String[] {"🌑 ", "🌒 ", "🌓 ", "🌔 ", "🌕 ", "🌖 ", "🌗 ", "🌘 "});
-        ANIMATIONS.put("spinner", new String[] {"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"});
     }
 
     /** The styles that exist, from the table above: the source of truth a settings warning must quote. */
     public static final List<String> NAMES = List.copyOf(ANIMATIONS.keySet());
 
     private final AtomicInteger frameIndex = new AtomicInteger();
-    private volatile String style = "dots";
+    private volatile String style = "spinner";
 
     String style() {
         return style;
@@ -50,7 +50,7 @@ public final class WorkingAnimation {
     }
 
     String frame() {
-        String[] frames = ANIMATIONS.getOrDefault(style, ANIMATIONS.get("dots"));
+        String[] frames = ANIMATIONS.getOrDefault(style, ANIMATIONS.get("spinner"));
         return frames[Math.floorMod(frameIndex.get(), frames.length)];
     }
 }

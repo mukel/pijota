@@ -49,4 +49,22 @@ class PromptFileCompletionsTest {
 
         assertTrue(matches.isEmpty());
     }
+
+    @Test
+    void largeDirectoryCompletionFiltersAcrossCallsAndSeesNewFiles() throws Exception {
+        for (int i = 0; i < 80; i++)
+            Files.writeString(tempDir.resolve(String.format("item-%02d.txt", i)), "");
+
+        var first = PromptFileCompletions.complete("@" + tempDir.resolve("item-0"));
+        assertEquals(10, first.size());
+
+        var second = PromptFileCompletions.complete("@" + tempDir.resolve("item-79"));
+        assertEquals(1, second.size());
+        assertTrue(second.get(0).name().endsWith("item-79.txt"));
+
+        // Adding a new file updates directory mtime so the cache invalidates immediately.
+        Files.writeString(tempDir.resolve("item-99-new.txt"), "");
+        var added = PromptFileCompletions.complete("@" + tempDir.resolve("item-99"));
+        assertEquals(1, added.size());
+    }
 }

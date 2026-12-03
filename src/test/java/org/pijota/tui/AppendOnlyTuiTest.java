@@ -363,4 +363,36 @@ class AppendOnlyTuiTest {
         assertEquals(1, rows.size());
         assertTrue(AnsiStripper.strip(rows.get(0)).contains("Steering: hello"), rows.get(0));
     }
+
+    @Test
+    void gitBranchReadsHeadWithoutSpawningGit(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
+                                    throws Exception {
+        var repo = tmp.resolve("repo");
+        var sub = repo.resolve("src/main");
+        java.nio.file.Files.createDirectories(sub);
+        var gitDir = repo.resolve(".git");
+        java.nio.file.Files.createDirectories(gitDir);
+        java.nio.file.Files.writeString(gitDir.resolve("HEAD"), "ref: refs/heads/feat/speed\n");
+
+        assertEquals(" (feat/speed)", AppendOnlyTui.gitBranch(repo.toString()));
+        assertEquals(" (feat/speed)", AppendOnlyTui.gitBranch(sub.toString()));
+
+        // Detached HEAD returns empty.
+        java.nio.file.Files.writeString(gitDir.resolve("HEAD"), "0123456789abcdef0123456789abcdef01234567\n");
+        assertEquals("", AppendOnlyTui.gitBranch(repo.toString()));
+
+        // Worktree .git file pointing to external gitdir.
+        var wt = tmp.resolve("wt");
+        var wtGit = tmp.resolve("real-git/worktrees/wt");
+        java.nio.file.Files.createDirectories(wt);
+        java.nio.file.Files.createDirectories(wtGit);
+        java.nio.file.Files.writeString(wt.resolve(".git"), "gitdir: ../real-git/worktrees/wt\n");
+        java.nio.file.Files.writeString(wtGit.resolve("HEAD"), "ref: refs/heads/wt-branch\n");
+        assertEquals(" (wt-branch)", AppendOnlyTui.gitBranch(wt.toString()));
+
+        // Non-git dir returns empty.
+        var plain = tmp.resolve("plain");
+        java.nio.file.Files.createDirectories(plain);
+        assertEquals("", AppendOnlyTui.gitBranch(plain.toString()));
+    }
 }

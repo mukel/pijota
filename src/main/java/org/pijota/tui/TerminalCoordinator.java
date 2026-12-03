@@ -67,7 +67,7 @@ final class TerminalCoordinator implements AutoCloseable {
      * frame left behind, or a row of conversation overwritten. Dragging a window edge resizes it every few
      * milliseconds, so frames wait for the drag to pause. 75 ms reads as instant once it does.
      */
-    private static final long SETTLE_NANOS = TimeUnit.MILLISECONDS.toNanos(75);
+    private static final long SETTLE_NANOS = TimeUnit.MILLISECONDS.toNanos(35);
     private volatile long resizedAt = System.nanoTime() - SETTLE_NANOS;
 
     /** The window changed size: hold frames until it settles. */
@@ -116,9 +116,7 @@ final class TerminalCoordinator implements AutoCloseable {
         try {
             var batch = new ArrayList<UiOp>();
             while (running.get() || !queue.isEmpty()) {
-                UiOp first = queue.poll(5, TimeUnit.MILLISECONDS);
-                if (first == null)
-                    continue;
+                UiOp first = queue.take();
                 if (first instanceof UiOp.Stop)
                     return;
                 batch.clear();

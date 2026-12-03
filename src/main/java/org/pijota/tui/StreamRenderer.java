@@ -113,6 +113,14 @@ final class StreamRenderer {
         lastThinking = fullThinking;
     }
 
+    int thinkingTokens() {
+        return lastThinking.isBlank() ? 0 : (int) Util.approxTokens(lastThinking.length());
+    }
+
+    boolean hasVisibleStream() {
+        return contentStarted || (thinkingHeaderShown && !thinkingFooterShown);
+    }
+
     /**
      * Streams a thinking update (caller decides whether thinking should be shown). Returns true if it changed
      * scrollback this call (emitted the header or committed a completed line), signalling the caller to do a full

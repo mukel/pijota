@@ -676,6 +676,14 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         @Override
         public void setRunningShellCommand(String command) {
             inFlight.shellStarted(command, System.currentTimeMillis());
+            if (command == null)
+                refreshCwd();
+        }
+
+        @Override
+        public void appendShellOutput(String delta) {
+            inFlight.appendShellOutput(delta);
+            redrawLiveTailThrottled();
         }
 
         @Override
@@ -924,7 +932,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     public void run(String version, String cwd) {
         this.rawCwd = cwd;
-        this.cwd = shortenCwd(cwd) + gitBranch(cwd);
+        refreshCwd();
         this.pendingEdit = new PendingEditManager(cwd);
         this.fileRefs = new FileReferenceResolver(Path.of(cwd));
         Runtime.getRuntime().addShutdownHook(new Thread(this::close, "pijota-tui-shutdown"));
@@ -948,7 +956,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
                 showSessionPickerOnStart = false;
             }
             terminalUi.start(promptPresenter.decorate(promptEditor.snapshot()));
-            animator.scheduleAtFixedRate(this::tickWorkingAnimation, 125, 125, TimeUnit.MILLISECONDS);
+            animator.scheduleAtFixedRate(this::tickWorkingAnimation, 80, 80, TimeUnit.MILLISECONDS);
             inputThread = Thread.ofPlatform().name("pijota-tui-input").uncaughtExceptionHandler((t, e) -> {
                 // Last resort: never leave the terminal in raw mode if the input
                 // thread dies unexpectedly; restore it and unblock shutdown.
@@ -2469,20 +2477,28 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     }
 
     private void onAssistantMessage(Message.Assistant msg, Usage usage) {
-        if (usage == null)
-            activity.setPhase(null);
-        streamingContent = usage == null; // reserve the live-tail row for the whole streaming turn
         String content = msg.content() == null ? "" : msg.content();
+        boolean hasThinking = msg.thinking() != null && !msg.thinking().isBlank();
+        if (usage == null && (!content.isBlank() || (hasThinking && showThinking())))
+            activity.setPhase(null);
         boolean committed = false;
-        if (msg.thinking() != null && !msg.thinking().isBlank()) {
-            if (showThinking())
+        if (hasThinking) {
+            if (showThinking()) {
                 committed = streamRenderer.streamThinking(msg.thinking());
-            else
+            } else {
                 streamRenderer.recordThinking(msg.thinking()); // closeThinking explains the pause with ∴
+                if (usage == null && content.isBlank()) {
+                    int tok = streamRenderer.thinkingTokens();
+                    activity.setPhase(tok > 0
+                                                    ? "thinking" + TuiCopy.CHIP + Util.count(tok, "token", "tokens")
+                                                    : "thinking");
+                }
+            }
         }
         // Assistant messages always stream. Message renderers apply to custom messages (handled by the
         // CustomMessage case below), and never to assistant content, so they must not disable streaming.
         committed = streamRenderer.streamContent(content) || committed;
+        streamingContent = usage == null && (!content.isBlank() || streamRenderer.hasVisibleStream());
         if (usage != null) {
             streamRenderer.closeThinking();
             streamRenderer.flush();
@@ -2491,8 +2507,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             // A line just committed: a full redraw keeps the committed line and the region (with the refreshed
             // tail) in one consistent frame; otherwise the stale tail makes the prompt jitter up then down.
             redrawPrompt();
-        } else {
-            redrawStreamTail(); // live preview of the in-progress line, ~30fps
+        } else if (streamingContent) {
+            redrawStreamTail(); // live preview of the in-progress line, ~60fps
         }
     }
 
@@ -2543,6 +2559,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         String glyph = session.tool(msg.toolName()).map(Tool::glyph).orElse(ToolGlyphs.AGENT);
         appendPlain(ToolResultLines.compose(msg, rendered, args, theme, rawCwd, pathDisplay(), elapsedMs, glyph,
                                         blockWidth()));
+        if ("bash".equals(msg.toolName()))
+            refreshCwd();
         streamRenderer.separateNextContent(); // the answer resumes with one blank line of air
         pendingEdit.clear();
     }
@@ -2595,6 +2613,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             }
             case AgentEvent.AssistantMessage(Message.Assistant msg, var usage) -> onAssistantMessage(msg, usage);
             case AgentEvent.ToolStart(var name, var toolCallId, var args) -> onToolStart(name, toolCallId, args);
+            case AgentEvent.BashExecutionUpdate(var id, var delta) -> onBashUpdate(id, delta);
             case AgentEvent.ToolResult(Message.ToolResult msg) -> onToolResult(msg);
             case AgentEvent.Compaction c -> onCompaction(c);
             case AgentEvent.CompactionStream stream -> streamRenderer.renderCompactionStream(stream.content());
@@ -2650,8 +2669,9 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     /** Constant per process, so the OS-notation rewrite does not run on every repaint. */
     private static final String BACKGROUND_HINT = Keys.label(" \u00b7 Ctrl+B twice to background");
     private static final String INTERRUPT_HINT = Keys.label(" \u00b7 Esc twice to interrupt");
+    private static final int MAX_VISIBLE_LIVE_TOOLS = 4;
+    private static final int MAX_LIVE_OUTPUT_LINES = 3;
 
-    /** The user's own {@code !} command while it runs; the live tail names it the way it names a tool call. */
     /**
      * The width a block is laid out for. JLine reports 0 when it cannot size the terminal, and a block wrapped to 0
      * draws one character per row, so every caller floors it -- in one place rather than four.
@@ -2660,45 +2680,74 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         return Math.max(20, terminal.getWidth());
     }
 
-    /**
-     * The live line above the prompt naming what is running: a tool call, or the user's own {@code !} command.
-     * Committed results replace it in place, so the header appears to solidify. Null when nothing is in flight.
-     *
-     * <p>
-     * Whichever started most recently wins, so a tool call fired while a {@code !} command is still running does not
-     * leave the tail describing the older of the two.
-     */
-    private String runningToolTail() {
-        InFlight.Shell shell = inFlight.shell();
-        InFlight.Tool current = inFlight.newestTool();
-        if (shell != null && (current == null || shell.startedAtMs() >= current.startedAtMs())) {
-            long elapsed = System.currentTimeMillis() - shell.startedAtMs();
-            return tail("! " + shell.command(), elapsed, INTERRUPT_HINT);
-        }
-        if (current == null)
-            return null;
-        // The tool's own mark, not a fixed one: this is the most-watched line in the interface during a turn, and a
-        // hardcoded ● said every running tool -- a read, a search, a shell command -- had written to disk.
-        String mark = session.tool(current.name()).map(Tool::glyph).orElse(ToolGlyphs.AGENT);
-        var line = new StringBuilder(ToolResultLines.glyphPrefix(mark, current.name()))
-                                        .append(ToolResultLines.label(current.name()));
-        if (!current.detail().isBlank())
-            line.append(' ').append(current.detail());
-        long elapsed = System.currentTimeMillis() - current.startedAtMs();
-        // The registry lookup stays behind the elapsed guard: session.tool() takes a lock, and this runs on every
-        // repaint of every call, ~8 times a second, discarding the answer for the first three seconds of each.
-        String hint = elapsed >= HINT_AFTER_MS && detachableTool(current.name()) != null ? BACKGROUND_HINT : "";
-        return tail(line.toString(), elapsed, hint);
+    private void onBashUpdate(String callId, String delta) {
+        inFlight.appendToolOutput(callId, delta);
+        redrawLiveTailThrottled();
     }
 
     /**
-     * A live tail line: what is running, how long it has been going, and -- once it is slow enough to wonder about --
-     * what to press. No spinner: the status bar one row down is already animating, and two of them running at different
-     * phases read as two separate things working.
+     * The live block above the prompt naming what is running: up to 4 parallel tool calls and/or the user's own
+     * {@code !} command, styled in the same 3-tone grammar as committed blocks plus up to 3 rolling output lines.
      */
-    private String tail(String what, long elapsedMs, String hint) {
+    private String runningToolTail() {
+        var tools = inFlight.activeTools();
+        InFlight.Shell shell = inFlight.shell();
+        if (tools.isEmpty() && shell == null)
+            return null;
+
+        long now = System.currentTimeMillis();
+        var rows = new ArrayList<String>();
+        boolean showShellFirst = shell != null && !tools.isEmpty()
+                                        && shell.startedAtMs() < tools.getFirst().getValue().startedAtMs();
+        if (showShellFirst)
+            appendLiveShell(rows, shell, now);
+
+        if (tools.size() > MAX_VISIBLE_LIVE_TOOLS)
+            rows.add(theme.styled("commandMeta", "… +" + (tools.size() - MAX_VISIBLE_LIVE_TOOLS) + " more running"));
+        int start = Math.max(0, tools.size() - MAX_VISIBLE_LIVE_TOOLS);
+        for (int i = start; i < tools.size(); i++)
+            appendLiveTool(rows, tools.get(i).getKey(), tools.get(i).getValue(), now);
+
+        if (shell != null && !showShellFirst)
+            appendLiveShell(rows, shell, now);
+        return String.join("\n", rows);
+    }
+
+    private void appendLiveShell(List<String> rows, InFlight.Shell shell, long now) {
+        long elapsed = now - shell.startedAtMs();
+        rows.add(theme.styled("toolLabel", "! ") + theme.styled("text", TerminalText.printable(shell.command()))
+                                        + liveTailMeta(elapsed, INTERRUPT_HINT));
+        appendLivePreviewLines(rows, inFlight.shellOutputLines(MAX_LIVE_OUTPUT_LINES));
+    }
+
+    private void appendLiveTool(List<String> rows, String callId, InFlight.Tool tool, long now) {
+        String mark = session.tool(tool.name()).map(Tool::glyph).orElse(ToolGlyphs.AGENT);
+        String opener = ToolResultLines.glyphPrefix(mark, tool.name()) + ToolResultLines.label(tool.name());
+        var header = new StringBuilder(theme.styled("toolLabel", opener));
+        if (!tool.detail().isBlank())
+            header.append(' ').append(theme.styled("bash".equals(tool.name()) ? "text" : "statusText", tool.detail()));
+        long elapsed = now - tool.startedAtMs();
+        String hint = elapsed >= HINT_AFTER_MS && detachableTool(tool.name()) != null ? BACKGROUND_HINT : "";
+        header.append(liveTailMeta(elapsed, hint));
+        rows.add(header.toString());
+        appendLivePreviewLines(rows, inFlight.toolOutputLines(callId, MAX_LIVE_OUTPUT_LINES));
+    }
+
+    private void appendLivePreviewLines(List<String> rows, List<String> preview) {
+        if (preview.isEmpty())
+            return;
+        int maxCols = Math.max(10, blockWidth() - 3);
+        String rail = theme.styled("commandMeta", "│ ");
+        for (String raw : preview) {
+            String safe = AnsiWidth.truncateVisual(TerminalText.printableKeepingColour(raw), maxCols);
+            rows.add(rail + theme.styled("statusText", safe));
+        }
+    }
+
+    private String liveTailMeta(long elapsedMs, String hint) {
         String elapsed = elapsedMs >= 1000 ? "  " + Util.formatDuration(elapsedMs) : "";
-        return theme.styled("commandMeta", what + elapsed + (elapsedMs >= HINT_AFTER_MS ? hint : ""));
+        String shownHint = elapsedMs >= HINT_AFTER_MS ? hint : "";
+        return elapsed.isEmpty() && shownHint.isEmpty() ? "" : theme.styled("commandMeta", elapsed + shownHint);
     }
 
     private Tool.Detachable detachableTool(String name) {
@@ -2918,22 +2967,36 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         terminalUi.redrawPrompt(snapshot);
     }
 
-    // Coalesces the live streaming-tail repaint to ~30fps. The terminal writer thread already batches enqueued frames;
+    // Coalesces the live streaming-tail repaint to ~60fps. The terminal writer thread already batches enqueued frames;
     // this just avoids rebuilding a snapshot per token on the event thread. The final, line-committing frame goes
-    // through the unthrottled redrawPrompt(), and the 125ms working-animation tick is a backstop, so nothing is lost.
-    private static final long STREAM_REPAINT_INTERVAL_MS = 33;
+    // through the unthrottled redrawPrompt(), and the 80ms working-animation tick is a backstop, so nothing is lost.
+    private static final long STREAM_REPAINT_INTERVAL_MS = 16;
     private long lastStreamRepaintAt;
 
-    private void redrawStreamTail() {
-        if (suspendDepth > 0)
-            return;
+    private boolean repaintDue() {
+        if (suspendDepth > 0 || SelfRespawn.isRespawnInProgress())
+            return false;
         long now = System.currentTimeMillis();
         if (now - lastStreamRepaintAt < STREAM_REPAINT_INTERVAL_MS)
-            return;
+            return false;
         lastStreamRepaintAt = now;
+        return true;
+    }
+
+    private void redrawStreamTail() {
+        if (!repaintDue())
+            return;
         String tail = streamRenderer.liveTail().orElse(null);
         // Blank tail (between lines) needs no repaint: the just-committed line's append frame already refreshed the
         // region. Otherwise repaint just the tail row in place, no whole-region erase, so streaming never strobes.
+        if (tail != null && !tail.isBlank())
+            terminalUi.updateStreamTail(tail);
+    }
+
+    private void redrawLiveTailThrottled() {
+        if (streamingContent || !repaintDue())
+            return;
+        String tail = runningToolTail();
         if (tail != null && !tail.isBlank())
             terminalUi.updateStreamTail(tail);
     }
@@ -2964,12 +3027,42 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         return Math.max(3, terminal.getHeight() - others - 3);
     }
 
+    private void refreshCwd() {
+        if (rawCwd != null)
+            this.cwd = shortenCwd(rawCwd) + gitBranch(rawCwd);
+    }
+
+    /** Reads {@code .git/HEAD} directly without spawning {@code git}, handling parent traversal and worktrees. */
     static String gitBranch(String cwd) {
+        if (cwd == null || cwd.isBlank())
+            return "";
         try {
-            String out = ProcessRunner.command("git", "branch", "--show-current").workDir(Path.of(cwd))
-                                            .timeout(5, TimeUnit.SECONDS).runCapture().strip();
-            if (!out.isEmpty())
-                return " (" + out + ")";
+            Path dir = Path.of(cwd).toAbsolutePath().normalize();
+            while (dir != null) {
+                Path dotGit = dir.resolve(".git");
+                Path gitDir = null;
+                if (Files.isDirectory(dotGit)) {
+                    gitDir = dotGit;
+                } else if (Files.isRegularFile(dotGit)) {
+                    String line = Files.readString(dotGit, StandardCharsets.UTF_8).lines().findFirst().orElse("")
+                                                    .strip();
+                    if (line.startsWith("gitdir:"))
+                        gitDir = dir.resolve(line.substring("gitdir:".length()).strip()).normalize();
+                }
+                if (gitDir != null) {
+                    Path headFile = gitDir.resolve("HEAD");
+                    if (!Files.isRegularFile(headFile))
+                        return "";
+                    String head = Files.readString(headFile, StandardCharsets.UTF_8).lines().findFirst().orElse("")
+                                                    .strip();
+                    if (head.startsWith("ref: refs/heads/")) {
+                        String branch = head.substring("ref: refs/heads/".length()).strip();
+                        return branch.isEmpty() ? "" : " (" + branch + ")";
+                    }
+                    return "";
+                }
+                dir = dir.getParent();
+            }
         } catch (Exception ignored) {}
         return "";
     }

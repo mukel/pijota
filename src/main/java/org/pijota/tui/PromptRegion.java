@@ -237,6 +237,11 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
             int rightW = hasStatus ? AnsiWidth.visibleWidth(ctx.status()) : 0;
             if (hasCwd && hasStatus && leftW + 2 + rightW <= maxCols) {
                 rows.add(theme.styled("cwdLine", ctx.cwd()) + " ".repeat(maxCols - leftW - rightW) + ctx.status());
+            } else if (hasCwd && hasStatus && rightW + 2 + 12 <= maxCols) {
+                String fittedCwd = AnsiWidth.truncateMiddle(ctx.cwd(), maxCols - rightW - 2);
+                int fittedW = AnsiWidth.visibleWidth(fittedCwd);
+                rows.add(theme.styled("cwdLine", fittedCwd) + " ".repeat(Math.max(2, maxCols - fittedW - rightW))
+                                                + ctx.status());
             } else {
                 if (hasCwd)
                     rows.add(theme.styled("cwdLine", AnsiWidth.truncateMiddle(ctx.cwd(), width)));

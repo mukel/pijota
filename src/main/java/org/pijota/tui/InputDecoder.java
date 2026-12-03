@@ -230,7 +230,7 @@ public final class InputDecoder {
         Key key = readEscapeOnce(in);
         if (key != Key.Special.ESC)
             return key;
-        int peek = in.read(LONE_ESC_WAIT_MS);
+        int peek = in.read(DOUBLE_ESC_PEEK_MS);
         if (peek < 0)
             return Key.Special.ESC;
         if (peek != 27) {
@@ -248,6 +248,8 @@ public final class InputDecoder {
      */
     private static final int LONE_ESC_WAIT_MS = System.getenv("SSH_CONNECTION") != null
                                     || System.getenv("SSH_TTY") != null ? 100 : 20;
+    /** Brief peek for buffered double-Esc bytes; real double-presses go through AppendOnlyTui's DoublePressGate. */
+    private static final int DOUBLE_ESC_PEEK_MS = 1;
     /** Bytes inside a sequence that has begun: by then more is certainly coming. */
     private static final int SEQUENCE_BYTE_WAIT_MS = 50;
 

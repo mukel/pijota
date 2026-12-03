@@ -83,4 +83,40 @@ class InFlightTest {
         inFlight.shellStarted(null, 2_000);
         assertNull(inFlight.shell(), "null is how the interface says the ! command finished");
     }
+
+    @Test
+    void liveOutputKeepsRollingTailAndHandlesCarriageReturnOverwrite() {
+        var inFlight = new InFlight();
+        inFlight.toolStarted("b1", "bash", "mvn test", () -> "{}", 1_000);
+        inFlight.appendToolOutput("b1", "line 1\n\nline 2\rprogress 10%\rprogress 50%\nline 3\nline 4\nline 5");
+
+        // Blanks dropped, \r overwrites in place, partial last line included, newest N kept.
+        assertEquals(java.util.List.of("line 3", "line 4", "line 5"), inFlight.toolOutputLines("b1", 3));
+        assertEquals(java.util.List.of("progress 50%", "line 3", "line 4", "line 5"),
+                                        inFlight.toolOutputLines("b1", 4));
+
+        // Finished/cleared tools drop their output buffers.
+        inFlight.toolFinished("b1");
+        assertTrue(inFlight.toolOutputLines("b1", 3).isEmpty());
+
+        inFlight.shellStarted("ping", 2_000);
+        inFlight.appendShellOutput("first\r\nsecond"); // CRLF does not treat \r as overwrite
+        assertEquals(java.util.List.of("first", "second"), inFlight.shellOutputLines(3));
+        inFlight.shellStarted(null, 3_000);
+        assertTrue(inFlight.shellOutputLines(3).isEmpty());
+    }
+
+    @Test
+    void activeToolsListsRunningCallsOldestFirstWithoutClearing() {
+        var inFlight = new InFlight();
+        inFlight.toolStarted("b", "grep", "B", () -> "{}", 2_000);
+        inFlight.toolStarted("a", "read", "A", () -> "{}", 1_000);
+        inFlight.toolStarted("c", "glob", "C", () -> "{}", 3_000);
+
+        assertEquals(java.util.List.of("a", "b", "c"),
+                                        inFlight.activeTools().stream().map(java.util.Map.Entry::getKey).toList());
+        assertFalse(inFlight.noTools());
+        inFlight.clearTools();
+        assertTrue(inFlight.activeTools().isEmpty());
+    }
 }

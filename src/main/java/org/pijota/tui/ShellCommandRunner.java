@@ -34,6 +34,9 @@ final class ShellCommandRunner {
          * could see that something was slow, not what, and nothing said Esc twice would end it.
          */
         void setRunningShellCommand(String command);
+
+        /** Receives live stdout chunks from a running {@code !}/{@code !!} command. */
+        default void appendShellOutput(String delta) {}
     }
 
     private final Host host;
@@ -79,6 +82,7 @@ final class ShellCommandRunner {
             try {
                 var result = ProcessRunner.command(shell, Platform.shellCommandFlag(shell), effective)
                                                 .redirectErrorStream(true).noTimeout().onStart(p -> activeProcess = p)
+                                                .onStdoutChunk(host::appendShellOutput)
                                                 .environment(host.shellEnvironment()).run();
                 host.appendPlain(host.shellBlock(marker(addToContext), effective, result.stdout(), result.exitCode(),
                                                 System.currentTimeMillis() - startedAt));

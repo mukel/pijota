@@ -20,8 +20,11 @@ class PromptPresenterTest {
     private long tokens = 1000;
     private int messages = 3;
     private double cost;
+    private String cwd = "/w";
     private String sessionName;
     private List<String> extensionLines = List.of();
+
+    private String liveTail;
 
     /** The presenter wired to this test's collaborators, so a test can put the bar into a real state and read it. */
     private PromptPresenter presenter() {
@@ -34,7 +37,7 @@ class PromptPresenterTest {
 
             @Override
             public String cwd() {
-                return "/w";
+                return cwd;
             }
 
             @Override
@@ -74,7 +77,7 @@ class PromptPresenterTest {
 
             @Override
             public String liveStreamTail() {
-                return null;
+                return liveTail;
             }
         };
         return new PromptPresenter(host, activity, statusOverride, new DialogHandler(new DialogHandler.Host() {
@@ -188,21 +191,33 @@ class PromptPresenterTest {
     @Test
     void anIdleBarCarriesNoActivity() {
         assertFalse(statusBar().contains("waiting"), statusBar());
+        assertNull(decorate().streamTail());
         assertEquals(PromptSnapshot.PromptState.IDLE, decorate().promptState());
     }
 
     @Test
-    void aRunningTurnNamesItsPhaseAndSaysTheBarIsBusy() {
+    void aRunningTurnMovesActivityAboveRuleAndKeepsFooterStatic() {
         activity.begin("waiting for model");
-        assertTrue(statusBar().contains("waiting for model"), statusBar());
-        assertEquals(PromptSnapshot.PromptState.BUSY, decorate().promptState());
+        var snap = decorate();
+        String tail = AnsiStripper.strip(snap.streamTail());
+        assertTrue(tail.contains("waiting for model"), tail);
+        assertFalse(statusBar().contains("waiting for model"), "footer stays static: " + statusBar());
+        assertEquals(PromptSnapshot.PromptState.BUSY, snap.promptState());
+    }
+
+    @Test
+    void hostLiveStreamTailTakesPrecedenceOverBusySpinner() {
+        activity.begin("waiting for model");
+        liveTail = "$ mvn test";
+        assertEquals("$ mvn test", decorate().streamTail());
     }
 
     /** A sub-second turn is not timed: a counter that flashes 0s and vanishes is noise, not progress. */
     @Test
     void onlyATurnWorthWaitingForIsTimed() {
         activity.begin("waiting for model");
-        assertFalse(statusBar().matches(".*\\b0s\\b.*"), "an instant turn shows no counter: " + statusBar());
+        String tail = AnsiStripper.strip(decorate().streamTail());
+        assertFalse(tail.matches(".*\\b0s\\b.*"), "an instant turn shows no counter: " + tail);
     }
 
     // ---- queued follow-ups and the start hint ---------------------------------------------------------------------
@@ -239,6 +254,9 @@ class PromptPresenterTest {
         assertEquals("/w", AnsiStripper.strip(decorate().cwd()));
         sessionName = "refactor-tui";
         assertTrue(AnsiStripper.strip(decorate().cwd()).contains("refactor-tui"), decorate().cwd());
+        cwd = null;
+        sessionName = null;
+        assertEquals("", decorate().cwd());
     }
 
     /**
@@ -301,5 +319,8 @@ class PromptPresenterTest {
                                         .suggestion());
         messages = 2;
         assertNull(decorate().suggestion());
+        activity.begin("waiting for model");
+        assertEquals("Steer turn…", decorate().suggestion());
+        assertNull(decorate("steer").suggestion());
     }
 }

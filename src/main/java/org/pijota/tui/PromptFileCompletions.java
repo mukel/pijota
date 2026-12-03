@@ -4,10 +4,24 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 final class PromptFileCompletions {
+    private static final int LARGE_DIR_THRESHOLD = 64;
+    private static final long CACHE_TTL_NANOS = TimeUnit.SECONDS.toNanos(2);
+
+    private record Entry(String name, String lower, boolean isDir) {
+    }
+
+    private record DirCache(Path dir, FileTime mtime, long cachedAtNanos, List<Entry> entries) {
+    }
+
+    private static volatile DirCache cache;
+
     private PromptFileCompletions() {}
 
     static List<CompletionItem> complete(String text) {
@@ -36,28 +50,40 @@ final class PromptFileCompletions {
                 dir = Path.of("").toAbsolutePath();
                 filePrefix = prefix;
             }
+            dir = dir.normalize();
             if (!Files.isDirectory(dir))
                 return List.of();
-            String fPrefix = filePrefix.toLowerCase();
-            try (var stream = Files.list(dir)) {
-                return stream.filter(p -> {
-                    String name = p.getFileName().toString();
-                    return !name.startsWith(".") && name.toLowerCase().contains(fPrefix);
-                }).sorted(Comparator.comparing(p -> p.getFileName().toString().toLowerCase())).limit(15).map(p -> {
-                    String name = p.getFileName().toString();
-                    // A file name is somebody else's bytes too, and on Linux it may hold an ESC. The agent creates
-                    // files from archives, downloads and generated output, so the listing is not a trusted source.
-                    String display = TerminalText.printable(at
-                                                    + (lastSep >= 0 ? prefix.substring(0, lastSep + 1) + name : name));
-                    if (Files.isDirectory(p))
-                        display += "/";
-                    return new CompletionItem(display, Files.isDirectory(p) ? "dir" : "");
-                }).toList();
-            } catch (IOException e) {
-                return List.of();
-            }
+            String fPrefix = filePrefix.toLowerCase(Locale.ROOT);
+            String basePrefix = at + (lastSep >= 0 ? prefix.substring(0, lastSep + 1) : "");
+            return entriesFor(dir).stream().filter(e -> e.lower().contains(fPrefix)).limit(15).map(e -> {
+                // A file name is somebody else's bytes too, and on Linux it may hold an ESC. The agent creates
+                // files from archives, downloads and generated output, so the listing is not a trusted source.
+                String display = TerminalText.printable(basePrefix + e.name()) + (e.isDir() ? "/" : "");
+                return new CompletionItem(display, e.isDir() ? "dir" : "");
+            }).toList();
         } catch (Exception e) {
             return List.of();
         }
+    }
+
+    private static List<Entry> entriesFor(Path dir) throws IOException {
+        FileTime mtime = Files.getLastModifiedTime(dir);
+        long now = System.nanoTime();
+        DirCache cached = cache;
+        if (cached != null && cached.dir().equals(dir) && cached.mtime().equals(mtime)
+                                        && now - cached.cachedAtNanos() < CACHE_TTL_NANOS)
+            return cached.entries();
+        List<Entry> scanned;
+        try (var stream = Files.list(dir)) {
+            scanned = stream.map(p -> {
+                String name = p.getFileName().toString();
+                if (name.startsWith("."))
+                    return null;
+                return new Entry(name, name.toLowerCase(Locale.ROOT), Files.isDirectory(p));
+            }).filter(java.util.Objects::nonNull).sorted(Comparator.comparing(Entry::lower)).toList();
+        }
+        if (scanned.size() > LARGE_DIR_THRESHOLD)
+            cache = new DirCache(dir, mtime, now, scanned);
+        return scanned;
     }
 }

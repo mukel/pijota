@@ -181,7 +181,7 @@ public final class SettingsManager {
     }
 
     public String workingAnimation() {
-        return config.workingAnimation() != null ? config.workingAnimation() : "dots";
+        return config.workingAnimation() != null ? config.workingAnimation() : "spinner";
     }
 
     public void setWorkingAnimation(String name) {
