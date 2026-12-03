@@ -89,7 +89,8 @@ class StreamingMarkdownFormatterTest {
 
         String openText = opening.stream().map(l -> AnsiStripper.strip(l.text())).collect(Collectors.joining("\n"));
         assertFalse(openText.contains("```"), "no fence marker: " + openText);
-        assertTrue(openText.contains("python"), "the language introduces the block: " + openText);
+        assertTrue(openText.contains("── python ─"),
+                                        "the language introduces the block with hairline framing: " + openText);
         assertEquals("@lru_cache(maxsize=None)", AnsiStripper.strip(code));
         assertTrue(code.contains("\u001B["), "code should be syntax styled");
         for (var line : closing)
@@ -235,7 +236,8 @@ class StreamingMarkdownFormatterTest {
         var formatter = new StreamingMarkdownFormatter(AnsiTheme.dark());
         var opening = formatter.format("~~~ruby");
         String label = opening.stream().map(l -> AnsiStripper.strip(l.text())).collect(Collectors.joining());
-        assertEquals("ruby", label, "a ~~~ fence is a fence, and is labelled the same way");
+        assertTrue(label.contains("── ruby ─"), "a ~~~ fence is labelled the same way: " + label);
+        assertFalse(label.contains("~~~"), label);
     }
 
     @Test
@@ -287,7 +289,8 @@ class StreamingMarkdownFormatterTest {
         var prefixedFormatter = new StreamingMarkdownFormatter(AnsiTheme.dark());
         String prefixed = prefixedFormatter.format("```language-js").stream().map(l -> AnsiStripper.strip(l.text()))
                                         .collect(Collectors.joining());
-        assertEquals("javascript", prefixed, "the label is the normalized language, not the raw info string");
+        assertTrue(prefixed.contains("── javascript ─") && !prefixed.contains("language-js"),
+                                        "the label is the normalized language, not the raw info string: " + prefixed);
     }
 
     @Test

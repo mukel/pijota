@@ -8,7 +8,10 @@ import java.util.List;
  * after the first: a list item's continuation sits under its text and a quote keeps its bar, where a plain wrap left
  * both at column zero and the item or quote visibly broke apart.
  */
-record StyledLine(String text, String hanging) {
+record StyledLine(String text, String hanging, int maxWidth) {
+    /** Comfortable prose measure on wide screens; tables, code, and diffs keep full terminal width. */
+    static final int PROSE_MEASURE = 104;
+
     public StyledLine {
         if (text == null)
             text = "";
@@ -16,8 +19,20 @@ record StyledLine(String text, String hanging) {
             hanging = "";
     }
 
+    StyledLine(String text, String hanging) {
+        this(text, hanging, 0);
+    }
+
     public static StyledLine of(String text) {
-        return new StyledLine(text, "");
+        return new StyledLine(text, "", 0);
+    }
+
+    static StyledLine prose(String text) {
+        return new StyledLine(text, "", PROSE_MEASURE);
+    }
+
+    static StyledLine prose(String text, String hanging) {
+        return new StyledLine(text, hanging, PROSE_MEASURE);
     }
 
     /**
@@ -40,13 +55,14 @@ record StyledLine(String text, String hanging) {
         return new StyledLine(text, " ".repeat(spaces));
     }
 
-    /** The physical rows this line takes at {@code width}. */
+    /** The physical rows this line takes at {@code width}, capped by {@link #maxWidth} when set. */
     List<String> rows(int width) {
+        int effective = maxWidth > 0 ? Math.min(width, maxWidth) : width;
         int indent = AnsiWidth.visibleWidth(hanging);
         // Too narrow to indent and still say anything: wrap plainly rather than one word per row.
-        if (indent == 0 || width - indent < 12)
-            return AnsiWidth.wrapPreservingAnsi(text, width);
-        var rows = new ArrayList<>(AnsiWidth.wrapPreservingAnsi(text, width - indent));
+        if (indent == 0 || effective - indent < 12)
+            return AnsiWidth.wrapPreservingAnsi(text, effective);
+        var rows = new ArrayList<>(AnsiWidth.wrapPreservingAnsi(text, effective - indent));
         for (int i = 1; i < rows.size(); i++)
             rows.set(i, hanging + rows.get(i));
         return rows;

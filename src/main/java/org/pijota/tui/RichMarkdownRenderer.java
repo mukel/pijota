@@ -81,7 +81,11 @@ final class RichMarkdownRenderer implements MarkdownRenderer {
         String pad = " ".repeat(indent);
         var out = new ArrayList<StyledLine>(blocks.size());
         for (StyledLine l : blocks)
-            out.add(l.text().isBlank() ? l : StyledLine.of(pad + l.text()));
+            out.add(l.text().isBlank()
+                                            ? l
+                                            : new StyledLine(pad + l.text(), l.hanging().isEmpty()
+                                                                            ? ""
+                                                                            : pad + l.hanging(), l.maxWidth()));
         return out;
     }
 
@@ -101,7 +105,7 @@ final class RichMarkdownRenderer implements MarkdownRenderer {
         if (node instanceof Heading h) {
             out.add(StyledLine.of(heading(h.getLevel(), MarkdownInline.plainText(h))));
         } else if (node instanceof Paragraph p) {
-            out.add(StyledLine.of(inline.children(p, base, italic)));
+            out.add(StyledLine.prose(inline.children(p, base, italic)));
         } else if (node instanceof BulletList list) {
             for (Node item = list.getFirstChild(); item != null; item = item.getNext())
                 renderItem(item, base, italic, depth, LIST_BULLET, out);
@@ -119,7 +123,7 @@ final class RichMarkdownRenderer implements MarkdownRenderer {
                 out.add(StyledLine.of(theme.styled("blockquote", "│"))); // empty quote line ("> " on its own)
             else
                 for (StyledLine line : inner)
-                    out.add(new StyledLine(bar + line.text(), bar + line.hanging()));
+                    out.add(StyledLine.prose(bar + line.text(), bar + line.hanging()));
         } else if (node instanceof ThematicBreak) {
             // Same glyph, width, and colour as table divisions (the "hr" slot: soft grey, thin), and one column short
             // of the terminal for the same reason as PromptRegion.rule: a row that fills the last column is flagged
@@ -159,12 +163,12 @@ final class RichMarkdownRenderer implements MarkdownRenderer {
             if (child instanceof BulletList || child instanceof OrderedList) {
                 renderBlock(child, base, italic, depth + 1, out); // nested list
             } else if (first) {
-                out.add(new StyledLine(lead + inline.children(child, base, italic), under));
+                out.add(StyledLine.prose(lead + inline.children(child, base, italic), under));
                 first = false;
             } else {
                 String s = inline.children(child, base, italic);
                 if (!s.isEmpty())
-                    out.add(new StyledLine(under + s, under)); // a further paragraph, aligned under the text
+                    out.add(StyledLine.prose(under + s, under)); // a further paragraph, aligned under the text
             }
         }
         if (first)
@@ -193,8 +197,9 @@ final class RichMarkdownRenderer implements MarkdownRenderer {
     private String heading(int level, String text) {
         if (!theme.enabled || text.isEmpty())
             return text;
+        String slot = level <= 2 ? "heading" : level == 3 ? "text" : "statusText";
         var sb = new StringBuilder();
-        sb.append(theme.style("heading")).append(BOLD);
+        sb.append(theme.style(slot)).append(BOLD);
         if (level == 1)
             sb.append(UNDERLINE);
         return sb.append(text).append(theme.reset()).toString();

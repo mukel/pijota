@@ -57,6 +57,30 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
         return "─".repeat(Math.max(1, width - 1));
     }
 
+    /** Paints a selected overlay row across {@code width - 1} columns with {@code selectionBg} when enabled. */
+    static String highlightRow(String row, AnsiTheme theme, int width) {
+        String bg = theme.style("selectionBg");
+        if (bg.isEmpty())
+            return AnsiWidth.truncateVisual(row, width);
+        int barW = Math.max(1, width - 1);
+        String clipped = AnsiWidth.truncateVisual(row, barW);
+        int pad = Math.max(0, barW - AnsiWidth.visibleWidth(clipped));
+        return bg + clipped.replace("\033[0m", "\033[0m" + bg) + " ".repeat(pad) + theme.reset();
+    }
+
+    /** Draws a hairline section header ({@code title ──────── total}) fitted inside {@code width - 1} columns. */
+    static String sectionHeader(AnsiTheme theme, int width, String title, String rightLabel) {
+        String safeTitle = title == null ? "" : title.strip();
+        String safeRight = rightLabel == null ? "" : rightLabel.strip();
+        int maxCols = Math.max(1, width - 1);
+        String rightPart = safeRight.isEmpty() ? "" : " " + safeRight;
+        int fixed = AnsiWidth.visibleWidth(safeTitle) + 1 + AnsiWidth.visibleWidth(rightPart);
+        if (fixed + 2 <= maxCols)
+            return theme.styled("hr", safeTitle + " " + "─".repeat(maxCols - fixed) + rightPart);
+        String fallback = safeRight.isEmpty() ? safeTitle : safeTitle + "  " + safeRight;
+        return theme.styled("hr", AnsiWidth.truncateVisual(fallback, width));
+    }
+
     /**
      * The ghost suffix clipped to a single line that fits {@code room} visible columns, so a long or multiline history
      * suggestion can't wrap onto the next terminal row and corrupt the prompt's cursor/layout bookkeeping.
@@ -249,6 +273,9 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
                     rows.addAll(AnsiWidth.wrapPreservingAnsi(ctx.status(), width));
             }
 
+            if (hasText(ctx.hint()))
+                rows.add(theme.styled("dim", TuiCopy.fit(ctx.hint(), maxCols)));
+
             // Wrapped, like the status line directly above, and for the same reason. This one truncated instead, so
             // at 30 columns "Sessions: Enter load, Ctrl+X delete" became "Sessions: Enter load, Ctrl+" -- losing the
             // key that does the thing, and stopping mid-token, which does not read as narrow, it reads as broken.
@@ -314,7 +341,7 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
             var rows = new ArrayList<String>();
             // Ctrl+R lists earlier prompts, each labelled "history" (PromptHistory); the panel says so too.
             String title = list.stream().allMatch(c -> "history".equals(c.description())) ? "history" : "suggestions";
-            rows.add(AnsiWidth.truncateVisual(theme.styled("hr", title), width));
+            rows.add(PromptRegion.sectionHeader(theme, width, title, ""));
 
             int start = 0;
             if (total > MAX_VISIBLE) {
@@ -325,17 +352,16 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
 
             for (int i = start; i < end; i++) {
                 var item = list.get(i);
-                String row = i == sel
-                                                ? theme.styled("prompt", "› ") + theme.styled("heading", item.name())
-                                                                                + theme.styled("statusText", padRight(
-                                                                                                                item.description(),
-                                                                                                                maxLen,
-                                                                                                                item.name(),
-                                                                                                                width))
-                                                : "  " + theme.styled("statusText", item.name() + padRight(
-                                                                                item.description(), maxLen, item.name(),
-                                                                                width));
-                rows.add(AnsiWidth.truncateVisual(row, width));
+                if (i == sel) {
+                    String row = theme.styled("prompt", "› ") + theme.styled("heading", item.name()) + theme.styled(
+                                                    "statusText",
+                                                    padRight(item.description(), maxLen, item.name(), width));
+                    rows.add(PromptRegion.highlightRow(row, theme, width));
+                } else {
+                    String row = "  " + theme.styled("statusText", item.name()
+                                                    + padRight(item.description(), maxLen, item.name(), width));
+                    rows.add(AnsiWidth.truncateVisual(row, width));
+                }
             }
 
             rows.add(TuiCopy.footer(theme, width, (sel + 1) + "/" + total, "Enter select", "↑/↓ navigate",

@@ -149,6 +149,19 @@ class PromptRegionTest {
     }
 
     @Test
+    void completionSelectedRowCarriesSelectionBgBarAndHairlineHeader() {
+        var region = new PromptRegion.Completions();
+        var items = List.of(new CompletionItem("/help", "Show help"), new CompletionItem("/model", "Switch model"));
+        var rows = region.compose(60, THEME, new PromptSnapshot(List.of("/"), 0, 1, items, 0)).rows();
+        String bg = THEME.style("selectionBg");
+        assertFalse(bg.isEmpty());
+        assertTrue(AnsiStripper.strip(rows.get(0)).contains("─"));
+        assertTrue(rows.get(1).contains(bg));
+        assertEquals(59, AnsiWidth.visibleWidth(rows.get(1)));
+        assertFalse(rows.get(2).contains(bg));
+    }
+
+    @Test
     void statusBarSplitsCwdAndStatusOntoOneRowWhenRoomAllowsAndWrapsWhenNarrow() {
         var region = new PromptRegion.StatusBar();
         var snapshot = new PromptSnapshot(List.of(""), 0, 0, List.of()).withCwd("/proj").withStatus("1K/1M · gpt");
@@ -174,5 +187,14 @@ class PromptRegionTest {
         assertTrue(narrow.size() >= 2, "narrow terminal falls back to separate rows: " + narrow);
         for (String row : narrow)
             assertTrue(AnsiWidth.visibleWidth(row) <= 16, "narrow row exceeds width 16: " + row);
+
+        var withHint = snapshot.withHint(TuiCopy.START_HINT);
+        var hinted = region.compose(80, THEME, withHint).rows();
+        assertEquals(2, hinted.size(), "row 1 split footer + row 2 fitted hint: " + hinted);
+        assertEquals(79, AnsiWidth.visibleWidth(hinted.get(0)));
+        assertTrue(AnsiStripper.strip(hinted.get(1)).contains("/help"));
+        var narrowHint = region.compose(40, THEME, withHint).rows();
+        assertEquals(2, narrowHint.size());
+        assertTrue(AnsiWidth.visibleWidth(narrowHint.get(1)) <= 39, "hint drops whole chips cleanly");
     }
 }

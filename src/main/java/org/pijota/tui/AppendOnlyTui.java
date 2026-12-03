@@ -2724,8 +2724,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         String mark = session.tool(tool.name()).map(Tool::glyph).orElse(ToolGlyphs.AGENT);
         String opener = ToolResultLines.glyphPrefix(mark, tool.name()) + ToolResultLines.label(tool.name());
         var header = new StringBuilder(theme.styled("toolLabel", opener));
-        if (!tool.detail().isBlank())
-            header.append(' ').append(theme.styled("bash".equals(tool.name()) ? "text" : "statusText", tool.detail()));
+        if (!tool.detail().isBlank()) {
+            boolean isBash = "bash".equals(tool.name());
+            header.append(' ').append(theme.styled(isBash ? "text" : "statusText", tool.detail()));
+        }
         long elapsed = now - tool.startedAtMs();
         String hint = elapsed >= HINT_AFTER_MS && detachableTool(tool.name()) != null ? BACKGROUND_HINT : "";
         header.append(liveTailMeta(elapsed, hint));

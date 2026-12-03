@@ -57,6 +57,7 @@ public class AnsiTheme {
     public String prompt = "#F29111";
     public String promptEcho = "dim";
     public String userBg = "bg:#232530";
+    public String selectionBg = "bg:#2c3040";
     public String toolLabel = "#F29111";
     public String toolResult = "dim";
     public String toolError = "red";
@@ -138,6 +139,7 @@ public class AnsiTheme {
         t.cwdLine = "#666666";
         t.thinkingText = "#666666";
         t.userBg = "bg:#eceef2";
+        t.selectionBg = "bg:#e2e6ef";
         return t;
     }
 
@@ -343,6 +345,7 @@ public class AnsiTheme {
         t.diffAddWord = bgColor(c, vars, "toolDiffAddedBg", t.diffAddWord);
         t.diffDeleteWord = bgColor(c, vars, "toolDiffRemovedBg", t.diffDeleteWord);
         t.userBg = bgColor(c, vars, "userMessageBg", t.userBg);
+        t.selectionBg = bgColor(c, vars, "selectedBg", t.selectionBg);
 
         addExtra(t, c, vars, "mdLink", "mdLinkUrl", "mdListBullet", "success", "warning", "selectedBg", "userMessageBg",
                                         "userMessageText", "customMessageBg", "customMessageText", "customMessageLabel",

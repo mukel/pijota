@@ -104,13 +104,12 @@ final class PromptPresenter {
         if (!queued.isEmpty())
             stats.append(theme.styled("statusText",
                                             TuiCopy.GROUP + "queued " + queued.size() + TuiCopy.CHIP + "/undo"));
-        else if (!activity.isBusy() && host.messageCount() == 0)
-            stats.append(theme.styled("dim", TuiCopy.GROUP + TuiCopy.START_HINT));
+        String hint = queued.isEmpty() && !activity.isBusy() && host.messageCount() == 0 ? TuiCopy.START_HINT : null;
 
         var decorated = snapshot.withCwd(cwd.toString()).withStatus(stats.toString()).withContextPct(tokenPct())
                                         .withPendingMessages(queued).withExtensionLines(mergedExtensionLines())
                                         .withPromptState(promptState(snapshot, status))
-                                        .withStreamTail(host.liveStreamTail()).withWarning(status);
+                                        .withStreamTail(host.liveStreamTail()).withWarning(status).withHint(hint);
         // Only into an empty box: the affordance shares the ghost slot with the editor's own suggestion, and the
         // editor's is the one that matters once there is something to complete.
         String affordance = dialogs.caretAffordance();

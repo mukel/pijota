@@ -40,4 +40,15 @@ class StyledLineTest {
         }
         assertEquals("", StyledLine.indented("no indent here").hanging());
     }
+
+    @Test
+    void proseCapsMeasureOnWideTerminalsWhileCodeStaysFullWidth() {
+        String longText = "word ".repeat(35).strip();
+        var proseRows = StyledLine.prose(longText).rows(180);
+        assertTrue(proseRows.size() > 1, "prose wraps at PROSE_MEASURE on ultrawide terminal");
+        for (String row : proseRows)
+            assertTrue(AnsiWidth.visibleWidth(row) <= StyledLine.PROSE_MEASURE);
+
+        assertEquals(1, StyledLine.of(longText).rows(180).size(), "non-prose keeps full terminal width");
+    }
 }

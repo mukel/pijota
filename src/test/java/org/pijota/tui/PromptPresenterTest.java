@@ -226,9 +226,12 @@ class PromptPresenterTest {
     @Test
     void theStartHintAppearsOnlyOnAnEmptyConversation() {
         messages = 0;
-        assertTrue(statusBar().contains("/help"), "a fresh session says where to start: " + statusBar());
+        var empty = decorate();
+        assertTrue(empty.hint() != null && empty.hint().contains("/help"),
+                                        "a fresh session says where to start: " + empty.hint());
+        assertFalse(statusBar().contains("/help"), "hint stays off the main status row: " + statusBar());
         messages = 1;
-        assertFalse(statusBar().contains("/help"), "and stops once there is a conversation: " + statusBar());
+        assertNull(decorate().hint(), "and stops once there is a conversation");
     }
 
     /** A queued message outranks the hint: it is news, and the hint is for someone who has not started. */
@@ -237,7 +240,7 @@ class PromptPresenterTest {
         messages = 0;
         queuedFollowUps.add("later");
         assertTrue(statusBar().contains("queued 1"), statusBar());
-        assertFalse(statusBar().contains("/help"), "both at once would be two things competing: " + statusBar());
+        assertNull(decorate().hint(), "both at once would be two things competing");
     }
 
     // ---- the workspace line and prompt state ----------------------------------------------------------------------

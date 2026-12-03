@@ -48,6 +48,9 @@ class RichMarkdownRendererTest {
         assertEquals("Heading", visible("###### Heading"));
         assertTrue(raw("# H").contains("\033[4m"), "h1 is underlined");
         assertFalse(raw("## H").contains("\033[4m"), "only h1 is underlined");
+        assertTrue(raw("## H").contains(THEME.style("heading")), "h2 uses heading slot");
+        assertTrue(raw("### H").contains(THEME.style("text")), "h3 steps down to text slot");
+        assertTrue(raw("#### H").contains(THEME.style("statusText")), "h4+ steps down to muted slot");
     }
 
     // ---- inline emphasis ----

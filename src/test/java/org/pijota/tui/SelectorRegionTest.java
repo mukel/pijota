@@ -159,6 +159,25 @@ class SelectorRegionTest {
     }
 
     @Test
+    void selectedRowCarriesSelectionBgBarAcrossWidthAndUnselectedDoesNot() {
+        var items = List.<SelectorItem>of(new CompletionItem("alpha", "first"), new CompletionItem("beta", "second"));
+        var selector = new Selector<>(items);
+        selector.activate("");
+        var rows = new SelectorRegion<>(selector).compose(60, THEME, SNAPSHOT).rows();
+        String bg = THEME.style("selectionBg");
+        assertFalse(bg.isEmpty());
+
+        String header = AnsiStripper.strip(rows.get(0));
+        assertTrue(header.startsWith("select ") && header.contains("─") && header.endsWith("2"), header);
+
+        String activeRow = rows.stream().filter(r -> AnsiStripper.strip(r).contains("alpha")).findFirst().orElseThrow();
+        String idleRow = rows.stream().filter(r -> AnsiStripper.strip(r).contains("beta")).findFirst().orElseThrow();
+        assertTrue(activeRow.contains(bg), "selected row gets selectionBg: " + activeRow);
+        assertEquals(59, AnsiWidth.visibleWidth(activeRow), "highlight bar stops at width - 1");
+        assertFalse(idleRow.contains(bg), "unselected row must not carry selectionBg");
+    }
+
+    @Test
     void activeWithNoItemsShowsNothingToShow() {
         var selector = new Selector<>(List.of());
         selector.activate("");

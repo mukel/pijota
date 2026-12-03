@@ -21,6 +21,7 @@ final class StreamingMarkdownFormatter {
     private String pendingTableHeader;
     private boolean inFence;
     private SyntaxHighlighter fenceHighlighter;
+    private int width = 80;
     /**
      * What the last emitted line was. Three states, not two booleans: a leading blank must survive (it separates a
      * message from the thinking block above it) while a leading heading must not gain one, so "nothing yet" is
@@ -55,6 +56,7 @@ final class StreamingMarkdownFormatter {
     }
 
     public void setWidth(int width) {
+        this.width = Math.max(20, width);
         renderer.setWidth(width);
     }
 
@@ -259,9 +261,12 @@ final class StreamingMarkdownFormatter {
         }
     }
 
-    /** The language label above a code block; the "codeFence" slot, dim so it introduces without competing. */
-    private StyledLine fenceLine(String text) {
-        return StyledLine.of(styled("codeFence", text));
+    /** Hairline language header above a fenced code block; keeps code lines bare so mouse-copy stays clean. */
+    private StyledLine fenceLine(String language) {
+        int target = Math.min(Math.max(20, width - 1), 80);
+        int fill = Math.max(4, target - AnsiWidth.visibleWidth("── " + language + " "));
+        return StyledLine.of(styled("hr", "── ") + styled("codeFence", language)
+                                        + styled("hr", " " + "─".repeat(fill)));
     }
 
     private String styled(String slot, String text) {
