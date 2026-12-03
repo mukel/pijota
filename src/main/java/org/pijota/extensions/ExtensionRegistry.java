@@ -456,6 +456,10 @@ public final class ExtensionRegistry {
 
     // -- custom tools / commands / regions --
 
+    public List<Extension> extensions() {
+        return List.copyOf(extensions);
+    }
+
     public List<SlashCommand> slashCommands() {
         return List.copyOf(slashCommands);
     }

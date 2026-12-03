@@ -12,6 +12,7 @@ import org.pijota.extensions.ExtensionKeybinding;
 import org.pijota.extensions.ExtensionResult;
 import org.pijota.extensions.KeyChord;
 import org.pijota.extensions.UiContext;
+import org.pijota.extensions.examples.ContextFilesExtension;
 import org.pijota.extensions.jobs.JobRegistry;
 import org.pijota.extensions.skills.SkillLoader;
 import org.pijota.llm.Modality;
@@ -450,7 +451,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
                                         PromptLayout.Reflow.of(System.getenv()), true);
         this.terminalUi = new TerminalCoordinator(terminal, theme, promptLayout);
         this.streamRenderer = new StreamRenderer(terminalUi::appendLines, theme, thinkingTheme,
-                                        () -> terminal.getWidth() - 4, this::showThinking, () -> thinkingLevel.label(),
+                                        () -> terminal.getWidth() - 4, this::showThinking,
+                                        () -> currentThinkingLevel().label(),
                                         settings != null
                                                                         ? MarkdownStyle.from(settings.config()
                                                                                                         .markdown())
@@ -626,7 +628,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
         @Override
         public ThinkingLevel thinkingLevel() {
-            return thinkingLevel;
+            return currentThinkingLevel();
         }
 
         @Override
@@ -703,7 +705,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             // The same set every other child gets. Hand-built here, it had already lost PIJOTA_CODING_AGENT, so a
             // `!` command typed in the TUI could not see the variable docs/environment.md promises every bash
             // command -- while the bash tool, built from the shared owner, could.
-            return ChildEnvironment.of(provider, model, thinkingLevel, session.sessionFile());
+            return ChildEnvironment.of(provider, model, currentThinkingLevel(), session.sessionFile());
         }
 
         @Override
@@ -806,8 +808,9 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         public SettingsCommandHandler.SettingsSnapshot settingsSnapshot() {
             var cfg = settings.config();
             return new SettingsCommandHandler.SettingsSnapshot(settings.contextFilesEnabled(),
-                                            settings.compactionEnabled(), settings.pathDisplay(), thinkingLevel,
-                                            cfg.hideThinking(), cfg.quietStartup(), animation.style());
+                                            settings.compactionEnabled(), settings.pathDisplay(),
+                                            currentThinkingLevel(), cfg.hideThinking(), cfg.quietStartup(),
+                                            animation.style());
         }
 
         @Override
@@ -847,7 +850,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
         @Override
         public ThinkingLevel advanceThinkingLevel() {
-            thinkingLevel = thinkingLevel.next();
+            thinkingLevel = currentThinkingLevel().next();
             session.setThinkingLevel(thinkingLevel);
             settings.setThinkingLevel(thinkingLevel.name());
             return thinkingLevel;
@@ -958,7 +961,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             appendPlain(StartupBanner.lines(theme, version, provider, model,
                                             settings != null && settings.config().quietStartup(),
                                             Math.max(20, terminal.getWidth()),
-                                            resuming ? List::of : session::resumableSessions));
+                                            resuming ? List::of : session::resumableSessions, startupContextSummary()));
             if (resuming) {
                 appendPlain(List.of(theme.styled("statusText", "resumed " + session.messages().size() + " messages")));
                 appendLoadRecap();
@@ -1807,7 +1810,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     }
 
     private void cycleThinkingLevel() {
-        thinkingLevel = thinkingLevel.next();
+        thinkingLevel = currentThinkingLevel().next();
         // This conversation only. session.setThinkingLevel records the change in the session's own history, so
         // resuming comes back at the level you left it at -- but a key you press to look at the next option must not
         // rewrite settings.json, which is the default every future session starts from. Cycling past MAX to read the
@@ -2938,8 +2941,24 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         return "edit".equals(msg.toolName()) || "write".equals(msg.toolName());
     }
 
+    private ThinkingLevel currentThinkingLevel() {
+        var llm = session.llm();
+        return llm != null && llm.thinkingLevel() != null ? llm.thinkingLevel() : thinkingLevel;
+    }
+
+    private List<String> startupContextSummary() {
+        var items = new ArrayList<String>();
+        for (var ext : session.extensionRegistry().extensions()) {
+            if (ext instanceof ContextFilesExtension ctx)
+                items.addAll(ctx.loadedContextFiles());
+        }
+        if (skills != null && !skills.isEmpty())
+            items.add(Util.plural(skills.size(), "skill"));
+        return List.copyOf(items);
+    }
+
     private boolean showThinking() {
-        return thinkingLevel != ThinkingLevel.OFF && (settings == null || !settings.config().hideThinking());
+        return currentThinkingLevel() != ThinkingLevel.OFF && (settings == null || !settings.config().hideThinking());
     }
 
     private void tickWorkingAnimation() {

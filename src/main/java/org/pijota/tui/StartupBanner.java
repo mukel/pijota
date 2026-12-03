@@ -40,6 +40,11 @@ final class StartupBanner {
 
     static List<String> lines(AnsiTheme theme, String version, String provider, String model, boolean quiet, int width,
                                     Supplier<List<Path>> resumableSessions) {
+        return lines(theme, version, provider, model, quiet, width, resumableSessions, List.of());
+    }
+
+    static List<String> lines(AnsiTheme theme, String version, String provider, String model, boolean quiet, int width,
+                                    Supplier<List<Path>> resumableSessions, List<String> loadedContext) {
         if (quiet) {
             return List.of(wordmark(theme) + theme.styled("bannerMeta", " " + version));
         }
@@ -48,6 +53,10 @@ final class StartupBanner {
         // version above a single two-tone shortcut strip that scrolls away with history.
         lines.add(wordmark(theme) + theme.styled("bannerMeta", " " + version));
         lines.add(hintLine(theme, width));
+        if (loadedContext != null && !loadedContext.isEmpty()) {
+            String joined = TuiCopy.fit(String.join(TuiCopy.CHIP, loadedContext), Math.max(1, width - 1 - 9));
+            lines.add(theme.styled("dim", "context") + TuiCopy.GROUP + theme.styled("commandMeta", joined));
+        }
 
         // recent sessions
         try {

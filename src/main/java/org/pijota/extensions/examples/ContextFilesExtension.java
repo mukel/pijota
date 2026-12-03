@@ -68,6 +68,7 @@ public final class ContextFilesExtension implements Extension {
     private final TrustStore trust;
     private ExtensionAPI api;
     private String content = "";
+    private List<String> loadedNames = List.of();
 
     public ContextFilesExtension(String cwd) {
         this(cwd, new TrustStore());
@@ -143,10 +144,17 @@ public final class ContextFilesExtension implements Extension {
         }
     }
 
+    /** Display labels of discovered context files that are actually active under current project trust. */
+    public List<String> loadedContextFiles() {
+        return ProjectTrust.isTrusted(cwd) ? loadedNames : List.of();
+    }
+
     private String collectContextFiles() {
         var sb = new StringBuilder();
+        var names = new ArrayList<String>();
         var dirs = new ArrayList<Path>();
-        Path current = Path.of(cwd).toAbsolutePath().normalize();
+        Path cwdPath = Path.of(cwd).toAbsolutePath().normalize();
+        Path current = cwdPath;
         Path root = current.getRoot();
         while (current != null && !current.equals(root)) {
             dirs.add(current);
@@ -157,10 +165,19 @@ public final class ContextFilesExtension implements Extension {
         // AGENTS.override.md first: a directory that has one is saying "read this instead of my AGENTS.md/CLAUDE.md",
         // which is how a subproject drops conventions it does not follow. Only this directory's own files are
         // replaced; the levels above still layer normally, so the override cannot silently discard the root's rules.
-        for (int i = dirs.size() - 1; i >= 0; i--)
-            if (!loadFile(sb, dirs.get(i), "AGENTS.override.md", seen) && !loadFile(sb, dirs.get(i), "AGENTS.md", seen))
-                loadFile(sb, dirs.get(i), "CLAUDE.md", seen);
-        loadFile(sb, Path.of(cwd), ".pijota/CONTEXT.md", seen);
+        for (int i = dirs.size() - 1; i >= 0; i--) {
+            Path dir = dirs.get(i);
+            String prefix = dir.equals(cwdPath) || dir.getFileName() == null ? "" : dir.getFileName() + "/";
+            if (loadFile(sb, dir, "AGENTS.override.md", seen))
+                names.add(prefix + "AGENTS.override.md");
+            else if (loadFile(sb, dir, "AGENTS.md", seen))
+                names.add(prefix + "AGENTS.md");
+            else if (loadFile(sb, dir, "CLAUDE.md", seen))
+                names.add(prefix + "CLAUDE.md");
+        }
+        if (loadFile(sb, cwdPath, ".pijota/CONTEXT.md", seen))
+            names.add(".pijota/CONTEXT.md");
+        this.loadedNames = List.copyOf(names);
         return sb.toString();
     }
 

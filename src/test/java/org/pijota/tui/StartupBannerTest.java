@@ -72,4 +72,18 @@ class StartupBannerTest {
         assertTrue(sessionRow.contains(theme.styled("text", "  fix the bug")), sessionRow);
         assertTrue(sessionRow.contains(theme.style("dim")), sessionRow);
     }
+
+    @Test
+    void bannerShowsSingleQuietContextLineAndDropsOverflowOnNarrowWidth() {
+        var theme = AnsiTheme.dark();
+        var lines = StartupBanner.lines(theme, "0.2.3", "openai", "gpt-5", false, 80, List::of,
+                                        List.of("AGENTS.md", "3 skills")).stream().map(AnsiStripper::strip).toList();
+        assertEquals(3, lines.size(), lines.toString());
+        assertEquals("context  AGENTS.md · 3 skills", lines.get(2));
+
+        var narrow = StartupBanner.lines(theme, "0.2.3", "openai", "gpt-5", false, 30, List::of,
+                                        List.of("workspace/AGENTS.md", "project/CLAUDE.md", "3 skills")).stream()
+                                        .map(AnsiStripper::strip).toList();
+        assertTrue(AnsiWidth.visibleWidth(narrow.get(2)) <= 29, narrow.get(2));
+    }
 }

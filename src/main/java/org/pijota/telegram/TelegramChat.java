@@ -5,10 +5,10 @@ import org.pijota.agent.PijotaSession;
 import org.pijota.agent.SessionExporter;
 import org.pijota.config.PathDisplay;
 import org.pijota.config.SettingsManager;
+import org.pijota.extensions.examples.CoreCommandsExtension;
 import org.pijota.llm.Modality;
 import org.pijota.llm.ModelInfo;
 import org.pijota.llm.ModelRegistry;
-import org.pijota.llm.ThinkingLevel;
 import org.pijota.messages.Message;
 import org.pijota.messages.Usage;
 import org.pijota.modes.SlashCommand;
@@ -240,12 +240,12 @@ public final class TelegramChat implements ChatHandler, AutoCloseable {
             case "/undo" -> undoLastTurn();
             case "/compact" -> compactContext();
             case "/new" -> startNewConversation();
-            case "/status" -> tg.sendMessage(chatId, statusText());
-            case "/usage" -> tg.sendMessage(chatId, usageSummary());
+            case "/status" -> tg.sendMessage(chatId, CoreCommandsExtension.statusSummary(session));
+            case "/usage" -> tg.sendMessage(chatId, CoreCommandsExtension.usageSummary(session));
             case "/model" -> showModelPicker();
-            case "/think" -> showThinkPicker();
+            case "/think" -> CoreCommandsExtension.selectThinking(session, ui, SlashCommand.argsOf(text));
             case "/export" -> exportTranscript();
-            case "/name" -> nameConversation(SlashCommand.argsOf(text));
+            case "/name" -> CoreCommandsExtension.nameSession(session, ui, SlashCommand.argsOf(text));
             default -> {
                 if (!runExtensionCommand(cmd, text))
                     tg.sendMessage(chatId, "Unknown command " + cmd + ".\n\n" + helpText());
@@ -334,12 +334,11 @@ public final class TelegramChat implements ChatHandler, AutoCloseable {
      * thrown, since this runs on the poll thread).
      */
     private boolean runExtensionCommand(String cmd, String text) {
-        String name = cmd.substring(1); // drop the leading "/"
-        var match = session.extensionRegistry().slashCommands().stream().filter(c -> c.matches(name)).findFirst();
-        if (match.isEmpty())
+        SlashCommand match = SlashCommand.find(session.extensionRegistry().slashCommands(), cmd);
+        if (match == null)
             return false;
         try {
-            match.get().handler().accept(SlashCommand.argsOf(text));
+            match.handler().accept(SlashCommand.argsOf(text));
         } catch (RuntimeException e) {
             tg.sendMessage(chatId, "❌ " + ErrorUtil.message(e));
         }
@@ -367,64 +366,9 @@ public final class TelegramChat implements ChatHandler, AutoCloseable {
         return (at >= 0 ? word.substring(0, at) : word).toLowerCase();
     }
 
-    private String usageSummary() {
-        String base = "📊 %s in · %s out · $%.4f".formatted(Util.fmtCount(session.totalInputTokens()),
-                                        Util.fmtCount(session.totalOutputTokens()), session.totalCost());
-        return base + contextLine(session.estimatedContextTokens(), contextWindow()) + budgetLine();
-    }
-
-    private String statusText() {
-        String state = session.isBusy() ? "busy" : "idle";
-        String model = session.llm().provider() + "/" + session.llm().model();
-        String name;
-        try {
-            name = session.sessionName();
-        } catch (Exception e) {
-            name = null;
-        }
-        String label = name == null || name.isBlank() ? "unnamed" : name;
-        return "📍 status: " + state + "\n🧠 model: " + model + "\n🏷 session: " + label + "\n📁 cwd: " + session.cwd()
-                                        + usageSummary().replaceFirst("^📊", "\n📊");
-    }
-
     /** A "context X/Y (Z%)" line for {@code /usage}, or "" when the window is unknown. */
     static String contextLine(long used, long window) {
-        if (window <= 0)
-            return "";
-        int pct = (int) Math.min(100, used * 100 / window);
-        return "\n🧵 context %s/%s (%d%%)".formatted(Util.fmtCount(used), Util.fmtCount(window), pct);
-    }
-
-    private long contextWindow() {
-        try {
-            var m = session.latestModelSelection();
-            return m == null ? 0 : m.contextWindow();
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    private String budgetLine() {
-        Double budget = session.costBudget();
-        return budget == null ? "" : "\n💰 budget $%.2f (spent $%.4f)".formatted(budget, session.totalCost());
-    }
-
-    /** Picker for the model's reasoning effort; tapping a level applies it for the rest of the conversation. */
-    private void showThinkPicker() {
-        if (!requireIdle())
-            return;
-        ThinkingLevel current;
-        try {
-            current = session.latestThinkingLevel();
-        } catch (Exception e) {
-            current = null;
-        }
-        final ThinkingLevel cur = current;
-        ui.select("🧠 Reasoning effort", List.of(ThinkingLevel.values()),
-                                        l -> l == cur ? "✓ " + l.name().toLowerCase() : l.name().toLowerCase(), l -> {
-                                            session.setThinkingLevel(l);
-                                            tg.sendMessage(chatId, "🧠 reasoning: " + l.name().toLowerCase());
-                                        });
+        return CoreCommandsExtension.contextLine(used, window);
     }
 
     private void exportTranscript() {
@@ -440,23 +384,6 @@ public final class TelegramChat implements ChatHandler, AutoCloseable {
             else
                 tg.sendDocument(chatId, "transcript.md", md.getBytes(StandardCharsets.UTF_8), "📄 transcript");
         } catch (Exception e) {
-            tg.sendMessage(chatId, "❌ " + ErrorUtil.message(e));
-        }
-    }
-
-    /** {@code /name <text>} sets the conversation's name; bare {@code /name} shows it. */
-    private void nameConversation(String arg) {
-        try {
-            if (arg.isBlank()) {
-                String name = session.sessionName();
-                tg.sendMessage(chatId, name == null || name.isBlank()
-                                                ? "This conversation has no name yet. /name <text>."
-                                                : "🏷 " + name);
-            } else {
-                session.setSessionName(arg);
-                tg.sendMessage(chatId, "🏷 named: " + arg);
-            }
-        } catch (IOException e) {
             tg.sendMessage(chatId, "❌ " + ErrorUtil.message(e));
         }
     }

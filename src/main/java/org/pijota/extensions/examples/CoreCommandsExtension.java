@@ -10,9 +10,11 @@ import org.pijota.extensions.jobs.JobRegistry;
 import org.pijota.extensions.jobs.JobsExtension;
 import org.pijota.llm.ModelInfo;
 import org.pijota.llm.ModelRegistry;
+import org.pijota.llm.ThinkingLevel;
 import org.pijota.messages.Message;
 import org.pijota.modes.SlashCommand;
 import org.pijota.util.ErrorUtil;
+import org.pijota.util.Util;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -84,6 +86,14 @@ public final class CoreCommandsExtension implements Extension {
                                         List.of(), this::cmdCompact));
         api.registerSlashCommand(new SlashCommand("sessions", "Resume a previous session", List.of("resume"),
                                         arg -> cmdSessions()));
+        api.registerSlashCommand(new SlashCommand("think", "Set reasoning effort", "[level]", List.of("thinking"),
+                                        arg -> selectThinking(session, api.runtime().ui(), arg)));
+        api.registerSlashCommand(new SlashCommand("usage", "Show token usage, cost & context", List.of(),
+                                        arg -> api.runtime().ui().setStatus(usageSummary(session))));
+        api.registerSlashCommand(new SlashCommand("status", "Show model, session and state", List.of(),
+                                        arg -> api.runtime().ui().setStatus(statusSummary(session))));
+        api.registerSlashCommand(new SlashCommand("name", "Set or show conversation name", "[text]", List.of(),
+                                        arg -> nameSession(session, api.runtime().ui(), arg)));
     }
 
     private void cmdNew() {
@@ -218,6 +228,105 @@ public final class CoreCommandsExtension implements Extension {
         String q = query.toLowerCase();
         return m.id().toLowerCase().contains(q) || m.displayName().toLowerCase().contains(q)
                                         || m.provider().toLowerCase().contains(q);
+    }
+
+    /** One-line token spend plus optional context window fill and budget summary. */
+    public static String usageSummary(PijotaSession session) {
+        String base = "%s in · %s out · $%.4f".formatted(Util.fmtCount(session.totalInputTokens()),
+                                        Util.fmtCount(session.totalOutputTokens()), session.totalCost());
+        return base + contextLine(session.estimatedContextTokens(), contextWindow(session)) + budgetLine(session);
+    }
+
+    /** A {@code "context X/Y (Z%)"} line for {@code /usage}, or {@code ""} when the window is unknown. */
+    public static String contextLine(long used, long window) {
+        if (window <= 0)
+            return "";
+        int pct = (int) Math.min(100, used * 100 / window);
+        return "\ncontext %s/%s (%d%%)".formatted(Util.fmtCount(used), Util.fmtCount(window), pct);
+    }
+
+    /** Multi-line summary of session state, model, name, cwd, and token usage. */
+    public static String statusSummary(PijotaSession session) {
+        String state = session.isBusy() ? "busy" : "idle";
+        String model = session.llm().provider() + "/" + session.llm().model();
+        String name;
+        try {
+            name = session.sessionName();
+        } catch (Exception e) {
+            name = null;
+        }
+        String label = name == null || name.isBlank() ? "unnamed" : name;
+        return "status: " + state + "\nmodel: " + model + "\nsession: " + label + "\ncwd: " + session.cwd() + "\n"
+                                        + usageSummary(session);
+    }
+
+    /** {@code /think [level]}: sets reasoning effort directly or opens a native effort picker. */
+    public static void selectThinking(PijotaSession session, UiContext ui, String arg) {
+        if (session.isBusy()) {
+            ui.alert("/think is unavailable while a turn is running");
+            return;
+        }
+        String query = arg == null ? "" : arg.strip();
+        if (!query.isEmpty()) {
+            if (!ThinkingLevel.isKnown(query)) {
+                ui.alert("unknown thinking level \"" + query + "\". Try: " + String.join(", ", ThinkingLevel.names()));
+                return;
+            }
+            ThinkingLevel level = ThinkingLevel.fromString(query);
+            session.setThinkingLevel(level);
+            ui.setStatus("thinking: " + level.label());
+            ui.refresh();
+            return;
+        }
+        ThinkingLevel current = currentThinkingLevel(session);
+        ui.select("Reasoning effort", List.of(ThinkingLevel.values()), l -> l == current ? "✓ " + l.label() : l.label(),
+                                        l -> {
+                                            session.setThinkingLevel(l);
+                                            ui.setStatus("thinking: " + l.label());
+                                            ui.refresh();
+                                        });
+    }
+
+    /** {@code /name [text]} sets the conversation's display name, or prints the current name when blank. */
+    public static void nameSession(PijotaSession session, UiContext ui, String arg) {
+        String text = arg == null ? "" : arg.strip();
+        try {
+            if (text.isEmpty()) {
+                String name = session.sessionName();
+                ui.setStatus(name == null || name.isBlank()
+                                                ? "This conversation has no name yet. /name <text>."
+                                                : name);
+            } else {
+                session.setSessionName(text);
+                ui.setStatus("named: " + text);
+            }
+        } catch (IOException e) {
+            ui.alert(ErrorUtil.message(e));
+        }
+    }
+
+    private static ThinkingLevel currentThinkingLevel(PijotaSession session) {
+        if (session.llm() != null && session.llm().thinkingLevel() != null)
+            return session.llm().thinkingLevel();
+        try {
+            return session.latestThinkingLevel();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static long contextWindow(PijotaSession session) {
+        try {
+            var m = session.latestModelSelection();
+            return m == null ? 0 : m.contextWindow();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static String budgetLine(PijotaSession session) {
+        Double budget = session.costBudget();
+        return budget == null ? "" : "\nbudget $%.2f (spent $%.4f)".formatted(budget, session.totalCost());
     }
 
     private static String label(ModelInfo m) {

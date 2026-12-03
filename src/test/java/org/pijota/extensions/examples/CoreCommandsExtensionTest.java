@@ -4,6 +4,7 @@ import org.pijota.agent.TestSession;
 import org.pijota.extensions.testkit.FakeExtensionAPI;
 import org.pijota.extensions.testkit.FakeExtensionRuntime;
 import org.pijota.extensions.testkit.FakeUiContext;
+import org.pijota.llm.ThinkingLevel;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,7 +47,8 @@ class CoreCommandsExtensionTest {
     @Test
     void registersEveryFrontendCommand() {
         var w = wire();
-        for (String cmd : new String[] {"model", "new", "undo", "compact", "sessions"})
+        for (String cmd : new String[] {"model", "new", "undo", "compact", "sessions", "think", "usage", "status",
+                "name"})
             assertNotNull(w.api().slashCommand(cmd), "missing /" + cmd);
     }
 
@@ -97,5 +99,43 @@ class CoreCommandsExtensionTest {
         w.api().slashCommand("model").handler().accept("");
         assertTrue(w.ui().selectTitles().contains("Switch model"), w.ui().selectTitles().toString());
         assertFalse(w.ui().lastSelectLabels().isEmpty());
+    }
+
+    @Test
+    void thinkSetsLevelDirectlyOpensPickerWhenBlankAndRejectsUnknown() {
+        var session = TestSession.in(tempDir).build();
+        var ui = new FakeUiContext();
+        var runtime = new FakeExtensionRuntime();
+        runtime.setUi(ui);
+        var api = new FakeExtensionAPI(runtime);
+        new CoreCommandsExtension(session.session(), null).init(api);
+
+        api.slashCommand("think").handler().accept("high");
+        assertEquals(ThinkingLevel.HIGH, session.llm().thinkingLevel());
+        assertTrue(ui.statuses().contains("thinking: high"), ui.statuses().toString());
+
+        api.slashCommand("think").handler().accept("bogus");
+        assertTrue(ui.statuses().stream().anyMatch(s -> s.contains("unknown thinking level")),
+                                        ui.statuses().toString());
+
+        api.slashCommand("think").handler().accept("");
+        assertTrue(ui.selectTitles().contains("Reasoning effort"), ui.selectTitles().toString());
+    }
+
+    @Test
+    void usageStatusAndNameWorkAcrossFrontends() {
+        var w = wire();
+        w.api().slashCommand("usage").handler().accept("");
+        assertTrue(w.ui().statuses().stream().anyMatch(s -> s.contains("in") && s.contains("out")),
+                                        w.ui().statuses().toString());
+
+        w.api().slashCommand("status").handler().accept("");
+        assertTrue(w.ui().statuses().stream().anyMatch(s -> s.contains("status: idle") && s.contains("cwd:")),
+                                        w.ui().statuses().toString());
+
+        w.api().slashCommand("name").handler().accept("sprint cleanup");
+        assertTrue(w.ui().statuses().contains("named: sprint cleanup"), w.ui().statuses().toString());
+        w.api().slashCommand("name").handler().accept("");
+        assertTrue(w.ui().statuses().contains("sprint cleanup"), w.ui().statuses().toString());
     }
 }

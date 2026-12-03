@@ -331,6 +331,23 @@ class ContextFilesExtensionTest {
         ProjectTrust.resolve(dir.toString(), true);
     }
 
+    @Test
+    void loadedContextFilesTracksActiveFilesOnlyWhenTrusted() throws Exception {
+        Path parent = Files.createDirectories(tempDir.resolve("workspace"));
+        Files.writeString(parent.resolve("AGENTS.md"), "ROOT RULES");
+        Path child = Files.createDirectories(parent.resolve("app"));
+        Files.writeString(child.resolve("AGENTS.md"), "APP RULES");
+
+        var trust = newTrust();
+        var ext = new ContextFilesExtension(child.toString(), trust);
+        ext.init(new FakeExtensionAPI());
+
+        assertTrue(ext.loadedContextFiles().isEmpty(), "untrusted folder must report no active context files");
+
+        grantTrust(trust, child);
+        assertEquals(List.of("workspace/AGENTS.md", "AGENTS.md"), ext.loadedContextFiles());
+    }
+
     private TrustStore newTrust() throws Exception {
         return new TrustStore(Files.createDirectories(tempDir.resolve("trust")).resolve("trust.json"));
     }
