@@ -2,9 +2,9 @@
 # Smoke-tests the native binary (target/pj) against each provider FAMILY.
 # Each family has a distinct native-image surface (reflection metadata for its wire format),
 # so one turn per family catches what a single-provider test cannot:
-#   - openai-compatible : deepseek/deepseek-v4-flash
-#   - anthropic-style   : kimi-coding/k3
-#   - gemini            : google/gemini-3.1-flash-lite-preview
+#   - openai-compatible : deepseek/deepseek-flash (fallback: openai/gpt-6-luna)
+#   - anthropic-style   : kimi-coding/k3.1-pro (fallback: anthropic/claude-haiku-5-5)
+#   - gemini            : google/gemini-3.8-flash (fallback: google/gemini-4-hydrogen)
 # Families whose provider has no configured key are SKIPPED, not failed.
 set -u
 
@@ -54,18 +54,30 @@ grep -qF "/" <<<"$MODELS" && say "ok: models.json / providers.json" \
                           || fail "models.json / providers.json (--list-models has no provider/model rows)"
 
 # themes/*.json: naming a bundled theme must not fall back with a complaint.
-THEME_OUT=$(cd "$WORKDIR" && "$PJ" --theme gruvbox-dark --no-session -p "" 2>&1 | head -5)
-grep -qiE "theme .*not found|could not load theme" <<<"$THEME_OUT" \
-    && fail "themes/*.json missing from the binary: $THEME_OUT" || say "ok: themes/*.json"
+THEME_BAD=""
+for theme in gruvbox-dark catppuccin-mocha tokyo-night; do
+    THEME_OUT=$(cd "$WORKDIR" && "$PJ" --theme "$theme" --no-session -p "" 2>&1 | head -5)
+    grep -qiE "theme .*not found|could not load theme" <<<"$THEME_OUT" && THEME_BAD="$THEME_BAD $theme"
+done
+[ -z "$THEME_BAD" ] && say "ok: themes/*.json" \
+                     || fail "themes/*.json missing from the binary:$THEME_BAD"
 
 # META-INF/services: the SPI wiring dependencies register. A missing provider surfaces as a startup error rather
 # than a wrong answer, so the --version run in "basics" above already proved it loaded.
 
 say "== provider families =="
 run_family() {
-    local family="$1" model="$2"
-    if ! grep -q "$model" <<<"$MODELS"; then
-        say "skip: $family ($model has no configured key)"
+    local family="$1"
+    shift
+    local model="" candidate
+    for candidate in "$@"; do
+        if grep -qF "$candidate" <<<"$MODELS"; then
+            model="$candidate"
+            break
+        fi
+    done
+    if [ -z "$model" ]; then
+        say "skip: $family ($* has no configured key)"
         return
     fi
     local out
@@ -76,9 +88,9 @@ run_family() {
         fail "$family ($model): $(tail -2 <<<"$out")"
     fi
 }
-run_family "openai-compatible" "deepseek/deepseek-v4-flash"
-run_family "anthropic-style" "kimi-coding/k3"
-run_family "gemini" "google/gemini-3.1-flash-lite-preview"
+run_family "openai-compatible" "deepseek/deepseek-flash" "openai/gpt-6-luna"
+run_family "anthropic-style" "kimi-coding/k3.1-pro" "anthropic/claude-haiku-5-5"
+run_family "gemini" "google/gemini-3.8-flash" "google/gemini-4-hydrogen"
 
 say "== stdin pipe =="
 out=$(cd "$WORKDIR" && echo "SMOKE-PIPE" | timeout 90 "$PJ" --no-session \
