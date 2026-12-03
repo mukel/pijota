@@ -270,7 +270,7 @@ class DialogHandlerTest {
         assertFalse(future.isDone(), "still not done with one answer in");
 
         handler.submitQuestionAnswer("2", () -> {});
-        assertEquals("One: 1\nTwo: 2", settled(future), "answers come back labelled");
+        assertEquals("One: alpha\nTwo: beta", settled(future), "answers come back labelled, as the options chosen");
     }
 
     /** A single question keeps its plain shape: no "1 of 1", no label on the answer. */
@@ -360,5 +360,21 @@ class DialogHandlerTest {
         assertTrue(handler.handleQuestion(Key.Special.ESC));
         assertTrue(settled(answer).contains("dismissed"), settled(answer));
         assertFalse(handler.anyPending());
+    }
+
+    /** "Type a number": the model gets the option the number names, not a digit it has to map back. */
+    @Test
+    void aNumberedAnswerIsSentAsTheOptionItNames() {
+        var opts = List.of(new SlashCommandTool.Option("red", ""), new SlashCommandTool.Option("green", ""),
+                                        new SlashCommandTool.Option("blue", ""));
+        var one = new SlashCommandTool.Question("colour?", "", opts, false);
+        var many = new SlashCommandTool.Question("colours?", "", opts, true);
+
+        assertEquals("green", DialogHandler.chosen(one, "2"));
+        assertEquals("red, blue", DialogHandler.chosen(many, "1, 3"));
+        assertEquals("purple", DialogHandler.chosen(one, "purple"), "own text stays as typed");
+        assertEquals("7", DialogHandler.chosen(one, "7"), "a number that names no option stays as typed");
+        assertEquals("1,2", DialogHandler.chosen(one, "1,2"), "a single-choice question takes one number");
+        assertEquals("2 apples", DialogHandler.chosen(one, "2 apples"));
     }
 }

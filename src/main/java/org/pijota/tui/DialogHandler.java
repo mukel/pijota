@@ -112,6 +112,26 @@ final class DialogHandler {
         return q.multiple() ? "type numbers (comma-separated), or your own text" : "type a number, or your own text";
     }
 
+    /**
+     * The options a numbered answer picks, by their labels; anything else as typed. The hint says "type a number", and
+     * the digit itself went to the model, which had to map "2" back to a list it may no longer have in view (several
+     * questions in one call, or a compaction since). The web and Telegram send the option itself; so does this now.
+     */
+    static String chosen(SlashCommandTool.Question q, String answer) {
+        var options = q.options();
+        String[] picks = answer.split(",");
+        if (options.isEmpty() || (!q.multiple() && picks.length > 1))
+            return answer;
+        var labels = new ArrayList<String>();
+        for (String pick : picks) {
+            String n = pick.strip();
+            if (!n.matches("\\d{1,3}") || Integer.parseInt(n) < 1 || Integer.parseInt(n) > options.size())
+                return answer; // own text, or a number that names no option: the answer is what was typed
+            labels.add(options.get(Integer.parseInt(n) - 1).label());
+        }
+        return String.join(", ", labels);
+    }
+
     /** One question answers as itself; several are labelled, so the model can tell which answer went with which. */
     private static String joinAnswers(List<SlashCommandTool.Question> questions, List<String> answers) {
         if (questions.size() == 1)
@@ -209,7 +229,7 @@ final class DialogHandler {
         if (!questionSet.active())
             return false;
         echo.run();
-        answers.add(answer);
+        answers.add(chosen(asked.get(answers.size()), answer));
         host.clearStatus();
         if (answers.size() < asked.size())
             askOne(answers.size()); // straight on to the next one, on this thread, before the caret is redrawn
