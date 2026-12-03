@@ -23,6 +23,11 @@ final class TreeRenderer {
     }
 
     List<String> render(List<Map<String, Object>> treeEntries, List<Map<String, Object>> branchEntries, String leafId) {
+        return render(treeEntries, branchEntries, leafId, 0);
+    }
+
+    List<String> render(List<Map<String, Object>> treeEntries, List<Map<String, Object>> branchEntries, String leafId,
+                                    int width) {
         var tree = buildTreeView(treeEntries);
         var activePath = entryIds(branchEntries);
 
@@ -35,7 +40,7 @@ final class TreeRenderer {
         // nowhere in the tree below. They stay in the walk -- they hold ids and the parent chain runs through them.
         long contentEntries = tree.entries().stream().filter(e -> !SessionCodec.isMetadataEntry(e)).count();
         var report = new Report(theme::styled, "tree").chip(Util.count(tree.userCount(), "turn", "turns"))
-                                        .chip(Util.count(contentEntries, "entry", "entries"));
+                                        .chip(Util.count(contentEntries, "entry", "entries")).width(width);
         if (totalTokens > 0)
             report.chip("~" + SessionDescriptor.formatTokens(totalTokens));
         report.chip("/fork N");

@@ -81,4 +81,11 @@ class ReportTest {
     void anEmptyReportIsJustItsHeaderNotABlankBlock() {
         assertEquals(1, plain(new Report(THEME::styled, "skills")).size());
     }
+
+    @Test
+    void settingWidthExtendsHeaderWithHairlineUpToWidthMinusOne() {
+        String header = plain(new Report(THEME::styled, "usage").chip("this session").width(60)).get(0);
+        assertTrue(header.startsWith("usage  this session ─"), header);
+        assertEquals(59, AnsiWidth.visibleWidth(header));
+    }
 }

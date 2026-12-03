@@ -243,4 +243,24 @@ class LogViewerTest {
         assertTrue(AnsiStripper.strip(rendered.get(0)).contains("─"));
         assertTrue(rendered.get(2).contains(AnsiTheme.dark().style("selectionBg")));
     }
+
+    @Test
+    void structuredViewHighlightsSectionHeadingsWhilePlainShowDoesNot() {
+        var content = List.of("help tips", "  press / to search", "", "chat", "  /help   show help");
+        var plain = new LogViewer();
+        plain.show("log", content);
+        plain.setViewport(10);
+
+        var structured = new LogViewer();
+        structured.showStructured("help", content);
+        structured.setViewport(10);
+
+        AnsiTheme theme = AnsiTheme.dark();
+        var plainRows = plain.renderLines(theme, 80);
+        var structuredRows = structured.renderLines(theme, 80);
+        assertEquals(theme.styled("statusText", "help tips"), plainRows.get(1));
+        assertEquals(theme.styled("toolLabel", "help tips"), structuredRows.get(1));
+        assertEquals(theme.styled("statusText", "  press / to search"), structuredRows.get(2));
+        assertEquals(theme.styled("toolLabel", "chat"), structuredRows.get(4));
+    }
 }

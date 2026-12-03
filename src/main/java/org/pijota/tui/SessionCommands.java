@@ -169,14 +169,14 @@ final class SessionCommands {
                                         session.totalCacheWriteTokens(), session.totalReasoningTokens());
         host.appendPlain(usageReport(totals, session.totalCost(), session.costBudget(),
                                         rateLine(session.provider(), session.model(), session.hasUnpricedUsage()),
-                                        host::styled));
+                                        host::styled, host.blockWidth()));
         var breakdown = SessionUsage.breakdown(session.messages(), session.provider(), session.model());
         var summaryBreakdown = List.<SessionUsage.Breakdown>of();
         try {
             summaryBreakdown = SessionUsage.compactionBreakdown(session.branchEntries());
         } catch (IOException ignored) {}
         if (!breakdown.isEmpty() || !summaryBreakdown.isEmpty()) {
-            var report = new Report(host::styled, "usage breakdown");
+            var report = new Report(host::styled, "usage breakdown").width(host.blockWidth());
             for (var item : breakdown)
                 report.cells(item.key(), fmtCount(item.tokens()), "tokens  " + SessionUsage.formatCost(item.cost()));
             for (var item : summaryBreakdown)
@@ -220,12 +220,17 @@ final class SessionCommands {
      */
     static List<String> usageReport(Usage usage, double cost, Double budget, String rateLine,
                                     BiFunction<String, String, String> styled) {
+        return usageReport(usage, cost, budget, rateLine, styled, 0);
+    }
+
+    static List<String> usageReport(Usage usage, double cost, Double budget, String rateLine,
+                                    BiFunction<String, String, String> styled, int width) {
         long input = usage.inputTokens();
         long output = usage.outputTokens();
         long reasoning = usage.reasoningTokens();
         long cacheRead = usage.cacheReadTokens();
         long cacheWrite = usage.cacheWriteTokens();
-        var report = new Report(styled, "usage").chip("this session");
+        var report = new Report(styled, "usage").chip("this session").width(width);
         // Cells, not one string per row: input/output/total are there to be compared with each other, and a ragged
         // left edge is exactly what stops the eye doing that.
         report.cells("input", fmtCount(input), "tokens");
@@ -398,7 +403,7 @@ final class SessionCommands {
         // "estimated" is said once in the header rather than on every row: the counts are what the eye is comparing,
         // and repeating the qualifier five times pushed them out of any column they could have been compared in.
         var report = new Report(host::styled, "context").chip(plural(msgs.size(), "msg")).chip(host.tokenStatus())
-                                        .chip("estimated");
+                                        .chip("estimated").width(host.blockWidth());
         report.row("auto-compact", host.settings() == null || host.settings().compactionEnabled() ? "on" : "off");
         if (tally.system().msgs() > 0)
             row(report, "system", tally.system());

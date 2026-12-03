@@ -2,7 +2,6 @@ package org.pijota.tui;
 
 import org.pijota.extensions.skills.SkillLoader;
 
-import java.util.ArrayList;
 import java.util.List;
 
 final class SkillCommandHandler {
@@ -26,14 +25,13 @@ final class SkillCommandHandler {
             host.appendPlain(List.of(host.styled("statusText", "no skills found")));
             return;
         }
-        var lines = new ArrayList<String>();
-        lines.add(host.styled("toolLabel", "skills (" + skills.size() + ")"));
+        var report = new Report(host::styled, "skills (" + skills.size() + ")").width(host.blockWidth());
         for (var s : skills) {
-            String desc = s.description() != null && !s.description().isBlank() ? "  " + s.description() : "";
-            lines.add(host.styled("statusText", "  " + s.name()) + host.styled("commandMeta", desc));
+            String desc = s.description() != null && !s.description().isBlank() ? s.description().strip() : "";
+            report.row(s.name(), desc, "commandMeta");
         }
-        lines.add(host.styled("statusText", "usage: /skill:<name> [instructions]"));
-        host.appendPlain(lines);
+        report.note("usage: /skill:<name> [instructions]");
+        host.appendPlain(report.render());
     }
 
     void handleSkillCommand(String input) {

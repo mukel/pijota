@@ -28,6 +28,7 @@ final class LogViewer {
     private int top;
     private int viewport = 20;
     private boolean open;
+    private boolean structured;
 
     // Live tailing: a non-null source is re-read periodically; follow keeps the view pinned to the tail.
     private Supplier<List<String>> source;
@@ -47,6 +48,12 @@ final class LogViewer {
         open(title, rawLines, null);
     }
 
+    /** Shows pre-grouped structured text (e.g. {@code /help}) with flush-left section titles highlighted. */
+    void showStructured(String title, List<String> rawLines) {
+        open(title, rawLines, null);
+        this.structured = true;
+    }
+
     /**
      * Opens the viewer on a live source re-read periodically (e.g. a still-running sub-agent's log). Starts pinned to
      * the tail in follow mode, like {@code tail -f}; scrolling up detaches, scrolling/jumping to the bottom
@@ -64,6 +71,7 @@ final class LogViewer {
         this.lastRefreshAt = System.currentTimeMillis();
         this.lastSourceSize = rawLines.size();
         this.open = true;
+        this.structured = false;
         this.searching = false;
         this.searchInput.setLength(0);
         this.query = "";
@@ -311,7 +319,7 @@ final class LogViewer {
                                             : AnsiWidth.truncateVisual(line, bodyWidth - 1) + "…";
             if (i == current) {
                 out.add(PromptRegion.highlightRow(theme.styled("heading", text), theme, width));
-            } else if (matches.contains(i)) {
+            } else if (matches.contains(i) || isSectionHeading(i, line)) {
                 out.add(theme.styled("toolLabel", text));
             } else {
                 out.add(theme.styled("statusText", text));
@@ -321,6 +329,10 @@ final class LogViewer {
             out.add(theme.styled("dim", "(empty log)"));
         out.add(footer(theme, width));
         return out;
+    }
+
+    private boolean isSectionHeading(int index, String line) {
+        return structured && !line.isBlank() && !line.startsWith(" ") && (index == 0 || lines.get(index - 1).isBlank());
     }
 
     private String headerMeta() {

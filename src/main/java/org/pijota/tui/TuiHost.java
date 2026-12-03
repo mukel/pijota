@@ -15,6 +15,11 @@ import java.util.List;
  */
 interface TuiHost {
 
+    /** Printable column budget for reports/panels; 0 omits width-dependent chrome in plain tests. */
+    default int blockWidth() {
+        return 0;
+    }
+
     /** Appends already-styled lines to the scrollback. */
     default void appendPlain(List<String> lines) {}
 

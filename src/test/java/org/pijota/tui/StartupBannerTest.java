@@ -1,8 +1,14 @@
 package org.pijota.tui;
 
-import org.junit.jupiter.api.Test;
+import org.pijota.testkit.AnsiStripper;
+import org.pijota.theme.AnsiTheme;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -45,5 +51,17 @@ class StartupBannerTest {
         String meta = StartupBanner.bannerSessionMeta(empty, 80);
         assertFalse(meta.contains("msg"), "0 msgs is noise, not information: " + meta);
         assertFalse(meta.endsWith("·") || meta.startsWith("·"), "no dangling separator: " + meta);
+    }
+
+    @Test
+    void bannerOmitsModelAlreadyShownInFooterAndUsesHairlineRecentSessions(@TempDir Path tempDir) throws Exception {
+        Path session = tempDir.resolve("s1.jsonl");
+        Files.writeString(session, "{\"type\":\"message\",\"role\":\"user\",\"content\":\"fix the bug\"}\n");
+
+        var rendered = StartupBanner.lines(AnsiTheme.dark(), "0.2.3", "anthropic", "claude-opus-5-5", false, 80,
+                                        () -> List.of(session)).stream().map(AnsiStripper::strip).toList();
+        assertEquals("pijota 0.2.3", rendered.get(0));
+        assertTrue(rendered.stream().noneMatch(l -> l.contains("claude-opus-5-5")), rendered.toString());
+        assertTrue(rendered.stream().anyMatch(l -> l.startsWith("recent sessions ─")), rendered.toString());
     }
 }

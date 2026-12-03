@@ -23,6 +23,7 @@ final class Report {
     private final List<String> chips = new ArrayList<>();
     private final List<Row> rows = new ArrayList<>();
     private int minLabelColumn;
+    private int width;
 
     private record Row(String label, List<String> cells, String slot) {
         Row(String label, String value, String slot) {
@@ -86,6 +87,12 @@ final class Report {
         return this;
     }
 
+    /** When positive, extends the header with a quiet hairline up to {@code width - 1} columns. */
+    Report width(int width) {
+        this.width = Math.max(0, width);
+        return this;
+    }
+
     /** A row of plain text with no label, for a note under the rows. */
     Report note(String text) {
         rows.add(new Row("", text == null ? "" : text, "commandMeta"));
@@ -95,9 +102,16 @@ final class Report {
     List<String> render() {
         var out = new ArrayList<String>();
         out.add(""); // a panel claims its line of air like any other block; duplicates collapse downstream
+        String chipLine = chips.isEmpty() ? "" : "  " + String.join(" · ", chips);
         var header = new StringBuilder(styled.apply("toolLabel", title));
-        if (!chips.isEmpty())
-            header.append(styled.apply("commandMeta", "  " + String.join(" · ", chips)));
+        if (!chipLine.isEmpty())
+            header.append(styled.apply("commandMeta", chipLine));
+        if (width > 0) {
+            int maxCols = Math.max(1, width - 1);
+            int used = AnsiWidth.visibleWidth(title) + AnsiWidth.visibleWidth(chipLine);
+            if (used + 3 <= maxCols)
+                header.append(styled.apply("hr", " " + "─".repeat(maxCols - used - 1)));
+        }
         out.add(header.toString());
 
         int column = Math.max(minLabelColumn, rows.stream().filter(r -> !r.label().isEmpty())

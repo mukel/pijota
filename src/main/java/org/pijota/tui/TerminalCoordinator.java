@@ -146,7 +146,6 @@ final class TerminalCoordinator implements AutoCloseable {
         // streaming repaints reuse it rather than a separate single-row in-place path.
         PromptSnapshot finalSnapshot = prompt;
         var lines = new ArrayList<StyledLine>();
-        String tailUpdate = null; // a Tail op always carries a non-null string (updateStreamTail coerces null to "")
         var controls = new StringBuilder();
         for (var op : ops) {
             switch (op) {
@@ -158,15 +157,17 @@ final class TerminalCoordinator implements AutoCloseable {
                         lines.add(line);
                         lastLineWasEmpty = empty;
                     }
+                    // A carried streamTail described text now committed; drop it unless a later Prompt/Tail in this
+                    // batch supplies a fresh preview.
+                    if (finalSnapshot.streamTail() != null)
+                        finalSnapshot = finalSnapshot.withStreamTail(null);
                 }
                 case UiOp.Prompt p -> finalSnapshot = p.snapshot();
-                case UiOp.Tail t -> tailUpdate = t.tail();
+                case UiOp.Tail t -> finalSnapshot = finalSnapshot.withStreamTail(t.tail());
                 case UiOp.Control c -> controls.append(c.sequence());
                 default -> {}
             }
         }
-        if (tailUpdate != null)
-            finalSnapshot = finalSnapshot.withStreamTail(tailUpdate);
         prompt = finalSnapshot;
         emitFrame(width, height, finalSnapshot, lines, true, true);
         int widthNow = width();

@@ -250,7 +250,7 @@ final class StreamRenderer {
         String delta = deltaPrefix(text, lastContent);
         if (!delta.isEmpty()) {
             if (!compactionStreamRendered)
-                emitPlain(List.of(theme.styled("statusText", "  ── compacting ──")));
+                emitPlain(List.of("", sectionRule(theme, "compacting", usableWidth.getAsInt())));
             appendContentLines(contentLines.accept(delta));
             lastContent = text;
             compactionStreamRendered = true;
@@ -259,9 +259,23 @@ final class StreamRenderer {
 
     void renderCompactionSummary(String summary) {
         reset();
-        emitPlain(List.of(theme.styled("statusText", "  ── compacted ──")));
+        emitPlain(List.of("", sectionRule(theme, "compacted", usableWidth.getAsInt())));
         appendContentLines(contentLines.accept(summary));
         flush();
+    }
+
+    /** Full-width quiet hairline for lifecycle transitions such as compaction, matching fenced-code rules. */
+    static String sectionRule(AnsiTheme theme, String label, int width) {
+        int maxCols = Math.max(20, width - 1);
+        String safe = label == null ? "" : label.strip();
+        if (safe.isEmpty())
+            return theme.styled("hr", "─".repeat(Math.min(maxCols, 80)));
+        String prefix = "── ";
+        String trimmed = AnsiWidth.ellipsize(safe, Math.max(8, maxCols - 8));
+        int target = Math.min(maxCols, 80);
+        int fill = Math.max(4, target - AnsiWidth.visibleWidth(prefix + trimmed + " "));
+        return theme.styled("hr", prefix) + theme.styled("statusText", trimmed)
+                                        + theme.styled("hr", " " + "─".repeat(fill));
     }
 
     /** Footer of a visible thinking block. The header already said "thinking", so only the numbers remain. */

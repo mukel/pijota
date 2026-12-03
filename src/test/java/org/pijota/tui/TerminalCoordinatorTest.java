@@ -3,6 +3,7 @@ package org.pijota.tui;
 import org.pijota.testkit.AnsiStripper;
 import org.pijota.theme.AnsiTheme;
 
+import org.jline.terminal.Size;
 import org.jline.terminal.Terminal;
 import org.jline.terminal.TerminalBuilder;
 import org.junit.jupiter.api.Test;
@@ -259,6 +260,82 @@ class TerminalCoordinatorTest {
         for (int i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + needle.length()))
             n++;
         return n;
+    }
+
+    private static Rig anchoredRig(int cols, int rows) throws Exception {
+        var sink = new ByteArrayOutputStream();
+        var toTerminal = new PipedOutputStream();
+        var in = new PipedInputStream(toTerminal, 1024);
+        Terminal terminal = TerminalBuilder.builder().streams(in, sink).build();
+        terminal.setSize(new Size(cols, rows));
+        var layout = new PromptLayout(List.of(new PromptRegion.Editor(), new PromptRegion.StatusBar()), true,
+                                        PromptLayout.Reflow.KEEPS, true);
+        var coordinator = new TerminalCoordinator(terminal, AnsiTheme.dark(), layout);
+        return new Rig(coordinator, terminal, sink, toTerminal);
+    }
+
+    @Test
+    void aCoalescedBatchWithTailBeforeAppendAndPromptLeavesNoStaleGapAboveDivider() throws Exception {
+        try (Rig rig = anchoredRig(80, 24)) {
+            var idle = new PromptSnapshot(List.of(""), 0, 0, List.of()).withCwd("~/pijota").withStatus("0/1M");
+            rig.coordinator().start(idle);
+            // Fill the viewport so anchorBottom no longer adds viewport slack.
+            var fill = new ArrayList<StyledLine>();
+            for (int i = 0; i < 24; i++)
+                fill.add(StyledLine.of("history-" + i));
+            rig.coordinator().appendLines(fill);
+            settle(rig, "history-23");
+
+            // Hold batch drain momentarily so Tail, Append and Prompt coalesce into one batch in arrival order.
+            rig.coordinator().resized();
+            rig.coordinator().updateStreamTail("line-a\nline-b\nline-c\nline-d");
+            rig.coordinator().appendLines(lines("final-turn-line"));
+            rig.coordinator().redrawPrompt(idle);
+            rig.coordinator().appendLines(lines("batch-end-marker"));
+            settle(rig, "batch-end-marker");
+
+            var vt = new VtEmulator(80, 24);
+            vt.feed(rig.raw());
+            var screen = vt.screenLines();
+            int committedIdx = -1;
+            int dividerIdx = -1;
+            for (int i = 0; i < screen.size(); i++) {
+                if (screen.get(i).contains("batch-end-marker"))
+                    committedIdx = i;
+                if (dividerIdx < 0 && screen.get(i).startsWith("───"))
+                    dividerIdx = i;
+            }
+            assertTrue(committedIdx >= 0 && dividerIdx > committedIdx, "screen:\n" + String.join("\n", screen));
+            assertEquals(1, dividerIdx - committedIdx - 1,
+                                            "only the single separator blank belongs between committed text and divider:\n"
+                                                                            + String.join("\n", screen));
+        }
+    }
+
+    @Test
+    void appendingCommittedLinesClearsCarriedStreamTail() throws Exception {
+        try (Rig rig = anchoredRig(80, 24)) {
+            var idle = new PromptSnapshot(List.of(""), 0, 0, List.of()).withCwd("~/pijota").withStatus("0/1M");
+            rig.coordinator().start(idle);
+            var fill = new ArrayList<StyledLine>();
+            for (int i = 0; i < 24; i++)
+                fill.add(StyledLine.of("history-" + i));
+            rig.coordinator().appendLines(fill);
+            settle(rig, "history-23");
+
+            rig.coordinator().updateStreamTail("transient-tail-preview");
+            settle(rig, "transient-tail-preview");
+
+            rig.coordinator().appendLines(lines("committed-after-tail"));
+            settle(rig, "committed-after-tail");
+
+            var vt = new VtEmulator(80, 24);
+            vt.feed(rig.raw());
+            var screen = vt.screenLines();
+            assertFalse(screen.stream().anyMatch(l -> l.contains("transient-tail-preview")),
+                                            "committing lines must drop the previously carried stream tail:\n"
+                                                                            + String.join("\n", screen));
+        }
     }
 
     /** A control sequence (OSC 52) reaches the terminal whole, after the frame drawn in its batch, never inside one. */

@@ -174,7 +174,14 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     @Override
     public void alert(String message) {
-        appendPlain(List.of(theme.styled("toolLabel", "alert"), message));
+        String rail = theme.styled("commandMeta", "│ ");
+        String clean = TerminalText.printable(message == null ? "" : message);
+        var lines = new ArrayList<String>();
+        lines.add("");
+        lines.add(theme.styled("statusWarn", "! alert"));
+        for (String part : clean.split("\\R", -1))
+            lines.add(rail + theme.styled("text", part));
+        appendPlain(lines);
         redrawPrompt();
     }
 
@@ -511,11 +518,16 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         @Override
         public String liveStreamTail() {
             if (streamingContent)
-                return streamRenderer.liveTail().orElse("");
+                return streamRenderer.liveTail().orElse(null);
             return runningToolTail();
         }
 
         // ---- shared primitives (TuiHost) ----
+        @Override
+        public int blockWidth() {
+            return AppendOnlyTui.this.blockWidth();
+        }
+
         @Override
         public void appendPlain(List<String> lines) {
             AppendOnlyTui.this.appendPlain(lines);
@@ -1984,7 +1996,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     void showHelpOverlay(boolean shortcutsFirst) {
         // Render help in the scrollable log viewer (one modal viewer for /help and /logs) so the full command list
         // and shortcuts scroll and fit the terminal, rather than being capped.
-        logViewer.show("help", HelpOverlay.content(commands.helpLines(), extensionKeybindings.values(),
+        logViewer.showStructured("help", HelpOverlay.content(commands.helpLines(), extensionKeybindings.values(),
                                         shortcutsFirst));
         redrawPrompt();
     }
@@ -2179,12 +2191,14 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         var users = session.userMessages();
         String lastUser = users.isEmpty() ? null : users.get(users.size() - 1).content();
         String lastAssistant = session.lastAssistantContent();
+        int budget = Math.max(16, blockWidth() - 12);
         var lines = new ArrayList<String>();
         if (lastUser != null && !lastUser.isBlank())
-            lines.add(theme.styled("dim", "  ↳ you · " + Util.ellipsize(lastUser.replace('\n', ' ').strip(), 74)));
+            lines.add(theme.styled("dim", "  ↳ you · " + AnsiWidth.ellipsize(
+                                            TerminalText.printable(lastUser.replace('\n', ' ').strip()), budget)));
         if (lastAssistant != null && !lastAssistant.isBlank())
-            lines.add(theme.styled("dim", "  ↳ reply · "
-                                            + Util.ellipsize(lastAssistant.replace('\n', ' ').strip(), 74)));
+            lines.add(theme.styled("dim", "  ↳ reply · " + AnsiWidth.ellipsize(
+                                            TerminalText.printable(lastAssistant.replace('\n', ' ').strip()), budget)));
         if (!lines.isEmpty())
             appendPlain(lines);
     }
@@ -2217,8 +2231,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             sessionCommands.branchSummary(instructions);
         }
         try {
-            appendPlain(new TreeRenderer(theme).render(session.treeEntries(), session.branchEntries(),
-                                            session.leafId()));
+            appendPlain(new TreeRenderer(theme).render(session.treeEntries(), session.branchEntries(), session.leafId(),
+                                            blockWidth()));
             showTreeSelector();
         } catch (Exception e) {
             appendPlain(List.of(theme.styled("toolError", "tree: " + e.getMessage())));
@@ -2569,7 +2583,8 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         if (!streamRenderer.compactionStreamRendered() && c.summary() != null && !c.summary().isBlank()) {
             streamRenderer.renderCompactionSummary(c.summary());
         }
-        appendPlain(List.of(theme.styled("statusText", "[compacted] " + c.line())));
+        appendPlain(List.of("", StreamRenderer.sectionRule(theme, "compacted" + TuiCopy.CHIP + c.line(),
+                                        blockWidth())));
         streamRenderer.clearCompactionStream();
     }
 
@@ -2596,10 +2611,16 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     private void onError(Throwable t) {
         closeAbandonedTools();
-        appendPlain(List.of(theme.styled("toolError", "error: " + ErrorUtil.message(t))));
+        var lines = new ArrayList<String>();
+        lines.add("");
+        lines.add(theme.styled("toolError", "✖ " + TerminalText.printable(ErrorUtil.message(t))));
         String hint = ErrorUtil.hint(t, session.llm().provider(), "/login"); // signing in here needs no restart
-        if (!hint.isBlank())
-            appendPlain(List.of(theme.styled("statusText", hint)));
+        if (!hint.isBlank()) {
+            String rail = theme.styled("commandMeta", "│ ");
+            for (String part : TerminalText.printable(hint).split("\\R", -1))
+                lines.add(rail + theme.styled("statusText", part));
+        }
+        appendPlain(lines);
     }
 
     private void onEvent(AgentEvent event) {

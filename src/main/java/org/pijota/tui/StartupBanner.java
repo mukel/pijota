@@ -41,17 +41,16 @@ final class StartupBanner {
             return List.of(wordmark(theme) + theme.styled("bannerMeta", " " + version));
         }
         var lines = new ArrayList<String>();
-        // Three levels, loudest last-but-one: the name carries the accent, the model is the fact worth reading
-        // every launch, and the version is trivia. They shared one slot, so the eye had nothing to land on.
-        lines.add(wordmark(theme) + theme.styled("bannerMeta", " " + version) + TuiCopy.GROUP
-                                        + theme.styled("commandMeta", PromptPresenter.modelLabel(provider, model)));
+        // Model identity lives on row 2 of the persistent footer, so the launch banner stays quiet with just the
+        // wordmark, version, and optional recent sessions.
+        lines.add(wordmark(theme) + theme.styled("bannerMeta", " " + version));
 
         // recent sessions
         try {
             var items = SessionItem.fromPaths(resumableSessions.get(), 3);
             if (!items.isEmpty()) {
                 lines.add("");
-                lines.add(theme.styled("dim", "recent sessions"));
+                lines.add(PromptRegion.sectionHeader(theme, width, "recent sessions", ""));
                 // The row is GROUP + title + GROUP + meta, so the two separators cost 4 columns and the title is
                 // promised MIN_TITLE of what remains. The meta is built to that budget rather than measured after
                 // the fact: it used to be built at full length and only the title was cut to fit, so once the meta
