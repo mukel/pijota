@@ -162,8 +162,8 @@ class BrowserSessionCdpTest {
 
     @Test
     void extractPdfUpdatesLastUseTimestamp() throws Exception {
-        org.junit.jupiter.api.Assumptions.assumeTrue(BrowserSession.class.getResource("/browser/pdf.min.js") != null,
-                                        "pdf.min.js not downloaded");
+        org.junit.jupiter.api.Assumptions.assumeTrue(BrowserSession.class.getResource("/browser/pdf.min.mjs") != null,
+                                        "pdf.min.mjs not downloaded");
         try (FakeChrome fake = new FakeChrome()) {
             var s = session(fake);
             long before = s.lastUseNanos;

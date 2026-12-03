@@ -1,28 +1,25 @@
 // extract-pdf.js: extract a PDF's text layer as markdown, in the page, via the bundled (downloaded) PDF.js.
 //
-// Run by BrowserSession.extractPdf through BrowserBackend.evaluate (which awaits the returned promise). Preconditions
-// set by the caller before this runs:
-//   • pdf.min.js has already been evaluated (defines the PDF.js UMD global)
-//   • globalThis.__pdfWorker = the pdf.worker.min.js source (used to build a Blob worker, no served file needed)
-//   • globalThis.__pdfB64    = base64 of the PDF bytes
+// A function, which BrowserSession.extractPdf calls with the sources of pdf.min.mjs and pdf.worker.min.mjs (PDF.js
+// ships only ES modules since 4.0) and the PDF's bytes in base64; BrowserBackend.evaluate awaits the promise.
 //
 // Returns a markdown-ish string (pages separated by `---`). Digital / text-layer PDFs only; a scanned (image-only)
 // PDF has no text layer and yields little; the caller falls back to a native attachment / note in that case.
-(async () => {
-  // the legacy UMD build exposes the lib under the webpack library name; older builds used `pdfjsLib`
-  const pdfjsLib = globalThis["pdfjs-dist/build/pdf"] || globalThis.pdfjsLib;
-  if (!pdfjsLib || !pdfjsLib.getDocument) return "[pdf.js failed to load]";
-
+(async (lib, worker, base64) => {
+  // Both modules are imported from Blob URLs, so the blank page needs no served file. PDF.js starts the worker itself,
+  // and runs on the main thread (slower, but works) when it cannot.
+  const url = (src) => URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+  let pdfjsLib;
   try {
-    const blob = new Blob([globalThis.__pdfWorker], { type: "text/javascript" });
-    pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
+    pdfjsLib = await import(url(lib));
   } catch (e) {
-    // no worker → PDF.js falls back to running on the main thread (slower but works)
+    return "[pdf.js failed to load: " + (e && e.message ? e.message : e) + "]";
   }
+  pdfjsLib.GlobalWorkerOptions.workerSrc = url(worker);
 
   let doc;
   try {
-    const bin = atob(globalThis.__pdfB64);
+    const bin = atob(base64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     doc = await pdfjsLib.getDocument({ data: bytes, disableFontFace: true, isEvalSupported: false }).promise;
@@ -59,4 +56,4 @@
     pages.push(lines.join("\n").replace(/[ \t]+$/gm, "").trim());
   }
   return pages.filter(Boolean).join("\n\n---\n\n");
-})()
+})

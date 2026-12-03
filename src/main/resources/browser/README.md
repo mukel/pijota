@@ -15,16 +15,16 @@ These run inside the real browser via `BrowserSession` (`BrowserBackend.evaluate
 
 ## Downloaded at build time (**not** committed)
 
-`pdf.min.js` and `pdf.worker.min.js` (PDF.js, **Apache-2.0**) are fetched into the
+`pdf.min.mjs` and `pdf.worker.min.mjs` (PDF.js, **Apache-2.0**, the legacy build) are fetched into the
 classpath (`target/classes/browser/`) during the `generate-resources` phase by the
 `download-maven-plugin` (see `pom.xml`), exactly like the web-UI libraries in
 `web/vendor/`. Both are **version-pinned** (`pdfjs.version` in `pom.xml`) and
 **sha512-verified** (the build fails if the bytes don't match) and cached after the
 first fetch so rebuilds work offline.
 
-PDF.js is the **legacy UMD build** so that evaluating `pdf.min.js` defines a global
-(`globalThis["pdfjs-dist/build/pdf"]`) without an ESM import; `extract-pdf.js` then
-builds a Blob worker from the worker source and extracts the text layer.
+PDF.js ships only ES modules (since 4.0). `BrowserSession` hands both sources to the
+blank page as strings, and `extract-pdf.js` imports the library from a Blob URL and
+gives PDF.js the worker the same way, so the page needs no served file.
 
 ### Updating PDF.js
 

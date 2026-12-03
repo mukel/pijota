@@ -102,7 +102,7 @@ class CdpBackendIntegrationTest {
     }
 
     /** Builds a minimal single-page PDF with one text run, with a correct cross-reference table. */
-    private static byte[] minimalPdf(String text) {
+    static byte[] minimalPdf(String text) {
         var objs = new ArrayList<String>();
         objs.add("<< /Type /Catalog /Pages 2 0 R >>");
         objs.add("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");

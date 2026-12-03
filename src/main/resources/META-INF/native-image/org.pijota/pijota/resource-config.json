@@ -7,7 +7,7 @@
       { "pattern": "LICENSE" },
       { "pattern": "NOTICE" },
       { "pattern": "web/.*" },
-      { "pattern": "browser/.*\\.js" },
+      { "pattern": "browser/.*\\.m?js" },
       { "pattern": "themes/.*\\.json" },
       { "pattern": "agents/.*\\.md" },
       { "pattern": "skills/.*\\.md" },

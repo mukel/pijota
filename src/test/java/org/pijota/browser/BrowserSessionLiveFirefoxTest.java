@@ -11,7 +11,6 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -71,10 +70,22 @@ class BrowserSessionLiveFirefoxTest {
         assertFalse(md.contains("ASIDE_AD_JUNK"), "reader mode must drop the aside/ad chrome: " + md);
     }
 
+    /** PDF.js runs as ES modules imported from Blob URLs; Firefox has to accept that on a blank page too. */
+    @Test
+    void extractsTextFromADigitalPdfViaTheBundledPdfJs() throws Exception {
+        var session = firefox();
+        try {
+            String md = session.extractPdf(java.util.Base64.getEncoder()
+                                            .encodeToString(CdpBackendIntegrationTest.minimalPdf("Hello PDF World")));
+            assertTrue(md.contains("Hello PDF World"), "the digital PDF's text layer is extracted: " + md);
+        } finally {
+            session.close();
+        }
+    }
+
     /** Serves {@code html} on loopback, drives a real Firefox via BiDi to visit it, returns the extracted markdown. */
     private static String render(String html) throws Exception {
-        assumeTrue("1".equals(System.getenv("PIJOTA_BROWSER_IT")), "set PIJOTA_BROWSER_IT=1 to run");
-        assumeTrue(geckodriverAvailable(), "geckodriver not installed (PATH or PIJOTA_GECKODRIVER)");
+        var session = firefox();
         HttpServer fixture = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         fixture.createContext("/", ex -> {
             byte[] b = html.getBytes(StandardCharsets.UTF_8);
@@ -85,10 +96,6 @@ class BrowserSessionLiveFirefoxTest {
             }
         });
         fixture.start();
-        Path profile = Files.createTempDirectory("pijota-it-ff-profile");
-        var session = BrowserSession.create("firefox", freePort(), profile, null, m -> System.err.println("[it] " + m),
-                                        () -> true,
-                                        System.getenv("DISPLAY") == null && System.getenv("WAYLAND_DISPLAY") == null);
         try {
             // visitNormalized, not visit: the SSRF guard rightly refuses loopback, and this
             // fixture URL is ours, not a model's. The guard itself is tested in BrowserSessionTest.
@@ -98,6 +105,15 @@ class BrowserSessionLiveFirefoxTest {
             session.close();
             fixture.stop(0);
         }
+    }
+
+    /** A real Firefox over BiDi, headless without a display; skips the test unless opted in and installed. */
+    private static BrowserSession firefox() throws Exception {
+        assumeTrue("1".equals(System.getenv("PIJOTA_BROWSER_IT")), "set PIJOTA_BROWSER_IT=1 to run");
+        assumeTrue(geckodriverAvailable(), "geckodriver not installed (PATH or PIJOTA_GECKODRIVER)");
+        return BrowserSession.create("firefox", freePort(), Files.createTempDirectory("pijota-it-ff-profile"), null,
+                                        m -> System.err.println("[it] " + m), () -> true,
+                                        System.getenv("DISPLAY") == null && System.getenv("WAYLAND_DISPLAY") == null);
     }
 
     private static boolean geckodriverAvailable() {

@@ -89,8 +89,8 @@
     <inter.version>5.3.0</inter.version>
     <!-- Inter variable (Latin subset) for readable, OS-consistent UI type -->
     <inter.sha512>9acec3e7a411a1eb6d072c3773bb14e5aa74d85d334674ec0fb018b7937174d5b612b756b2ce7aa3993d31dfe172516e7aaec79c7dd209eac5fd15d9aea077e9</inter.sha512>
-    <!-- PDF.js (legacy UMD build) downloaded into the build for browser-side PDF→markdown; see browser/README.md -->
-    <pdfjs.version>3.11.174</pdfjs.version>
+    <!-- PDF.js (legacy build, ES modules) downloaded into the build for browser-side PDF→markdown; see browser/README.md -->
+    <pdfjs.version>6.5.438</pdfjs.version>
   </properties>
 
   <dependencyManagement>
@@ -383,7 +383,7 @@
               <sha512>${inter.sha512}</sha512>
             </configuration>
           </execution>
-          <!-- PDF.js (legacy UMD build) for browser-side PDF→markdown, lands in browser/, not web/vendor/. -->
+          <!-- PDF.js for browser-side PDF→markdown, lands in browser/, not web/vendor/. -->
           <execution>
             <id>browser-pdfjs</id>
             <goals>
@@ -391,10 +391,10 @@
             </goals>
             <phase>generate-resources</phase>
             <configuration>
-              <url>https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/legacy/build/pdf.min.js</url>
+              <url>https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/legacy/build/pdf.min.mjs</url>
               <outputDirectory>${project.build.outputDirectory}/browser</outputDirectory>
-              <outputFileName>pdf.min.js</outputFileName>
-              <sha512>431a997469cbe6d1a441d5750a867d5e458d9ab7d60adba604018272d77d90d9cc25a2ad03fcc7ac9519b0a4c47d3f522c0d9dcef99d042885bbfc433f8b61ee</sha512>
+              <outputFileName>pdf.min.mjs</outputFileName>
+              <sha512>c245072721ae9f3dced3c49902f7e9c13e13a5e59293135e74344f17ec45243fe969aaba1223aadf51070d54d99de5b3b64d7bc77948a6f82c3b2ce4c3048344</sha512>
             </configuration>
           </execution>
           <execution>
@@ -404,10 +404,10 @@
             </goals>
             <phase>generate-resources</phase>
             <configuration>
-              <url>https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/legacy/build/pdf.worker.min.js</url>
+              <url>https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/legacy/build/pdf.worker.min.mjs</url>
               <outputDirectory>${project.build.outputDirectory}/browser</outputDirectory>
-              <outputFileName>pdf.worker.min.js</outputFileName>
-              <sha512>0ea062719cd081d2e7ffa5c1d55a153fbd6f489b8b9ae23aaa92ccd315a41e732d6b9c9255226cd50af377922408d0075dcc8dc67ce2e459e0f7f6541e948193</sha512>
+              <outputFileName>pdf.worker.min.mjs</outputFileName>
+              <sha512>79eb026a6f2b88bbec81dba7e5f092705cebbe98066223854708365573bbc9c4bf322dfc0dfe012fb05b14c849490a828f7a572f8b335280c9d94548c5410060</sha512>
             </configuration>
           </execution>
         </executions>
