@@ -10,6 +10,7 @@ import java.io.Console;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,12 +41,30 @@ public final class Util {
         }
     }
 
-    /** Atomic replace where supported; plain replace fallback for filesystems that reject atomic moves. */
+    /**
+     * Atomic replace where supported; plain replace fallback for filesystems that reject atomic moves. Windows refuses
+     * to replace a file another process has open for that moment (a second pj reading settings, an editor, a virus
+     * scanner) with access denied, so there it is retried briefly before the failure is believed.
+     */
     public static void replaceFile(Path tmp, Path target) throws IOException {
-        try {
-            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+        for (int attempt = 1;; attempt++) {
+            try {
+                try {
+                    Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException e) {
+                    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+                return;
+            } catch (AccessDeniedException e) {
+                if (!Platform.isWindows() || attempt == 5)
+                    throw e;
+                try {
+                    Thread.sleep(20L * attempt);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
         }
     }
 

@@ -2,6 +2,7 @@ package org.pijota.agent;
 
 import org.pijota.messages.Message;
 import org.pijota.modes.SyntaxHighlighter;
+import org.pijota.util.Platform;
 
 import java.io.IOException;
 import java.nio.charset.CharacterCodingException;
@@ -55,7 +56,7 @@ public final class FileReferenceResolver {
                     }
                 }
                 String path = ref.toString();
-                if (quote != 0 || path.contains("/") || path.contains("*")) {
+                if (quote != 0 || Platform.hasPathSeparator(path) || path.contains("*")) {
                     if (mediaMime(path) != null && !path.contains("*")) {
                         // a recognized media / office-doc file → attach it; if too large or unreadable, say so rather
                         // than falling through to a (failed) text inline that would leave the raw @path in the prompt
@@ -93,7 +94,7 @@ public final class FileReferenceResolver {
      * quote; otherwise it's emitted bare. An inner {@code @} is harmless (only a boundary {@code @} triggers parsing).
      */
     public static String reference(String path) {
-        String p = path.contains("/") || path.contains("*") ? path : "./" + path;
+        String p = Platform.hasPathSeparator(path) || path.contains("*") ? path : "./" + path;
         boolean quote = p.isEmpty() || p.charAt(0) == '"' || p.charAt(0) == '\''
                                         || p.chars().anyMatch(Character::isWhitespace);
         return quote ? "@\"" + p.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" : "@" + p;

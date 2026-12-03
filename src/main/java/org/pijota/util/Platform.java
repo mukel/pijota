@@ -1,7 +1,9 @@
 package org.pijota.util;
 
+import java.io.File;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.Set;
 
 /** Runtime environment checks. */
 public final class Platform {
@@ -21,17 +23,57 @@ public final class Platform {
         return OS.contains("win");
     }
 
+    /**
+     * Whether {@code s} has a path separator: {@code /} everywhere, and {@code \\} where it is one (Windows). Asked to
+     * tell a path from a word; a Windows path such as {@code C:\\Users\\me\\shot.png} has no {@code /} at all.
+     */
+    public static boolean hasPathSeparator(String s) {
+        return s.indexOf('/') >= 0 || s.indexOf(File.separatorChar) >= 0;
+    }
+
     public static boolean isMac() {
         return OS.contains("mac") || OS.contains("darwin");
     }
 
+    /** Shells that read POSIX {@code sh} syntax, which is what the model writes for the bash tool. */
+    private static final Set<String> POSIX_SHELLS = Set.of("bash", "zsh", "sh", "dash", "ksh", "mksh", "ash", "yash",
+                                    "busybox");
+
     /**
-     * The shell to use when none is configured and {@code $SHELL} is unset: a POSIX shell on Unix; on Windows a
-     * PATH-resolved {@code bash} (Git Bash / WSL), since pijota's shell tooling is bash-centric and {@code cmd.exe} is
-     * not a meaningful substitute. Always overridable via the {@code shell_path} setting.
+     * The shell commands run in when {@code shell_path} is not set: {@code login} (the {@code $SHELL} value) when it is
+     * a POSIX shell this process can start, else {@link #defaultShell}. A fish or nushell login ran the model's bash in
+     * a shell that does not read it, and Git Bash's {@code SHELL=/usr/bin/bash} is an MSYS path Windows cannot start.
+     */
+    public static String shellFor(String login) {
+        Path found = login == null || login.isBlank() ? null : Executables.find(login);
+        if (found != null) {
+            String name = found.getFileName().toString().toLowerCase(Locale.ROOT).replaceFirst("\\.exe$", "");
+            if (POSIX_SHELLS.contains(name))
+                return login;
+        }
+        return defaultShell();
+    }
+
+    /**
+     * The shell when nothing names a usable one. On Unix, {@code bash} from {@code PATH} (NixOS and Alpine have no
+     * {@code /bin/bash}), else {@code /bin/sh}. On Windows, Git Bash: pijota's shell tooling is bash-centric and
+     * {@code cmd.exe} is no substitute, and the {@code bash.exe} in System32 is WSL's launcher, which runs commands in
+     * another filesystem. Always overridable via the {@code shell_path} setting.
      */
     public static String defaultShell() {
-        return isWindows() ? "bash" : "/bin/bash";
+        if (!isWindows()) {
+            Path bash = Executables.find("bash");
+            return bash != null ? bash.toString() : "/bin/sh";
+        }
+        for (String root : new String[] {System.getenv("ProgramFiles"), System.getenv("ProgramFiles(x86)"),
+                System.getenv("LOCALAPPDATA") == null ? null : System.getenv("LOCALAPPDATA") + "\\Programs"}) {
+            Path gitBash = root == null ? null : Executables.find(root + "\\Git\\bin\\bash.exe");
+            if (gitBash != null)
+                return gitBash.toString();
+        }
+        Path bash = Executables.find("bash");
+        boolean wsl = bash != null && bash.toString().toLowerCase(Locale.ROOT).contains("\\system32\\");
+        return bash != null && !wsl ? bash.toString() : "bash";
     }
 
     /** The editor to open when nothing else says which; beside {@link #defaultShell} for the same reason. */

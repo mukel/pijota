@@ -3,6 +3,7 @@ package org.pijota.tools;
 import org.pijota.config.PathDisplay;
 import org.pijota.util.Util;
 
+import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -140,6 +141,7 @@ public final class ToolLabels {
     }
 
     private static String compact(String path) {
+        path = path.replace(File.separatorChar, '/'); // shown the way every other tool label shows a path
         int lastSep = path.lastIndexOf('/');
         if (lastSep <= 0)
             return path; // a bare filename, "." or "~"; nothing to compact

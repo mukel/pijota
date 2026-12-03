@@ -86,4 +86,16 @@ class ExternalEditorTest {
         assertEquals("launch failed", ex.getMessage());
         assertFalse(Files.exists(seenFile.get().getParent()));
     }
+
+    /** Notepad saves CRLF; the prompt comes back with LF, or every line ends in a stray \r. */
+    @Test
+    void anEditorThatSavesCrlfGivesBackLf() throws Exception {
+        var editor = new ExternalEditor((shell, command) -> {
+            Path file = Path.of(command.substring(command.lastIndexOf(' ') + 1).replace("'", ""));
+            Files.writeString(file, "one\r\ntwo\r\n", StandardCharsets.UTF_8);
+            return 0;
+        });
+
+        assertEquals("one\ntwo", editor.edit("/bin/sh", "notepad", "").content());
+    }
 }

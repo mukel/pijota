@@ -30,7 +30,9 @@ final class ExternalEditor {
             int code = launcher.launch(shell, editorCommand + " " + Util.shellQuote(file.toString()));
             if (code != 0)
                 return new Result(false, code, initialContent);
-            return new Result(true, code, Files.readString(file, StandardCharsets.UTF_8).stripTrailing());
+            // LF, whatever the editor saved: Notepad writes CRLF, and a \r left in the prompt is a stray glyph.
+            return new Result(true, code, Util.normalizeToLF(Files.readString(file, StandardCharsets.UTF_8))
+                                            .stripTrailing());
         } finally {
             deleteRecursively(dir);
         }

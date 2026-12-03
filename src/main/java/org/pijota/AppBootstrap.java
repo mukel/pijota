@@ -531,7 +531,7 @@ public final class AppBootstrap {
             // the named one was never created. Anything else is an id or prefix, and one matching nothing is an error.
             String spec = args.sessionPath();
             Path named = Path.of(spec);
-            boolean looksLikePath = named.isAbsolute() || spec.contains("/") || spec.endsWith(".jsonl");
+            boolean looksLikePath = named.isAbsolute() || Platform.hasPathSeparator(spec) || spec.endsWith(".jsonl");
             if (looksLikePath && !Files.exists(named))
                 System.err.println(Cli.name() + ": starting a new session at " + named);
             session.load(looksLikePath ? named : session.resolveSession(spec));
