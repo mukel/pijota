@@ -59,6 +59,9 @@ public enum ThinkingLevel {
     }
 
     /** The spellings a user may write, in ramp order, for anything that has to say what it expected. */
+    /** The level a run starts at when nothing names one: medium, as pi's DEFAULT_THINKING_LEVEL. */
+    public static final ThinkingLevel DEFAULT = MEDIUM;
+
     public static List<String> names() {
         return Arrays.stream(values()).map(ThinkingLevel::label).toList();
     }

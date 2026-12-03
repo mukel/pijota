@@ -502,18 +502,19 @@ public final class AppBootstrap {
     }
 
     /**
-     * The reasoning effort a run starts at: the flag if given, else the setting, else whatever the model defaults to.
+     * The reasoning effort a run starts at: the flag if given, else the setting, else {@link ThinkingLevel#DEFAULT}.
      *
      * <p>
-     * Three states, not two -- "unset" has to stay distinct from "off", or a run with neither flag nor setting would be
-     * forced to a level nobody chose.
+     * Unset fell through to off, so a fresh install never thought at all, and nothing on screen said a level had been
+     * chosen rather than defaulted. pi starts at medium; so does pijota. "off" is still there for whoever sets it.
      */
     private static void applyThinkingLevel(LlmService llm, Args parsedArgs, SettingsManager settings) {
         String level = parsedArgs.thinkingLevel();
         if (level == null || level.isBlank())
             level = settings.config().thinkingLevel();
-        if (level != null && !level.isBlank())
-            llm.setThinkingLevel(ThinkingLevel.fromString(level));
+        llm.setThinkingLevel(level == null || level.isBlank()
+                                        ? ThinkingLevel.DEFAULT
+                                        : ThinkingLevel.fromString(level));
     }
 
     /**

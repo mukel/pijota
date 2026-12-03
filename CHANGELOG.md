@@ -125,6 +125,8 @@ frontends catch up with the terminal, and the web UI and terminal both get a qui
   terminal does (images, PDFs, audio and video, with quoted paths and globs), inlines text, and
   refuses a missing file, a directory or unreadable bytes before any turn is paid for. `@file`
   with no prompt is refused rather than silently dropped, and a directory is no longer listed.
+- **Thinking starts at medium when nothing sets it**, as in pi and as the settings docs always
+  said. An unset level fell through to off, so a fresh install never thought at all.
 - **A message typed mid-turn steers it**, as in pi: Enter during a turn is taken at the next
   step, after the tool calls in flight, and `Alt+Enter` queues a follow-up for when the model
   stops. The queue shows which is which (`Steering: …`, `Follow-up: …`). Only follow-ups existed,
