@@ -68,7 +68,9 @@ Steps...
 | `.pijota/skills/` | that project, once trusted |
 | `--skill <path>` | that run |
 
-`/skills` lists them.
+`/skills` lists them, with the selected one's whole description and file; Enter puts
+`/skill:<name>` on the prompt, to run as it is or with instructions after it. Typing `/skill:`
+completes the names.
 
 ## Prompt templates
 

@@ -104,9 +104,12 @@ If output is garbled rather than merely missing a key, the terminal is probably
 reporting a size or capability that doesn't match reality. Check:
 
 ```bash
-echo $TERM        # should not be "dumb"
+echo $TERM        # "dumb" works, without colour
 tput colors       # 256 or more for the default themes
 ```
+
+With no locale set, or `LANG=C`, Java takes the terminal for ASCII; pijota writes UTF-8 anyway,
+so a terminal that cannot show it needs a UTF-8 locale, not a setting in pijota.
 
 Running pijota over a serial console or in a CI log is supported, but it detects
 the non-interactive case and switches to plain output; use `-p` explicitly for

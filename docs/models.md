@@ -14,7 +14,7 @@ pj --list-models openai                  # what is available
 
 | In the TUI | Does |
 |---|---|
-| `/model` | searchable picker |
+| `/model` | searchable picker; `←`/`→` set the thinking level |
 | `Ctrl+L` | the same picker |
 | `Ctrl+Shift+P` | next enabled model, no picker |
 | `Shift+Tab` | cycle thinking level |

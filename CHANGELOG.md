@@ -3,10 +3,22 @@
 ## v0.2.4
 
 The terminal gets out of the way: it stops flickering, leaves the screen to the conversation, and
-lets you select the prompt while the agent works.
+lets you select the prompt while the agent works. Menus get easier to read, `/skills` becomes a
+picker, and pijota runs properly on a dumb terminal and under a C locale.
 
 ### Features
 
+- **`/skills` is a picker.** Each row is a skill's name and the first sentence of its
+  description; the selected skill's whole description and file show under the list, and Enter
+  puts `/skill:<name>` on the prompt, to run as it is or with instructions typed after it.
+  Typing `/skill:` completes the names.
+- **`/model` shows model names** (GLM 5.3 Flash rather than
+  `accounts/fireworks/models/glm-5p3-flash`), with the provider on each row; search still matches
+  the id. `←`/`→` in the picker set the thinking level, so model and effort are chosen in one
+  place.
+- **Menus are easier to read.** Names are drawn in the normal weight and only their details dim,
+  where a whole list used to be one grey block. Every hint bar draws its keys in the accent and
+  what they do dim, and every menu footer lists its hints in the same order.
 - **A pj mark in the startup banner**, after the pijota.org logo: pixel letters with a drop
   shadow, drawn in the theme's own colours (a gradient from the wordmark's root colour to its
   accent). Terminals under 60 columns, quiet startup and colourless themes keep the one-line
@@ -22,6 +34,17 @@ lets you select the prompt while the agent works.
   rewritten unless they change.
 - **The prompt sits inline again**, right under the conversation, instead of pinned to the
   bottom of a screen it filled with blank rows.
+- **`TERM=dumb` works.** pijota used to get no terminal size there, so every row folded at 20
+  columns, and no raw mode, so keys echoed over the status line until Enter. It now gets the
+  real terminal, without colour. `NO_COLOR` set to an empty string no longer turns colour off
+  (no-color.org), and switching theme no longer brings colour back where it was refused.
+- **UTF-8 under a C or unset locale.** Java took such a terminal for ASCII, so the JVM build and
+  the jar printed every non-ASCII character as `?` (the frame, `❯`, `·`) and read typed input the
+  same way. The native binary was not affected.
+- **The start screen's recent sessions** have a dim title, and on a narrow terminal they give up
+  their token counts before a session name is cut.
+- **A panel line that fits stays on one row**, where an indented line in `/skills` or
+  `/context` used to wrap its last word onto a row of its own.
 - **The javadoc jar ships no web fonts**: `--no-fonts` is pinned in the release build so a
   changed plugin default cannot add the DejaVu fonts back.
 

@@ -32,7 +32,7 @@ Terminal and shell:
 
 | Variable | Does |
 |---|---|
-| `NO_COLOR` | disable colour entirely |
+| `NO_COLOR` | disable colour entirely (`TERM=dumb` does too) |
 | `COLORFGBG` | tells `--theme auto` whether the terminal is light or dark |
 | `EDITOR` | editor for `Ctrl+G`; defaults to `vi`, or Notepad on Windows |
 | `SHELL` | shell for the bash tool when `shell_path` is unset |

@@ -14,7 +14,7 @@ pj --no-themes                  # skip discovery entirely
 ```
 
 Unset means `gruvbox-dark`; `auto` reads `COLORFGBG` and picks the gruvbox pair to match.
-`NO_COLOR` drops colour entirely.
+`NO_COLOR` drops colour entirely, and so does `TERM=dumb`.
 
 ## Where they come from
 

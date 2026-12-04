@@ -17,7 +17,8 @@ Prompt templates become commands too, one per `.md` file: see
 | `/branch-summary` | summarise the current branch into context |
 | `/context` | token usage by category |
 | `/usage` | cumulative tokens and cost |
-| `/skills` | list skills |
+| `/skills` | pick a skill; Enter puts `/skill:<name>` on the prompt |
+| `/skill:<name> [instructions]` | run a skill, with instructions if given |
 | `/prompts` | list prompt templates |
 
 ## Session
