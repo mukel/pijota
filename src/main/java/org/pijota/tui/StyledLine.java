@@ -59,8 +59,10 @@ record StyledLine(String text, String hanging, int maxWidth) {
     List<String> rows(int width) {
         int effective = maxWidth > 0 ? Math.min(width, maxWidth) : width;
         int indent = AnsiWidth.visibleWidth(hanging);
-        // Too narrow to indent and still say anything: wrap plainly rather than one word per row.
-        if (indent == 0 || effective - indent < 12)
+        // Too narrow to indent and still say anything: wrap plainly rather than one word per row. And a line that fits
+        // is one row: the budget below is a continuation's, and charged to the first row as well it broke a line that
+        // fitted to the column, a word short of the edge.
+        if (indent == 0 || effective - indent < 12 || AnsiWidth.visibleWidth(text) <= effective)
             return AnsiWidth.wrapPreservingAnsi(text, effective);
         var rows = new ArrayList<>(AnsiWidth.wrapPreservingAnsi(text, effective - indent));
         for (int i = 1; i < rows.size(); i++)

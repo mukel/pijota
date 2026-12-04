@@ -42,6 +42,12 @@ class StyledLineTest {
     }
 
     @Test
+    void anIndentedLineThatFitsIsOneRow() {
+        String line = "  tmux  Use tmux to run and supervise them"; // 42 columns
+        assertEquals(List.of(line), StyledLine.indented(line).rows(42));
+    }
+
+    @Test
     void proseCapsMeasureOnWideTerminalsWhileCodeStaysFullWidth() {
         String longText = "word ".repeat(35).strip();
         var proseRows = StyledLine.prose(longText).rows(180);
