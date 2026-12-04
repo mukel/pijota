@@ -22,6 +22,8 @@ final class TerminalCoordinator implements AutoCloseable {
         /** A sequence that draws nothing (OSC 52), written after the batch's frame so it never splits one. */
         record Control(String sequence) implements UiOp {
         }
+        record Forget() implements UiOp {
+        }
 
         record Stop() implements UiOp {
         }
@@ -73,6 +75,11 @@ final class TerminalCoordinator implements AutoCloseable {
     /** The window changed size: hold frames until it settles. */
     public void resized() {
         resizedAt = System.nanoTime();
+    }
+
+    /** Something else wrote to the screen (a shell-out, a stopped job): the next frame rewrites every row. */
+    public void forgetScreen() {
+        queue.offer(new UiOp.Forget());
     }
 
     public void redrawPrompt(PromptSnapshot snapshot) {
@@ -165,6 +172,7 @@ final class TerminalCoordinator implements AutoCloseable {
                 case UiOp.Prompt p -> finalSnapshot = p.snapshot();
                 case UiOp.Tail t -> finalSnapshot = finalSnapshot.withStreamTail(t.tail());
                 case UiOp.Control c -> controls.append(c.sequence());
+                case UiOp.Forget f -> layout.forgetDrawnRows();
                 default -> {}
             }
         }

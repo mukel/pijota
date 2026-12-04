@@ -462,7 +462,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         regions.add(new LogViewerRegion(logViewer));
         regions.add(new PromptRegion.StatusBar());
         this.promptLayout = new PromptLayout(regions, promptGlyphs.topDivider(),
-                                        PromptLayout.Reflow.of(System.getenv()), true);
+                                        PromptLayout.Reflow.of(System.getenv()));
         this.terminalUi = new TerminalCoordinator(terminal, theme, promptLayout);
         this.streamRenderer = new StreamRenderer(terminalUi::appendLines, theme, thinkingTheme,
                                         () -> terminal.getWidth() - 4, this::showThinking,
@@ -985,7 +985,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
                 showSessionPickerOnStart = false;
             }
             terminalUi.start(promptPresenter.decorate(promptEditor.snapshot()));
-            animator.scheduleAtFixedRate(this::tickWorkingAnimation, 80, 80, TimeUnit.MILLISECONDS);
+            animator.scheduleAtFixedRate(this::tickWorkingAnimation, 125, 125, TimeUnit.MILLISECONDS);
             inputThread = Thread.ofPlatform().name("pijota-tui-input").uncaughtExceptionHandler((t, e) -> {
                 // Last resort: never leave the terminal in raw mode if the input
                 // thread dies unexpectedly; restore it and unblock shutdown.
@@ -1543,6 +1543,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         if (suspendDepth == 0 || --suspendDepth > 0)
             return;
         assertTerminalModes();
+        terminalUi.forgetScreen(); // whatever ran meanwhile wrote over the frame
         redrawPrompt();
     }
 
@@ -2539,7 +2540,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             // tail) in one consistent frame; otherwise the stale tail makes the prompt jitter up then down.
             redrawPrompt();
         } else if (streamingContent) {
-            redrawStreamTail(); // live preview of the in-progress line, ~60fps
+            redrawStreamTail(); // live preview of the in-progress line, ~30fps
         }
     }
 
@@ -3023,10 +3024,10 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         terminalUi.redrawPrompt(snapshot);
     }
 
-    // Coalesces the live streaming-tail repaint to ~60fps. The terminal writer thread already batches enqueued frames;
+    // Coalesces the live streaming-tail repaint to ~30fps. The terminal writer thread already batches enqueued frames;
     // this just avoids rebuilding a snapshot per token on the event thread. The final, line-committing frame goes
-    // through the unthrottled redrawPrompt(), and the 80ms working-animation tick is a backstop, so nothing is lost.
-    private static final long STREAM_REPAINT_INTERVAL_MS = 16;
+    // through the unthrottled redrawPrompt(), and the 125ms working-animation tick is a backstop, so nothing is lost.
+    private static final long STREAM_REPAINT_INTERVAL_MS = 33;
     private long lastStreamRepaintAt;
 
     private boolean repaintDue() {

@@ -262,24 +262,24 @@ class TerminalCoordinatorTest {
         return n;
     }
 
-    private static Rig anchoredRig(int cols, int rows) throws Exception {
+    private static Rig statusBarRig(int cols, int rows) throws Exception {
         var sink = new ByteArrayOutputStream();
         var toTerminal = new PipedOutputStream();
         var in = new PipedInputStream(toTerminal, 1024);
         Terminal terminal = TerminalBuilder.builder().streams(in, sink).build();
         terminal.setSize(new Size(cols, rows));
         var layout = new PromptLayout(List.of(new PromptRegion.Editor(), new PromptRegion.StatusBar()), true,
-                                        PromptLayout.Reflow.KEEPS, true);
+                                        PromptLayout.Reflow.KEEPS);
         var coordinator = new TerminalCoordinator(terminal, AnsiTheme.dark(), layout);
         return new Rig(coordinator, terminal, sink, toTerminal);
     }
 
     @Test
     void aCoalescedBatchWithTailBeforeAppendAndPromptLeavesNoStaleGapAboveDivider() throws Exception {
-        try (Rig rig = anchoredRig(80, 24)) {
+        try (Rig rig = statusBarRig(80, 24)) {
             var idle = new PromptSnapshot(List.of(""), 0, 0, List.of()).withCwd("~/pijota").withStatus("0/1M");
             rig.coordinator().start(idle);
-            // Fill the viewport so anchorBottom no longer adds viewport slack.
+            // Fill the viewport, so the frame sits on the bottom rows.
             var fill = new ArrayList<StyledLine>();
             for (int i = 0; i < 24; i++)
                 fill.add(StyledLine.of("history-" + i));
@@ -314,7 +314,7 @@ class TerminalCoordinatorTest {
 
     @Test
     void appendingCommittedLinesClearsCarriedStreamTail() throws Exception {
-        try (Rig rig = anchoredRig(80, 24)) {
+        try (Rig rig = statusBarRig(80, 24)) {
             var idle = new PromptSnapshot(List.of(""), 0, 0, List.of()).withCwd("~/pijota").withStatus("0/1M");
             rig.coordinator().start(idle);
             var fill = new ArrayList<StyledLine>();

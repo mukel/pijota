@@ -23,7 +23,6 @@ public final class PromptLayout {
     private final List<PromptRegion> regions;
     private final boolean topDivider;
     private final Reflow reflow;
-    private final boolean anchorBottom;
 
     /**
      * Where the previous frame left the terminal: the visible width of every row drawn above the one the cursor was
@@ -36,35 +35,32 @@ public final class PromptLayout {
     }
 
     private Stamp stamp = Stamp.NONE;
-    private int committedRows;
-    private int floorHeight;
+    /** The rows the last frame wrote; empty once the screen may no longer show them where it left them. */
+    private List<String> drawn = List.of();
 
     /** Forget the old frame after an external screen reset (resize recovery or shutdown). */
     void reset() {
         stamp = Stamp.NONE;
-        floorHeight = 0;
+    }
+
+    /** Something else wrote to the screen (a shell-out, a stopped job): the next frame rewrites every row. */
+    void forgetDrawnRows() {
+        drawn = List.of();
     }
 
     void recordCommittedRows(int count) {
-        if (count <= 0)
-            return;
-        committedRows = Math.min(1_000_000, committedRows + count);
-        floorHeight = Math.max(0, floorHeight - count);
+        if (count > 0)
+            forgetDrawnRows(); // the lines moved the frame down
     }
 
     public PromptLayout(List<PromptRegion> regions) {
-        this(regions, true, Reflow.KEEPS, false);
+        this(regions, true, Reflow.KEEPS);
     }
 
     public PromptLayout(List<PromptRegion> regions, boolean topDivider, Reflow reflow) {
-        this(regions, topDivider, reflow, false);
-    }
-
-    public PromptLayout(List<PromptRegion> regions, boolean topDivider, Reflow reflow, boolean anchorBottom) {
         this.regions = List.copyOf(regions);
         this.topDivider = topDivider;
         this.reflow = reflow;
-        this.anchorBottom = anchorBottom;
     }
 
     /** What the terminal does with the rows already on screen when its window is resized. */
@@ -171,8 +167,6 @@ public final class PromptLayout {
     public void eraseCurrent(PrintWriter out, int width, int height) {
         if (reflow == Reflow.TMUX && widthChanged(width)) {
             out.print("\r\033[J" + "\r\n".repeat(height) + "\033[H");
-            committedRows = 0;
-            floorHeight = 0;
             return;
         }
         int up = 0;
@@ -193,8 +187,6 @@ public final class PromptLayout {
     }
 
     private Frame composeFrame(int width, int terminalHeight, AnsiTheme theme, PromptSnapshot snapshot) {
-        if (widthChanged(width))
-            floorHeight = 0;
         // Regions compose first: their total decides how many rows are left for the live stream tail.
         var bodies = new ArrayList<PromptRegion.Body>(regions.size());
         int regionsTotal = 0;
@@ -241,25 +233,11 @@ public final class PromptLayout {
         if (tailRows.isEmpty() && bottomRows.isEmpty())
             bottomRows.add("");
 
-        int naturalHeight = tailRows.size() + bottomRows.size();
-        int pad = 0;
-        if (anchorBottom) {
-            // Keep slack above the divider instead of leaving dead erased rows below the status bar: on startup
-            // (committedRows < terminalHeight) and whenever an overlay/tail/hint shrinks the frame.
-            int viewportFloor = Math.max(0, terminalHeight - committedRows);
-            int targetHeight = Math.min(terminalHeight, Math.max(naturalHeight, Math.max(floorHeight, viewportFloor)));
-            pad = Math.max(0, targetHeight - naturalHeight);
-        }
-
-        var rows = new ArrayList<String>(naturalHeight + pad);
-        rows.addAll(tailRows);
-        for (int i = 0; i < pad; i++)
-            rows.add("");
+        // Inline: the frame sits right under the conversation and is only as tall as its rows, never pinned to the
+        // bottom of a screen it would otherwise fill with blank rows.
+        var rows = new ArrayList<String>(tailRows);
         rows.addAll(bottomRows);
-        int cursorRow = bottomCursorRow >= 0 ? tailRows.size() + pad + bottomCursorRow : -1;
-
-        if (anchorBottom)
-            floorHeight = Math.min(terminalHeight, rows.size());
+        int cursorRow = bottomCursorRow >= 0 ? tailRows.size() + bottomCursorRow : -1;
 
         // Clamp the frame to the screen, keeping the BOTTOM rows (the prompt): relative cursor moves can't reach rows
         // that scrolled off the top, so a taller-than-screen frame would lose its anchor and drift on every redraw.
@@ -274,11 +252,13 @@ public final class PromptLayout {
     private void emit(PrintWriter out, int width, Frame frame) {
         var rows = frame.rows();
         var widths = new int[rows.size()];
+        // Same width and height as the last frame, nothing scrolled since: its rows are still where it left them.
+        var previous = stamp.width() == width && drawn.size() == rows.size() ? drawn : null;
+        drawn = new ArrayList<>(rows.size());
         String lead = rowStart(width);
         for (int i = 0; i < rows.size(); i++) {
             if (i > 0)
                 out.print("\r\n");
-            out.print(lead);
             // Single choke point for row hygiene: no row may carry line breaks or exceed the terminal width; an
             // overlong row would auto-wrap into a physical row the frame never composed (auto-wrap is also disabled
             // around the frame as a second line of defence, where a width miscount degrades to a clipped glyph).
@@ -290,8 +270,14 @@ public final class PromptLayout {
                 row = AnsiWidth.truncateVisual(row, width);
                 vw = width;
             }
-            out.print(row);
             widths[i] = vw;
+            drawn.add(row);
+            // A row already on screen is passed over, not rewritten: terminals drop a selection on any cell written to,
+            // even with the same text, so the spinner's ticks would keep the prompt from ever being selected.
+            if (previous != null && row.equals(previous.get(i)))
+                continue;
+            out.print(lead);
+            out.print(row);
             // Write-then-trim: clear leftover only after the row's content is drawn. Skipped for exactly-full rows:
             // there is nothing to their right, and on xterm-family terminals the cursor then sits deferred-wrap ON the
             // last column, where EL would erase the glyph just written.
@@ -301,8 +287,10 @@ public final class PromptLayout {
 
         // The cursor sits at the bottom of the freshly drawn frame; clear any rows a taller previous frame left below
         // it. This trims only stale rows beneath the new content (never anything just drawn), replacing the up-front
-        // whole-region blank that would otherwise strobe.
-        out.print("\033[J");
+        // whole-region blank that would otherwise strobe. A frame of the previous one's height left none, and the row
+        // the cursor is on may have been passed over.
+        if (previous == null)
+            out.print("\033[J");
 
         int last = rows.size() - 1;
         int park = frame.cursorRow() >= 0 && frame.cursorRow() <= last ? frame.cursorRow() : last;

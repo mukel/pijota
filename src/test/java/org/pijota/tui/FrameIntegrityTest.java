@@ -1,5 +1,6 @@
 package org.pijota.tui;
 
+import org.pijota.testkit.AnsiStripper;
 import org.pijota.theme.AnsiTheme;
 
 import org.junit.jupiter.api.Test;
@@ -115,6 +116,58 @@ class FrameIntegrityTest {
                                             "an unchanged snapshot must redraw pixel-identically; any delta compounds "
                                                                             + "into drift on every keystroke");
         }
+    }
+
+    /**
+     * Terminals drop a selection when the cells under it are written, even with the same text, so a status bar tick
+     * that rewrote the whole frame made the prompt impossible to select while the agent worked.
+     */
+    @Test
+    void aStatusBarTickLeavesThePromptRowUnwrittenUntilTheScreenIsForgotten() {
+        var layout = productionLayout();
+        var renderer = new TerminalFrameRenderer(layout);
+        renderer.renderFrame(50, 10, snap("SELECT-ME", 9), List.of(), true, true, THEME);
+
+        String tick = AnsiStripper.strip(renderer.renderFrame(50, 10, snap("SELECT-ME", 9).withStatus("tick"),
+                                        List.of(), true, true, THEME));
+        assertFalse(tick.contains("SELECT-ME"), "the unchanged prompt row was rewritten");
+        assertTrue(tick.contains("tick"), "the changed status row was not drawn");
+
+        layout.forgetDrawnRows(); // a shell-out may have drawn over the prompt
+        String after = AnsiStripper.strip(renderer.renderFrame(50, 10, snap("SELECT-ME", 9).withStatus("tick"),
+                                        List.of(), true, true, THEME));
+        assertTrue(after.contains("SELECT-ME"), "a forgotten screen must be redrawn in full");
+    }
+
+    @Test
+    void passingOverUnchangedRowsLeavesWhatAFullRedrawWould() {
+        int width = 50;
+        int height = 10;
+        var opening = List.of(StyledLine.of(sentinel(0)));
+        var term = new VtEmulator(width, height);
+        var renderer = new TerminalFrameRenderer(productionLayout());
+        term.feed(renderer.renderFrame(width, height, snap("draft", 5), opening, true, true, THEME));
+
+        // Ticks change only the last row, typing only the rows above it: each leaves the other passed over.
+        for (var next : List.of(snap("draft", 5).withStatus("tick 1"), snap("draft", 5).withStatus("tick 2"),
+                                        snap("drafts", 6).withStatus("tick 2"), snap("draft", 3))) {
+            term.feed(renderer.renderFrame(width, height, next, List.of(), true, true, THEME));
+            assertEquals(fullRedraw(width, height, next, opening), term.screenLines());
+        }
+        // A committed line moves the frame down, so none of its rows is where it was: all are rewritten.
+        term.feed(renderer.renderFrame(width, height, snap("draft", 3), List.of(StyledLine.of(sentinel(1))), true, true,
+                                        THEME));
+        assertEquals(fullRedraw(width, height, snap("draft", 3),
+                                        List.of(StyledLine.of(sentinel(0)), StyledLine.of(sentinel(1)))),
+                                        term.screenLines());
+    }
+
+    /** The screen a fresh terminal shows after one frame that commits {@code lines} and draws {@code snapshot}. */
+    private static List<String> fullRedraw(int width, int height, PromptSnapshot snapshot, List<StyledLine> lines) {
+        var term = new VtEmulator(width, height);
+        term.feed(new TerminalFrameRenderer(productionLayout()).renderFrame(width, height, snapshot, lines, true, true,
+                                        THEME));
+        return term.screenLines();
     }
 
     @Test
