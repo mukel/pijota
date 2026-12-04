@@ -3,6 +3,7 @@ package org.pijota.tui;
 import org.pijota.theme.AnsiTheme;
 
 import java.util.ArrayList;
+import java.util.List;
 
 public final class SelectorRegion<T extends SelectorItem> implements PromptRegion.Custom {
     private final Selector<T> selector;
@@ -63,9 +64,48 @@ public final class SelectorRegion<T extends SelectorItem> implements PromptRegio
 
         if (end < total)
             rows.add(theme.styled("dim", "  ↓ " + (total - end) + " more below"));
+        rows.addAll(details(theme, width));
 
         rows.add(TuiCopy.footer(theme, width, (sel + 1) + "/" + total, hint));
         return Body.of(rows);
+    }
+
+    /** Most rows a selected item's details take; past them the text ends in an ellipsis. */
+    static final int MAX_DETAIL_ROWS = 4;
+
+    /**
+     * The selected item's {@link SelectorItem.Details}, under the list: its text, then where it comes from, dim. Padded
+     * to the tallest of the matches, so moving the cursor changes the words and never the height: a menu that grew and
+     * shrank under the keys moved the footer, the one line the eye goes back to.
+     */
+    private List<String> details(AnsiTheme theme, int width) {
+        int room = Math.max(8, width - 3);
+        int height = selector.matches().stream().mapToInt(item -> detailRows(theme, item.details(), room).size()).max()
+                                        .orElse(0);
+        if (height == 0)
+            return List.of();
+        var rows = new ArrayList<>(List.of("")); // a blank row, so the text does not read as one more item
+        rows.addAll(detailRows(theme, selector.selectedItem().details(), room));
+        while (rows.size() <= height)
+            rows.add("");
+        return rows;
+    }
+
+    private static List<String> detailRows(AnsiTheme theme, SelectorItem.Details details, int room) {
+        var rows = new ArrayList<String>();
+        if (!details.text().isEmpty()) {
+            var text = new ArrayList<>(AnsiWidth.wrapPreservingAnsi(details.text(), room));
+            if (text.size() > MAX_DETAIL_ROWS) { // the last row shown ends in an ellipsis, saying there is more
+                String rest = String.join(" ", text.subList(MAX_DETAIL_ROWS - 1, text.size()));
+                text.subList(MAX_DETAIL_ROWS - 1, text.size()).clear();
+                text.add(TuiCopy.fit(rest, room));
+            }
+            for (String row : text)
+                rows.add("  " + theme.styled("text", row));
+        }
+        if (!details.meta().isEmpty())
+            rows.add("  " + theme.styled("statusText", AnsiWidth.truncateMiddle(details.meta(), room)));
+        return rows;
     }
 
     /**

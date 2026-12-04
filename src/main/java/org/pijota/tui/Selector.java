@@ -166,6 +166,11 @@ final class Selector<T extends SelectorItem> {
         return Math.max(0, Math.min(start, visibleIndices.size() - maxVisible));
     }
 
+    /** Every item the filter lets through, in order: for what has to stay put while the cursor moves among them. */
+    List<T> matches() {
+        return visibleIndices.stream().map(allItems::get).toList();
+    }
+
     T selectedItem() {
         return allItems.get(visibleIndices.get(selected));
     }

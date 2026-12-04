@@ -32,15 +32,16 @@ class SkillCommandHandlerTest {
     }
 
     @Test
-    void showSkillsRendersLoadedSkills() {
+    void skillsOpensThePickerAndNoneSaysWhereOneGoes() {
         var host = new FakeHost(List.of(skill("review", "Review code", "")));
-        var handler = new SkillCommandHandler(host);
+        new SkillCommandHandler(host).showSkills();
+        assertEquals(List.of("review"), host.picked.stream().map(SkillItem::name).toList());
+        assertTrue(host.output.isEmpty(), "a picker, not a printout: " + host.output);
 
-        handler.showSkills();
-
-        assertTrue(host.output.stream().anyMatch(line -> line.contains("skills (1)")));
-        assertTrue(host.output.stream().anyMatch(line -> line.contains("review")));
-        assertTrue(host.output.stream().anyMatch(line -> line.contains("usage: /skill:<name>")));
+        var none = new FakeHost(List.of());
+        new SkillCommandHandler(none).showSkills();
+        assertNull(none.picked);
+        assertTrue(none.output.getFirst().contains(".pijota/skills/<name>/SKILL.md"), none.output.toString());
     }
 
     @Test
@@ -81,6 +82,7 @@ class SkillCommandHandlerTest {
         private int busyStarted;
         private int busyEnded;
         private int sessionWarnings;
+        private List<SkillItem> picked;
 
         FakeHost(List<SkillLoader.Skill> skills) {
             this.skills = skills;
@@ -125,6 +127,11 @@ class SkillCommandHandlerTest {
         public void endBusy(long generation) {
             assertEquals(7, generation);
             busyEnded++;
+        }
+
+        @Override
+        public void showSkillPicker(List<SkillItem> items) {
+            picked = items;
         }
 
         @Override

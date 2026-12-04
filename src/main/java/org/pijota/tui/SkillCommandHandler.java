@@ -11,6 +11,8 @@ final class SkillCommandHandler {
         void submitAgentPrompt(String prompt, Runnable after);
 
         void showSessionWarning();
+
+        void showSkillPicker(List<SkillItem> items);
     }
 
     private final Host host;
@@ -19,19 +21,20 @@ final class SkillCommandHandler {
         this.host = host;
     }
 
+    /**
+     * {@code /skills} is where you find a skill and use it: a picker whose selected row explains itself, and Enter puts
+     * {@code /skill:<name> } on the prompt, to run as it is or with instructions typed after it.
+     */
     void showSkills() {
         var skills = host.skills();
         if (skills.isEmpty()) {
-            host.appendPlain(List.of(host.styled("statusText", "no skills found")));
+            host.appendPlain(List.of(host.styled("statusText", "no skills" + TuiCopy.CHIP
+                                            + "add one as .pijota/skills/<name>/SKILL.md or ~/.pijota/skills/<name>/SKILL.md")));
             return;
         }
-        var report = new Report(host::styled, "skills (" + skills.size() + ")").width(host.blockWidth());
-        for (var s : skills) {
-            String desc = s.description() != null && !s.description().isBlank() ? s.description().strip() : "";
-            report.row(s.name(), desc, "commandMeta");
-        }
-        report.note("usage: /skill:<name> [instructions]");
-        host.appendPlain(report.render());
+        host.showSkillPicker(skills.stream().map(SkillItem::of).toList());
+        host.clearPrompt();
+        host.redrawPrompt();
     }
 
     void handleSkillCommand(String input) {

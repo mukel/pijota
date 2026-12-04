@@ -390,7 +390,9 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
                                     List<SkillLoader.Skill> skills, Supplier<List<String>> extensionLinesSupplier,
                                     List<ExtensionKeybinding> extensionKeybindings, Terminal terminal)
                                     throws IOException {
-        this.commands = new SlashCommandRegistry(extensionCommands);
+        this.commands = new SlashCommandRegistry(extensionCommands, skills == null
+                                        ? List.of()
+                                        : skills.stream().map(SkillItem::of).map(SkillItem::completion).toList());
         this.promptEditor = new PromptEditor(commands);
         var userKeys = UserKeybindings.load();
         this.globalKeys = buildGlobalKeyMap(userKeys);
@@ -446,6 +448,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         selectors.bind(TuiSelectors.Slot.FORK, this::confirmForkSelection);
         selectors.bind(TuiSelectors.Slot.PALETTE, commandPalette::confirmPaletteSelection);
         selectors.bind(TuiSelectors.Slot.REMOTE, this::confirmRemoteSelection);
+        selectors.bind(TuiSelectors.Slot.SKILL, this::confirmSkillSelection);
         var regions = new ArrayList<PromptRegion>();
         var promptGlyphs = settings != null && settings.config().prompt() != null
                                         ? settings.config().prompt()
@@ -806,6 +809,11 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         @Override
         public List<SkillLoader.Skill> skills() {
             return skills;
+        }
+
+        @Override
+        public void showSkillPicker(List<SkillItem> items) {
+            selectors.show(TuiSelectors.Slot.SKILL, items);
         }
 
         // ---- settings ----
@@ -2455,6 +2463,16 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         selectors.deactivate(TuiSelectors.Slot.FORK);
         clearStatusOverride();
         forkFromMessage(chosen.message(), "forked from message " + chosen.number());
+    }
+
+    /** Puts {@code /skill:<name> } on the prompt: Enter again runs it, or type instructions first. */
+    private void confirmSkillSelection() {
+        var chosen = selectors.<SkillItem>selected(TuiSelectors.Slot.SKILL).orElse(null);
+        if (chosen == null)
+            return;
+        selectors.deactivate(TuiSelectors.Slot.SKILL);
+        promptStash = "";
+        promptEditor.setText("/skill:" + chosen.name() + " ");
     }
 
     private void forkFromMessage(Message.User user, String status) {

@@ -16,7 +16,8 @@ final class TuiSelectors {
         LOGIN(LoginProviderItem.class, "providers"), //
         FORK(ForkMessageItem.class, "fork from"), //
         PALETTE(CompletionItem.class, "command palette"), //
-        REMOTE(RemoteOptionItem.class, "remote control");
+        REMOTE(RemoteOptionItem.class, "remote control"), //
+        SKILL(SkillItem.class, "skills");
 
         private final Class<? extends SelectorItem> itemType;
         private final String title;

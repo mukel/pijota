@@ -190,6 +190,35 @@ class SelectorRegionTest {
     }
 
     @Test
+    void theSelectedItemsDetailsShowUnderTheListAtOneHeight() {
+        String longText = "word ".repeat(200).strip();
+        var items = List.<SelectorItem>of(new SkillItem("short", "Short.", "/a/SKILL.md"),
+                                        new SkillItem("long", longText, "/b/SKILL.md"));
+        var selector = new Selector<>(items);
+        selector.activate("");
+        var region = new SelectorRegion<>(selector);
+        var first = region.compose(60, THEME, SNAPSHOT).rows();
+        selector.selectNext();
+        var second = region.compose(60, THEME, SNAPSHOT).rows();
+
+        assertEquals(first.size(), second.size(), "moving changes the words, never the height");
+        var plain = first.stream().map(AnsiStripper::strip).toList();
+        assertTrue(plain.contains("  Short."), plain.toString());
+        assertTrue(first.contains("  " + THEME.styled("statusText", "/a/SKILL.md")), "where it comes from, dim");
+        var long_ = second.stream().map(AnsiStripper::strip).toList();
+        assertEquals(SelectorRegion.MAX_DETAIL_ROWS, long_.stream().filter(r -> r.startsWith("  word")).count());
+        assertTrue(long_.stream().anyMatch(r -> r.endsWith("…")), "a cut says so: " + long_);
+        assertTrue(second.stream().allMatch(r -> AnsiWidth.visibleWidth(r) < 60), "nothing wider than the screen");
+    }
+
+    @Test
+    void itemsWithoutDetailsKeepTheListAsItWas() {
+        var selector = new Selector<>(List.<SelectorItem>of(new CompletionItem("a", "x")));
+        selector.activate("");
+        assertEquals(3, compose(new SelectorRegion<>(selector)).rows().size(), "header, row, footer");
+    }
+
+    @Test
     void activeWithNoItemsShowsNothingToShow() {
         var selector = new Selector<>(List.of());
         selector.activate("");

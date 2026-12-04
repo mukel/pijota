@@ -96,8 +96,9 @@ The terminal UI follows a few rules. New screens follow them too; a screen that 
 3. **Two weights:** normal for content, dim for metadata and chrome. No third.
 4. **Two separators:** ` · ` (`TuiCopy.CHIP`) joins facts of the same kind; two spaces
    (`TuiCopy.GROUP`) open a new kind.
-5. **Every menu has one shape:** the list, then one footer (`TuiCopy.footer`): position, two
-   spaces, hints. A hint is a key in the accent and a lowercase verb, dim (`TuiCopy.keys`). Short
+5. **Every menu has one shape:** the list, the selected item's details if it has any
+   (`SelectorItem.details`: its text, then where it comes from, dim, at one height while you move),
+   then one footer (`TuiCopy.footer`): position, two spaces, hints. A hint is a key in the accent and a lowercase verb, dim (`TuiCopy.keys`). Short
    of room, hints drop from the end: put what is easiest to guess last, so the way out
    (`Esc cancel`) survives.
 6. **Words:** lowercase, short verbs (`select`, `cancel`, `delete`), no trailing punctuation.

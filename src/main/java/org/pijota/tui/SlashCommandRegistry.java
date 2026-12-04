@@ -46,12 +46,22 @@ final class SlashCommandRegistry {
                                     new CompletionItem("/quit", "Exit pijota"));
 
     private final List<CompletionItem> commands;
+    private final List<CompletionItem> skills;
 
     public SlashCommandRegistry() {
         this(List.of());
     }
 
     public SlashCommandRegistry(List<SlashCommand> extensionCommands) {
+        this(extensionCommands, List.of());
+    }
+
+    /**
+     * {@code skills} complete only after {@code /skill:}: a dozen of them in the menu every {@code /} opens would bury
+     * the commands, and {@code /skill:} is where you go looking for one by name.
+     */
+    SlashCommandRegistry(List<SlashCommand> extensionCommands, List<CompletionItem> skills) {
+        this.skills = List.copyOf(skills);
         var list = new ArrayList<CompletionItem>(BUILTIN_COMMANDS);
         var builtinNames = BUILTIN_COMMANDS.stream().map(c -> commandToken(c.name())).collect(toSet());
         for (var ext : extensionCommands) {
@@ -115,7 +125,7 @@ final class SlashCommandRegistry {
         if (text == null || !text.startsWith("/"))
             return List.of();
         String prefix = text.split("\\s+", 2)[0].toLowerCase();
-        return commands.stream().map(CompletionItem::name)
+        return candidates(prefix).stream().map(CompletionItem::name)
                                         .filter(name -> fuzzyMatch(prefix, commandToken(name).toLowerCase()))
                                         .sorted(Comparator.comparingInt(name -> matchScore(prefix,
                                                                         commandToken(name).toLowerCase())))
@@ -134,10 +144,14 @@ final class SlashCommandRegistry {
         if (text == null || !text.startsWith("/"))
             return List.of();
         String prefix = text.split("\\s+", 2)[0].toLowerCase();
-        return commands.stream().filter(cmd -> fuzzyMatch(prefix, commandToken(cmd.name()).toLowerCase()))
+        return candidates(prefix).stream().filter(cmd -> fuzzyMatch(prefix, commandToken(cmd.name()).toLowerCase()))
                                         .sorted(Comparator.comparingInt(cmd -> matchScore(prefix,
                                                                         commandToken(cmd.name()).toLowerCase())))
                                         .toList();
+    }
+
+    private List<CompletionItem> candidates(String prefix) {
+        return prefix.startsWith("/skill:") ? skills : commands;
     }
 
     static boolean fuzzyMatch(String query, String target) {
