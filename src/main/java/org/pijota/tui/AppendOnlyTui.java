@@ -357,35 +357,31 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
                                     List<SkillLoader.Skill> skills, Supplier<List<String>> extensionLinesSupplier,
                                     List<ExtensionKeybinding> extensionKeybindings) throws IOException {
         this(session, theme, provider, model, extensionCommands, settings, skills, extensionLinesSupplier,
-                                        extensionKeybindings, systemTerminal(theme));
+                                        extensionKeybindings, systemTerminal());
     }
 
     /**
-     * Builds the real system terminal. Two startup concerns handled here so the injectable test constructor stays pure:
+     * Builds the real system terminal. The startup concerns live here so the injectable test constructor stays pure:
      * (1) {@code graphemeCluster(false)} skips JLine's mode-2027 probe, which otherwise sends a query and blocks ~350
      * ms on the path to the prompt when the terminal doesn't answer; pijota measures widths itself (AnsiWidth,
-     * wcwidth-based) and uses JLine only for raw key I/O, so its grapheme setting is irrelevant to rendering. (2) A
-     * {@code dumb} (no-color) terminal can't render ANSI, so drop the theme to plain rather than spray escape codes as
-     * garbage, mirroring the {@code NO_COLOR} behaviour. (3) The provider is named per OS. Unix keeps {@code exec}
-     * (stty), which every release has shipped on; the Windows console has no stty, and with nothing else to offer JLine
-     * refused to build a terminal, so {@code pj} could not start there. Windows gets {@code jni}, and only Windows:
-     * JLine asks every enabled provider whether stdin is a terminal, and on Unix that alone loaded the native library
-     * and printed the JDK's restricted-method warning at every start.
+     * wcwidth-based) and uses JLine only for raw key I/O, so its grapheme setting is irrelevant to rendering. (2) The
+     * provider is named per OS. Unix keeps {@code exec} (stty), which every release has shipped on; the Windows console
+     * has no stty, and with nothing else to offer JLine refused to build a terminal, so {@code pj} could not start
+     * there. Windows gets {@code jni}, and only Windows: JLine asks every enabled provider whether stdin is a terminal,
+     * and on Unix that alone loaded the native library and printed the JDK's restricted-method warning at every start.
+     * (3) {@code TERM=dumb} is still a tty; it turns colour off, which is {@code ThemeLoader}'s business, and nothing
+     * else. Left to itself JLine answers it with its own dumb terminal, whatever {@code dumb(false)} says: no size
+     * (every row folded at 20 columns) and no raw mode (the tty echoed keys over the status line and held them until
+     * Enter). Naming another type gets the real one, and since JLine only reads keys and the window size here, the name
+     * changes nothing else.
      */
-    private static Terminal systemTerminal(AnsiTheme theme) throws IOException {
-        Terminal terminal = TerminalBuilder.builder().dumb(false).jna(false).jansi(false).graphemeCluster(false)
-                                        .jni(Platform.isWindows()).ffm(false).exec(!Platform.isWindows()).build();
-        if (theme.enabled && isNoColorTerminal(terminal.getType()))
-            theme.enabled = false;
-        return terminal;
-    }
-
-    /**
-     * A JLine {@code dumb} terminal has no color; {@code dumb-color} is its color-capable variant, so only plain
-     * "dumb".
-     */
-    static boolean isNoColorTerminal(String type) {
-        return type != null && type.startsWith("dumb") && !type.contains("color");
+    private static Terminal systemTerminal() throws IOException {
+        var builder = TerminalBuilder.builder().dumb(false).jna(false).jansi(false).graphemeCluster(false)
+                                        .jni(Platform.isWindows()).ffm(false).exec(!Platform.isWindows());
+        String type = builder.computeType();
+        if (type != null && type.startsWith("dumb"))
+            builder.type("ansi");
+        return builder.build();
     }
 
     /** Injectable-terminal constructor: lets tests drive the TUI against an in-memory terminal (no tty). */

@@ -70,7 +70,12 @@ final class ThemeManager {
         }
     }
 
+    /**
+     * A freshly loaded theme has its colour on. The session's theme has it off only where the environment refused it
+     * ({@code NO_COLOR}, {@code TERM=dumb}), and switching themes must not undo that.
+     */
     private void apply(AnsiTheme loaded, String displayName) {
+        loaded.enabled &= host.theme().enabled;
         host.setTheme(loaded);
         host.appendStatus("switched to " + displayName);
     }

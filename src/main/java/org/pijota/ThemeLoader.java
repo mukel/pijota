@@ -34,10 +34,19 @@ final class ThemeLoader {
         } catch (Exception e) {
             logger.warn("Theme load failed: {}", e.getMessage());
         }
-        if (System.getenv("NO_COLOR") != null) {
+        if (refusesColour(System.getenv()))
             theme.enabled = false;
-        }
         return theme;
+    }
+
+    /**
+     * Whether the environment asks for no colour, whatever the theme: {@code NO_COLOR} set and not empty
+     * (no-color.org), or a plain {@code dumb} terminal; {@code dumb-color} is its colour-capable variant. Decided once,
+     * here: a theme switched to later inherits the answer (see {@code ThemeManager}).
+     */
+    static boolean refusesColour(Map<String, String> env) {
+        String term = env.getOrDefault("TERM", "");
+        return !env.getOrDefault("NO_COLOR", "").isEmpty() || term.startsWith("dumb") && !term.contains("color");
     }
 
     private static AnsiTheme resolve(SettingsManager settings, Args args, String cwd) throws Exception {

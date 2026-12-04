@@ -49,6 +49,16 @@ class ThemeManagerTest {
     }
 
     @Test
+    void aThemeSwitchKeepsColourOffWhereTheEnvironmentRefusedIt() {
+        var host = new FakeHost(AnsiTheme.plain()); // NO_COLOR or TERM=dumb at startup
+
+        new ThemeManager(host).switchTo("gruvbox-dark");
+
+        assertEquals("gruvbox-dark", host.theme.name);
+        assertFalse(host.theme.enabled, "picking a theme turned colour back on");
+    }
+
+    @Test
     void switchToBuiltinTheme() {
         var host = new FakeHost(AnsiTheme.dark());
         var manager = new ThemeManager(host);

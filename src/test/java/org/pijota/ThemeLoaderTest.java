@@ -149,4 +149,13 @@ class ThemeLoaderTest {
         assertEquals("gruvbox-light", theme.name);
     }
 
+    @Test
+    void noColourForNoColorOrAPlainDumbTerminal() {
+        assertTrue(ThemeLoader.refusesColour(Map.of("NO_COLOR", "1")));
+        assertFalse(ThemeLoader.refusesColour(Map.of("NO_COLOR", "")), "no-color.org: an empty NO_COLOR is unset");
+        assertTrue(ThemeLoader.refusesColour(Map.of("TERM", "dumb")));
+        assertFalse(ThemeLoader.refusesColour(Map.of("TERM", "dumb-color")), "JLine's colour-capable dumb terminal");
+        assertFalse(ThemeLoader.refusesColour(Map.of("TERM", "xterm-256color")));
+        assertFalse(ThemeLoader.refusesColour(Map.of()));
+    }
 }
