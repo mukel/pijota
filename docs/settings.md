@@ -94,7 +94,7 @@
 ```
 
 By default auto-compaction fires at `context_window - reserve_tokens`, which on a large (e.g. 1M-token) window is very
-late. Set `trigger_tokens` to compact earlier — the effective threshold is the smaller of the two, so a 1M-window model
+late. Set `trigger_tokens` to compact earlier: the effective threshold is the smaller of the two, so a 1M-window model
 can still be held to, say, 100k. A share such as `"reserve_tokens": "10%"` keeps the same headroom on every model: a
 fixed count is half of a 32k window and a rounding error of a 1M one.
 

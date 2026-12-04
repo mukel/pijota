@@ -161,7 +161,7 @@ class AppendOnlyTuiHeadlessTest {
             assertEquals(0, rawCalls.get(), "SIGCONT without a suspend is a no-op");
 
             // suspended (Ctrl+Z path): fg delivers SIGCONT after the shell's own tcsetattr, so the handler must
-            // re-assert raw mode — it is the repair that deterministically lands last in the restore race
+            // re-assert raw mode: it is the repair that deterministically lands last in the restore race
             tui.suspendTui();
             sun.misc.Signal.raise(new sun.misc.Signal("CONT"));
             Await.until(() -> rawCalls.get() >= 1, Duration.ofSeconds(5),

@@ -969,7 +969,7 @@ window.addEventListener("DOMContentLoaded", () => {
           if (line === "") dispatch();
           else if (line.startsWith("event:")) ev = line.slice(6).trim();
           else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
-          // lines starting with ":" are comments — ignore
+          // lines starting with ":" are comments: ignore
         }
       }
       reopen(); // clean server close → reconnect

@@ -430,7 +430,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
         this.terminal = terminal;
         // INT is handled by the byte path (InputDecoder case 3 → the input loop's CTRL_C branch), not here: JLine's
         // SignalInterceptingInputStream raises Signal.INT *and* still returns byte 0x03 to the reader, so a handler
-        // here would fire handleCtrlC() twice per Ctrl+C — arming exitGate on the first press and exiting on the
+        // here would fire handleCtrlC() twice per Ctrl+C, arming exitGate on the first press and exiting on the
         // "second". Register a no-op purely so shutdown has a stable originalIntHandler to restore.
         this.originalIntHandler = this.terminal.handle(Terminal.Signal.INT, ignored -> {});
         this.originalWinchHandler = this.terminal.handle(Terminal.Signal.WINCH, ignored -> onResize());
@@ -1501,7 +1501,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     }
 
     /**
-     * Re-assert the TUI's terminal state — raw mode, Kitty keyboard flags, bracketed paste — without touching suspend
+     * Re-assert the TUI's terminal state (raw mode, Kitty keyboard flags, bracketed paste) without touching suspend
      * bookkeeping or repainting. Idempotent and safe to call from any thread, including the SIGCONT handler's.
      *
      * The pre-TUI attributes are snapshotted on the first call (startup) and never replaced afterwards: a resume that
@@ -1521,7 +1521,7 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
 
     /**
      * Repair the terminal after {@code fg}. When the shell resumes a job it first restores the tty modes it saved when
-     * the job stopped — and that restore races our own {@link #resumeTui()}. If the shell lands last, the tty stays
+     * the job stopped, and that restore races our own {@link #resumeTui()}. If the shell lands last, the tty stays
      * cooked with ICRNL on and Enter decodes as LF (insert newline) instead of CR (submit). SIGCONT is delivered
      * strictly after the shell's tcsetattr, so re-asserting here always lands last.
      *

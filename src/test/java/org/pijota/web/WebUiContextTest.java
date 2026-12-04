@@ -27,7 +27,7 @@ class WebUiContextTest {
         }
     }
 
-    /** notify() rides the interface default (falls back to alert) — the web's job-completion toast depends on it. */
+    /** notify() rides the interface default (falls back to alert): the web's job-completion toast depends on it. */
     @Test
     void notifyFallsBackToTheAlertToast() {
         var bus = new Bus();
