@@ -63,6 +63,14 @@ class PromptRegionTest {
     }
 
     @Test
+    void theSlashMenuFooterReadsLikeEveryPickers() {
+        var items = List.of(new CompletionItem("/model", "Switch model"), new CompletionItem("/skills", "List skills"));
+        var rows = new PromptRegion.Completions().compose(100, THEME, new PromptSnapshot(List.of("/"), 0, 1, items, 0))
+                                        .rows();
+        assertEquals("  1/2  ↑/↓ navigate · Enter select · Esc cancel", AnsiStripper.strip(rows.getLast()));
+    }
+
+    @Test
     void editorGhostSuggestionNeverExceedsWidth() {
         // A long history suggestion, left unclipped, wraps the dim ghost onto a 2nd physical row and corrupts the
         // prompt's cursor/layout bookkeeping. Every composed row must stay within width.

@@ -357,8 +357,7 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
                 }
             }
 
-            rows.add(TuiCopy.footer(theme, width, (sel + 1) + "/" + total, "Enter select", "↑/↓ navigate",
-                                            "Esc cancel"));
+            rows.add(TuiCopy.footer(theme, width, (sel + 1) + "/" + total, TuiCopy.SELECTOR_KEYS));
             return Body.of(rows);
         }
 

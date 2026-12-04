@@ -45,7 +45,8 @@ final class TuiCopy {
         return toolName + " " + Util.fmtCountPrecise(chars) + " chars";
     }
 
-    private static final String SELECTOR_KEYS = "↑/↓ navigate" + CHIP + "Enter select" + CHIP + "Esc cancel";
+    /** The keys every menu takes, in one order: the slash menu listed Enter first and read unlike every picker. */
+    static final String SELECTOR_KEYS = "↑/↓ navigate" + CHIP + "Enter select" + CHIP + "Esc cancel";
     private static final String TYPE_TO_SEARCH = "type to search";
     static final String SELECTOR_HINT = SELECTOR_KEYS + CHIP + TYPE_TO_SEARCH;
 

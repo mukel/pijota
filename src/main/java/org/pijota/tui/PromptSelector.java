@@ -126,8 +126,7 @@ final class PromptSelector {
         }
         if (w.moreBelow())
             out.add(theme.styled("dim", "  ↓ " + w.below() + " more"));
-        out.add(TuiCopy.footer(theme, width, (index + 1) + "/" + current.size(), "↑/↓ navigate", "Enter select",
-                                        "Esc cancel"));
+        out.add(TuiCopy.footer(theme, width, (index + 1) + "/" + current.size(), TuiCopy.SELECTOR_KEYS));
         return out;
     }
 }
