@@ -28,9 +28,10 @@ class ModelItemTest {
     }
 
     @Test
-    void titleTextIsId() {
-        var item = new ModelItem(new ModelInfo("claude", "anthropic", "Claude", 200_000), false);
-        assertEquals("claude", item.titleText());
+    void titleIsTheCatalogNameAndSearchStillFindsTheId() {
+        var item = new ModelItem(new ModelInfo("claude-opus-5-5", "anthropic", "Claude Opus 5.5", 200_000), false);
+        assertEquals("Claude Opus 5.5", item.titleText());
+        assertTrue(item.searchText().contains("claude-opus-5-5"), item.searchText());
     }
 
     @Test
@@ -56,8 +57,8 @@ class ModelItemTest {
         // three columns right of every other row's, and each selector spelled the marker differently.
         var current = new ModelItem(new ModelInfo("gpt-4", "openai", "GPT-4", 128_000), true);
         var other = new ModelItem(new ModelInfo("gpt-5", "openai", "GPT-5", 128_000), false);
-        assertTrue(current.detailText().startsWith("["), current.detailText());
-        assertEquals(other.detailText().indexOf("["), current.detailText().indexOf("["), "same starting column");
+        assertTrue(current.detailText().startsWith("openai"), current.detailText());
+        assertEquals(other.detailText(), current.detailText(), "same starting column");
         assertTrue(current.selected(), "being current is reported, not drawn");
     }
 

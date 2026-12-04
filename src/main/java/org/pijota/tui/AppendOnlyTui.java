@@ -1172,6 +1172,15 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
             return true;
         }
         key = remapSpecial(key, selectorKeyRemaps);
+        // In the model picker ←/→ set the effort, read off the footer's effort chip, so model and effort are chosen
+        // in one place.
+        if ((key == Key.Special.LEFT || key == Key.Special.RIGHT)
+                                        && selectors.selected(TuiSelectors.Slot.MODEL).isPresent()) {
+            var levels = ThinkingLevel.values();
+            int step = key == Key.Special.RIGHT ? 1 : -1;
+            useThinkingLevel(levels[Math.clamp(currentThinkingLevel().ordinal() + step, 0, levels.length - 1)]);
+            return true;
+        }
         if (selectors.handle(key, this::redrawPrompt))
             return true;
         if (promptEditor.handleCompletionKey(key)) {
@@ -1825,7 +1834,11 @@ public final class AppendOnlyTui implements AutoCloseable, UiContext {
     }
 
     private void cycleThinkingLevel() {
-        thinkingLevel = currentThinkingLevel().next();
+        useThinkingLevel(currentThinkingLevel().next());
+    }
+
+    private void useThinkingLevel(ThinkingLevel level) {
+        thinkingLevel = level;
         // This conversation only. session.setThinkingLevel records the change in the session's own history, so
         // resuming comes back at the level you left it at -- but a key you press to look at the next option must not
         // rewrite settings.json, which is the default every future session starts from. Cycling past MAX to read the

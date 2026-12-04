@@ -3,6 +3,7 @@ package org.pijota.tui;
 import org.pijota.agent.TestSession;
 import org.pijota.config.AppConfig;
 import org.pijota.config.SettingsManager;
+import org.pijota.llm.ThinkingLevel;
 import org.pijota.messages.ToolCall;
 import org.pijota.testkit.Await;
 import org.pijota.testkit.FauxLlm;
@@ -48,13 +49,21 @@ class AppendOnlyTuiInputLoopTest {
      * Waits until the TUI stops writing. "The keystrokes were processed" has no event to hook, but it has an observable
      * end: two consecutive polls with the byte count unchanged, after something has been drawn.
      */
+    /**
+     * Waits until the screen has not changed for a while, which is how a test knows its keys were read. Two equal polls
+     * 10ms apart were not a while: a command that took 26ms to open a picker passed for quiet, the closing Esc and
+     * Ctrl+D then queued up behind the keys still being read, and arrived together as one Alt+Ctrl+D that exits
+     * nothing.
+     */
     private static void awaitQuiet(ByteArrayOutputStream captured) {
-        int[] previous = {-1};
+        long[] previous = {-1, System.nanoTime()}; // size, when it last changed
         Await.until(() -> {
             int now = captured.size();
-            boolean unchanged = now == previous[0] && now > 0;
-            previous[0] = now;
-            return unchanged;
+            if (now != previous[0]) {
+                previous[0] = now;
+                previous[1] = System.nanoTime();
+            }
+            return now > 0 && System.nanoTime() - previous[1] > TimeUnit.MILLISECONDS.toNanos(150);
         }, Duration.ofSeconds(5), "the TUI never stopped redrawing");
     }
 
@@ -302,6 +311,19 @@ class AppendOnlyTuiInputLoopTest {
         var ts = TestSession.in(tempDir).build();
         byte[] keys = {ESC, '[', 'Z', 15}; // Shift+Tab (cycle thinking), Ctrl+O (collapse status)
         assertDoesNotThrow(() -> driveSession(ts, keys));
+    }
+
+    @Test
+    void arrowsInTheModelPickerSetTheEffortAndStopAtTheEnd() throws Exception {
+        var ts = TestSession.in(tempDir).build();
+        var keys = new java.io.ByteArrayOutputStream();
+        keys.writeBytes("/model\r".getBytes(StandardCharsets.UTF_8));
+        // More ← presses than there are levels, then one →: stopping at off ends one step up, wrapping would not.
+        for (int i = 0; i <= ThinkingLevel.values().length; i++)
+            keys.writeBytes(new byte[] {ESC, '[', 'D'});
+        keys.writeBytes(new byte[] {ESC, '[', 'C'});
+        driveSession(ts, keys.toByteArray());
+        assertEquals(ThinkingLevel.MINIMAL, ts.session().latestThinkingLevel());
     }
 
     @Test
