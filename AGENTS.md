@@ -85,6 +85,27 @@ src/test/                    tests mirroring main structure
 - Anything bundled and loaded by name (skills, agents, themes) also needs its entry in the
   matching `BUILTIN_*` list, or it does not exist in the native image
 
+## UX language
+
+The terminal UI follows a few rules. New screens follow them too; a screen that breaks one is a bug.
+
+1. **The screen belongs to the conversation.** The frame sits inline under the transcript, never
+   full-screen. A redraw rewrites only the rows that changed (`PromptLayout.emit`): a terminal
+   drops a selection on any cell written to, even with the same text.
+2. **One accent, only for what you act on:** keys, the prompt, the selected row. Never decoration.
+3. **Two weights:** normal for content, dim for metadata and chrome. No third.
+4. **Two separators:** ` · ` (`TuiCopy.CHIP`) joins facts of the same kind; two spaces
+   (`TuiCopy.GROUP`) open a new kind.
+5. **Every menu has one shape:** the list, then one footer (`TuiCopy.footer`): position, two
+   spaces, hints. A hint is a key in the accent and a lowercase verb, dim (`TuiCopy.keys`). Short
+   of room, hints drop from the end: put what is easiest to guess last, so the way out
+   (`Esc cancel`) survives.
+6. **Words:** lowercase, short verbs (`select`, `cancel`, `delete`), no trailing punctuation.
+7. **Tool calls stay verbose.** The reader is a developer: show what ran, what changed, what came
+   back.
+8. **Motion is slow:** the working animation at 8 frames a second, the streaming preview at 30.
+   Nothing on screen moves faster.
+
 ## Things the test suite cannot tell you
 
 - **Anything a person sees needs a real terminal.** The suite runs without a TTY and without a
