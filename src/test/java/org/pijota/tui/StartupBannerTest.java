@@ -67,10 +67,23 @@ class StartupBannerTest {
                                         rendered.toString());
         assertTrue(AnsiWidth.visibleWidth(rendered.get(2)) <= 79, rendered.get(2));
         assertTrue(rendered.stream().noneMatch(l -> l.contains("claude-opus-5-5")), rendered.toString());
-        assertTrue(rendered.contains("recent sessions"), "clean label without heavy rule: " + rendered);
+        assertEquals("recent sessions", rendered.get(rendered.size() - 2), "at column 0, with the prompt: " + rendered);
         String sessionRow = raw.get(raw.size() - 1);
-        assertTrue(sessionRow.contains(theme.styled("text", "  fix the bug")), sessionRow);
+        assertTrue(sessionRow.startsWith(theme.styled("text", "  fix the bug")),
+                                        "a list under its title: " + sessionRow);
         assertTrue(sessionRow.contains(theme.style("dim")), sessionRow);
+    }
+
+    @Test
+    void aSessionKeepsItsTitleAndTheTokenCountGivesWayFirst(@TempDir Path tempDir) throws Exception {
+        Path session = tempDir.resolve("s1.jsonl");
+        Files.writeString(session, ("{\"type\":\"message\",\"role\":\"user\",\"content\":\"%s\"}\n")
+                                        .formatted("Skills picker and the UX language " + "x".repeat(2000)));
+        var rows = StartupBanner.lines(AnsiTheme.dark(), "0.2.3", "openai", "gpt-5", false, 70, () -> List.of(session))
+                                        .stream().map(AnsiStripper::strip).toList();
+        String row = rows.getLast();
+        assertTrue(row.contains("msg") && !row.contains("tok"), "age and count, then the title: " + row);
+        assertTrue(AnsiWidth.visibleWidth(row) <= 69, row);
     }
 
     @Test

@@ -26,6 +26,9 @@ final class StartupBanner {
     /** Columns a session title keeps whatever else wants room; below this a title says nothing at all. */
     private static final int MIN_TITLE = 8;
 
+    /** Columns a session's meta keeps for {@code 48m ago · 12 msgs}, the part that tells sessions apart. */
+    private static final int AGE_AND_COUNT = 17;
+
     private static final String[][] STARTUP_HINTS = {{"Esc", "interrupt"}, {"Ctrl+C", "clear/exit"}, {"/", "commands"},
             {"!", "bash"}, {"Ctrl+P", "palette"}, {"Shift+Tab", "thinking"}};
 
@@ -126,22 +129,24 @@ final class StartupBanner {
             lines.add(text.isEmpty() ? mark.get(i) : mark.get(i) + GAP + text);
         }
 
-        // recent sessions
         try {
             var items = SessionItem.fromPaths(resumableSessions.get(), 3);
             if (!items.isEmpty()) {
                 lines.add("");
-                lines.add(theme.styled("toolLabel", "recent sessions"));
-                // The row is GROUP + title + GROUP + meta, so the two separators cost 4 columns and the title is
-                // promised MIN_TITLE of what remains. The meta is built to that budget rather than measured after
-                // the fact: it used to be built at full length and only the title was cut to fit, so once the meta
-                // alone was wider than the terminal the floor below guaranteed the overflow it was meant to prevent.
-                var metas = items.stream().map(it -> bannerSessionMeta(it, width - 4 - MIN_TITLE)).toList();
+                lines.add(theme.styled("dim", "recent sessions"));
+                // The row is GROUP + title + GROUP + meta inside width - 1: the indent, the separator and the free last
+                // column cost 5. The meta is built to its budget rather than measured after the fact: built at full
+                // length with only the title cut to fit, a meta wider than the terminal overflowed the row. The title
+                // is what says which session it is, so it keeps its full width while an age and a count still fit
+                // beside it, and the meta gives up its tail first: cut titles beside full token counts named nothing.
+                int widest = items.stream().mapToInt(it -> AnsiWidth.visibleWidth(it.description())).max().orElse(0);
+                int promised = Math.max(MIN_TITLE, Math.min(widest, width - 5 - AGE_AND_COUNT));
+                var metas = items.stream().map(it -> bannerSessionMeta(it, width - 5 - promised)).toList();
                 // Metadata in one column so ages and counts can be compared straight down the list; trailing each
                 // title, it landed somewhere different on every row. The column sits just past the longest title
                 // rather than against the right margin, which would leave a canyon of blank the eye has to cross.
                 int metaWidth = metas.stream().mapToInt(AnsiWidth::visibleWidth).max().orElse(0);
-                int titleRoom = Math.max(MIN_TITLE, width - metaWidth - 4); // 2 leading + one GROUP gap
+                int titleRoom = Math.max(MIN_TITLE, width - metaWidth - 5);
                 // Columns, not characters: a CJK title cut to N characters is 2N columns wide, and the row wrapped.
                 var titles = items.stream().map(it -> AnsiWidth.ellipsize(it.description(), titleRoom)).toList();
                 int titleColumn = titles.stream().mapToInt(AnsiWidth::visibleWidth).max().orElse(0);
