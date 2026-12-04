@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.2.4
+
+The terminal gets out of the way: it stops flickering, leaves the screen to the conversation, and
+lets you select the prompt while the agent works.
+
+### Features
+
+- **A pj mark in the startup banner**, after the pijota.org logo: pixel letters with a drop
+  shadow, drawn in the theme's own colours (a gradient from the wordmark's root colour to its
+  accent). Terminals under 60 columns, quiet startup and colourless themes keep the one-line
+  wordmark.
+
+### Fixes
+
+- **No more flicker.** Redraws that print nothing new rewrite only the rows that changed, so a
+  spinner tick touches the status bar and nothing else. The refresh rates return to their
+  pre-0.2.3 values: the spinner at 8 frames a second, the streaming preview at 30.
+- **The prompt stays selectable while the agent works.** Terminals drop a selection when the
+  cells under it are rewritten, even with the same text; the prompt's rows are no longer
+  rewritten unless they change.
+- **The prompt sits inline again**, right under the conversation, instead of pinned to the
+  bottom of a screen it filled with blank rows.
+- **The javadoc jar ships no web fonts**: `--no-fonts` is pinned in the release build so a
+  changed plugin default cannot add the DejaVu fonts back.
+
 ## v0.2.3
 
 144 commits since v0.2.2: 93 fixes, 20 features. The themes: every provider is current and is
