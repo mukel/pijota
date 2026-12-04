@@ -55,7 +55,9 @@ public final class SelectorRegion<T extends SelectorItem> implements PromptRegio
                                                 + theme.styled("statusText", tail);
                 rows.add(PromptRegion.highlightRow(row, theme, width));
             } else {
-                rows.add("  " + highlight(theme, title, "statusText", match) + theme.styled("statusText", tail));
+                // The name is content and takes the normal weight; only what follows it is dim. All of a row in the
+                // dim used to make every list one grey block, with nothing to read down.
+                rows.add("  " + highlight(theme, title, "text", match) + theme.styled("statusText", tail));
             }
         }
 

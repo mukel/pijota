@@ -178,6 +178,18 @@ class SelectorRegionTest {
     }
 
     @Test
+    void anUnselectedNameIsContentAndOnlyItsDetailIsDim() {
+        var items = List.<SelectorItem>of(new CompletionItem("alpha", "first"), new CompletionItem("beta", "second"));
+        var selector = new Selector<>(items);
+        selector.activate("");
+        String idle = compose(new SelectorRegion<>(selector)).rows().stream()
+                                        .filter(r -> AnsiStripper.strip(r).contains("beta")).findFirst().orElseThrow();
+        String name = "  " + THEME.styled("text", "beta");
+        assertTrue(idle.startsWith(name), idle);
+        assertTrue(idle.startsWith(THEME.style("statusText"), name.length()), "then the dim detail: " + idle);
+    }
+
+    @Test
     void activeWithNoItemsShowsNothingToShow() {
         var selector = new Selector<>(List.of());
         selector.activate("");

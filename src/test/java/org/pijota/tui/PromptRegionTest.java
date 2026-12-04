@@ -54,6 +54,15 @@ class PromptRegionTest {
     }
 
     @Test
+    void anUnselectedCommandIsContentAndOnlyItsDescriptionIsDim() {
+        var items = List.of(new CompletionItem("/model", "Switch model"), new CompletionItem("/skills", "List skills"));
+        var rows = new PromptRegion.Completions().compose(80, THEME, new PromptSnapshot(List.of("/"), 0, 1, items, 0))
+                                        .rows();
+        String idle = rows.stream().filter(r -> AnsiStripper.strip(r).contains("/skills")).findFirst().orElseThrow();
+        assertTrue(idle.startsWith("  " + THEME.styled("text", "/skills")), idle);
+    }
+
+    @Test
     void editorGhostSuggestionNeverExceedsWidth() {
         // A long history suggestion, left unclipped, wraps the dim ghost onto a 2nd physical row and corrupts the
         // prompt's cursor/layout bookkeeping. Every composed row must stay within width.

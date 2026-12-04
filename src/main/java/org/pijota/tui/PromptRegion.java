@@ -351,8 +351,8 @@ public sealed interface PromptRegion permits PromptRegion.Editor, PromptRegion.S
                                                     padRight(item.description(), maxLen, item.name(), width));
                     rows.add(PromptRegion.highlightRow(row, theme, width));
                 } else {
-                    String row = "  " + theme.styled("statusText", item.name()
-                                                    + padRight(item.description(), maxLen, item.name(), width));
+                    String row = "  " + theme.styled("text", item.name()) + theme.styled("statusText",
+                                                    padRight(item.description(), maxLen, item.name(), width));
                     rows.add(AnsiWidth.truncateVisual(row, width));
                 }
             }
