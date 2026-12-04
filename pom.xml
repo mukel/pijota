@@ -474,6 +474,9 @@
             <configuration>
               <doclint>none</doclint>
               <quiet>true</quiet>
+              <!-- Pass javadoc's no-fonts flag: the DejaVu web fonts (JDK 23+) add megabytes to the jar. The plugin's
+                   default today, pinned so a changed default cannot bring them back unnoticed. -->
+              <disableNoFonts>false</disableNoFonts>
             </configuration>
             <executions>
               <execution>
