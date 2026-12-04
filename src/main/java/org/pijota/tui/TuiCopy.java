@@ -86,7 +86,21 @@ final class TuiCopy {
         // columns "type to search · ↑/↓ navigate · Enter select · Esc cancel" is 63 wide and lost "cancel", which is
         // the one word that tells you how to get out.
         int room = width - AnsiWidth.visibleWidth(where.isEmpty() ? "" : GROUP + where) - GROUP.length();
-        return left + theme.styled("dim", GROUP + fit(Keys.label(chips), room));
+        return left + GROUP + keys(theme, fit(Keys.label(chips), room));
+    }
+
+    /**
+     * Hint chips the one way every hint bar draws them: the key in the accent, what it does dim ({@code Enter select}),
+     * so the eye finds what to press before reading what it does. A chip that opens with a plain word ({@code type to
+     * search}) names no key and is dim throughout.
+     */
+    static String keys(AnsiTheme theme, String chips) {
+        return Arrays.stream(chips.split(CHIP, -1)).map(chip -> {
+            int space = chip.indexOf(' ');
+            if (space < 0 || chip.substring(0, space).matches("[a-z]{2,}"))
+                return theme.styled("dim", chip);
+            return theme.styled("prompt", chip.substring(0, space)) + theme.styled("dim", chip.substring(space));
+        }).collect(Collectors.joining(theme.styled("dim", CHIP)));
     }
 
     /**

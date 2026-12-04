@@ -6,8 +6,10 @@ import org.pijota.util.Util;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * The lines pijota opens with: the wordmark, the model it is about to use, and the last few sessions you could pick up
@@ -152,29 +154,10 @@ final class StartupBanner {
         return lines;
     }
 
-    /** Two-tone shortcut strip fitted cleanly inside {@code width - 1} columns by dropping trailing items. */
+    /** The shortcut strip, in the hint bars' key style, fitted inside {@code width - 1} by dropping trailing chips. */
     static String hintLine(AnsiTheme theme, int width) {
-        int maxCols = Math.max(1, width - 1);
-        var plain = new StringBuilder();
-        var styled = new StringBuilder();
-        String sep = TuiCopy.CHIP;
-        String styledSep = theme.styled("dim", sep);
-        for (var pair : STARTUP_HINTS) {
-            String itemPlain = Keys.label(pair[0]) + " " + pair[1];
-            int added = (plain.isEmpty() ? 0 : AnsiWidth.visibleWidth(sep)) + AnsiWidth.visibleWidth(itemPlain);
-            if (!plain.isEmpty() && AnsiWidth.visibleWidth(plain.toString()) + added > maxCols)
-                break;
-            if (!plain.isEmpty()) {
-                plain.append(sep);
-                styled.append(styledSep);
-            }
-            plain.append(itemPlain);
-            styled.append(theme.styled("dim", Keys.label(pair[0]))).append(' ')
-                                            .append(theme.styled("commandMeta", pair[1]));
-        }
-        if (AnsiWidth.visibleWidth(plain.toString()) > maxCols)
-            return theme.styled("dim", AnsiWidth.truncateVisual(plain.toString(), maxCols));
-        return styled.toString();
+        var hints = Arrays.stream(STARTUP_HINTS).map(pair -> pair[0] + " " + pair[1]);
+        return TuiCopy.keys(theme, TuiCopy.fit(Keys.label(hints.collect(Collectors.joining(TuiCopy.CHIP))), width - 1));
     }
 
     /**

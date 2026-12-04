@@ -110,4 +110,14 @@ class StartupBannerTest {
         var plain = StartupBanner.lines(AnsiTheme.plain(), "0.2.3", "p", "m", false, 100, List::of);
         assertEquals("pijota 0.2.3", plain.get(0));
     }
+
+    @Test
+    void hintBarsDrawTheKeyInTheAccentAndWhatItDoesDim() {
+        var theme = AnsiTheme.dark();
+
+        String chips = TuiCopy.keys(theme, "Enter select" + TuiCopy.CHIP + "type to search");
+
+        assertTrue(chips.startsWith(theme.styled("prompt", "Enter") + theme.styled("dim", " select")), chips);
+        assertTrue(chips.endsWith(theme.styled("dim", "type to search")), "a plain word names no key: " + chips);
+    }
 }

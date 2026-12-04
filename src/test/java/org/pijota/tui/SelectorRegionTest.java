@@ -199,8 +199,8 @@ class SelectorRegionTest {
 
         String footer = compose(region).rows().getLast();
         // Keys.label: the macOS spelling is "⌃D".
-        assertTrue(footer.contains(Keys.label("Ctrl+D delete")), AnsiStripper.strip(footer));
         String plain = AnsiStripper.strip(footer);
+        assertTrue(plain.contains(Keys.label("Ctrl+D delete")), plain);
         assertTrue(plain.indexOf(Keys.label("Ctrl+D delete")) < plain.indexOf("type to search"),
                                         "the extra chip goes before the most droppable one: " + plain);
     }
