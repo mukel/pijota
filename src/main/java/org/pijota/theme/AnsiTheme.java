@@ -245,7 +245,10 @@ public class AnsiTheme {
         return name != null && name.toLowerCase(Locale.ROOT).contains("light");
     }
 
-    private static String blendHex(String fg, String bg, double opacity) {
+    /**
+     * {@code fg} laid over {@code bg} at {@code opacity}: 1 is all {@code fg}, 0 all {@code bg}. Both {@code #rrggbb}.
+     */
+    public static String blendHex(String fg, String bg, double opacity) {
         double a = Math.max(0.0, Math.min(1.0, opacity));
         int fr = Integer.parseInt(fg.substring(1, 3), 16);
         int fgG = Integer.parseInt(fg.substring(3, 5), 16);
@@ -439,6 +442,11 @@ public class AnsiTheme {
         return a.isEmpty() ? text : a + text + "\033[0m";
     }
 
+    /** The first colour a slot names, foreground or background, as {@code #rrggbb}; null when it names none. */
+    public String color(String slotName) {
+        return firstColor(slotSpec(slotName).replace("bg:", ""));
+    }
+
     private String slotSpec(String name) {
         try {
             var field = AnsiTheme.class.getField(name);
@@ -458,7 +466,8 @@ public class AnsiTheme {
 
     // -- internal -------------------------------------
 
-    private static String specToAnsi(String spec) {
+    /** The SGR sequence for a slot spec such as {@code bold;#7dc4b8;bg:#232530}; empty when it sets nothing. */
+    public static String specToAnsi(String spec) {
         if (spec == null || spec.isBlank())
             return "";
         var codes = new ArrayList<Integer>();

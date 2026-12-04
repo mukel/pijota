@@ -62,10 +62,10 @@ class StartupBannerTest {
         var raw = StartupBanner.lines(theme, "0.2.3", "anthropic", "claude-opus-5-5", false, 80,
                                         () -> List.of(session));
         var rendered = raw.stream().map(AnsiStripper::strip).toList();
-        assertEquals("pijota 0.2.3", rendered.get(0));
-        assertTrue(rendered.get(1).contains("interrupt") && rendered.get(1).contains("/ commands"),
+        assertTrue(rendered.get(1).endsWith("   pijota 0.2.3"), "beside the mark, level with its letters: " + rendered);
+        assertTrue(rendered.get(2).contains("interrupt") && rendered.get(2).contains("/ commands"),
                                         rendered.toString());
-        assertTrue(AnsiWidth.visibleWidth(rendered.get(1)) <= 79, rendered.get(1));
+        assertTrue(AnsiWidth.visibleWidth(rendered.get(2)) <= 79, rendered.get(2));
         assertTrue(rendered.stream().noneMatch(l -> l.contains("claude-opus-5-5")), rendered.toString());
         assertTrue(rendered.contains("recent sessions"), "clean label without heavy rule: " + rendered);
         String sessionRow = raw.get(raw.size() - 1);
@@ -78,12 +78,36 @@ class StartupBannerTest {
         var theme = AnsiTheme.dark();
         var lines = StartupBanner.lines(theme, "0.2.3", "openai", "gpt-5", false, 80, List::of,
                                         List.of("AGENTS.md", "3 skills")).stream().map(AnsiStripper::strip).toList();
-        assertEquals(3, lines.size(), lines.toString());
-        assertEquals("context  AGENTS.md · 3 skills", lines.get(2));
+        assertEquals(5, lines.size(), "the mark's rows: " + lines);
+        assertTrue(lines.get(3).endsWith("   context  AGENTS.md · 3 skills"), lines.toString());
 
         var narrow = StartupBanner.lines(theme, "0.2.3", "openai", "gpt-5", false, 30, List::of,
                                         List.of("workspace/AGENTS.md", "project/CLAUDE.md", "3 skills")).stream()
                                         .map(AnsiStripper::strip).toList();
         assertTrue(AnsiWidth.visibleWidth(narrow.get(2)) <= 29, narrow.get(2));
+    }
+
+    @Test
+    void theMarkTakesItsColoursFromTheTheme() {
+        var theme = AnsiTheme.dark();
+        theme.bannerRoot = "bold;#ff0000";
+        theme.bannerName = "bold;#0000ff";
+        theme.userBg = "bg:#000000";
+
+        var rows = StartupBanner.mark(theme);
+        String mark = String.join("\n", rows);
+
+        assertTrue(rows.get(1).startsWith("\033[38;2;255;0;0"), "the left edge is the wordmark's root colour");
+        assertTrue(rows.get(0).contains("38;2;0;0;255"), "the right edge, the dot of the j, is its accent");
+        assertTrue(mark.contains("48;2;89;0;0"), "the shadow is the letter sunk into the background");
+    }
+
+    @Test
+    void aNarrowTerminalOrAColourlessThemeKeepsTheOneLineWordmark() {
+        var narrow = StartupBanner.lines(AnsiTheme.dark(), "0.2.3", "p", "m", false, 59, List::of);
+        assertEquals("pijota 0.2.3", AnsiStripper.strip(narrow.get(0)));
+
+        var plain = StartupBanner.lines(AnsiTheme.plain(), "0.2.3", "p", "m", false, 100, List::of);
+        assertEquals("pijota 0.2.3", plain.get(0));
     }
 }

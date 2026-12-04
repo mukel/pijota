@@ -27,7 +27,63 @@ final class StartupBanner {
     private static final String[][] STARTUP_HINTS = {{"Esc", "interrupt"}, {"Ctrl+C", "clear/exit"}, {"/", "commands"},
             {"!", "bash"}, {"Ctrl+P", "palette"}, {"Shift+Tab", "thinking"}};
 
+    /**
+     * The pj of pijota.org in pixels, drawn two to a cell with half blocks: the dot of the j, the x-height, the
+     * descenders of both. Each {@code #} is a pixel.
+     */
+    private static final String[] MARK = {".........##", "...........", "#####....##", "##..##...##", "##..##...##",
+            "##..##...##", "#####....##", "##.......##", "##.....###."};
+
+    /** Between the mark and the text beside it. */
+    private static final String GAP = "   ";
+
+    /** Narrower than this, the text beside the mark would have too little room: the banner is text alone. */
+    private static final int MARK_MIN_WIDTH = 60;
+
     private StartupBanner() {}
+
+    /**
+     * The mark in the theme's own colours, so it belongs to whichever theme is on: the letters fade from the wordmark's
+     * quiet root to its accent ({@code bannerRoot} to {@code bannerName}), and the shadow, one pixel down and right, is
+     * that colour sunk into the background ({@code userBg}). Empty when the theme is off or names none of the three.
+     */
+    static List<String> mark(AnsiTheme theme) {
+        String root = theme.color("bannerRoot");
+        String accent = theme.color("bannerName");
+        String background = theme.color("userBg");
+        if (!theme.enabled || root == null || accent == null || background == null)
+            return List.of();
+        var rows = new ArrayList<String>();
+        for (int r = 0; r <= MARK.length; r += 2) { // one row past the pixels, and one column, for the shadow
+            var row = new StringBuilder();
+            for (int c = 0; c <= MARK[0].length(); c++) {
+                String top = pixel(r, c, root, accent, background);
+                String bottom = pixel(r + 1, c, root, accent, background);
+                if (top == null && bottom == null)
+                    row.append(' ');
+                else if (top == null)
+                    row.append(AnsiTheme.specToAnsi(bottom)).append('▄').append(theme.reset());
+                else
+                    row.append(AnsiTheme.specToAnsi(bottom == null ? top : top + ";bg:" + bottom)).append('▀')
+                                                    .append(theme.reset());
+            }
+            rows.add(row.toString());
+        }
+        return rows;
+    }
+
+    /** A pixel's colour: a letter's place along the gradient, or the shadow of the one up and left; null for none. */
+    private static String pixel(int r, int c, String root, String accent, String background) {
+        if (lit(r, c))
+            return AnsiTheme.blendHex(accent, root, c / (MARK[0].length() - 1.0));
+        if (lit(r - 1, c - 1))
+            return AnsiTheme.blendHex(pixel(r - 1, c - 1, root, accent, background), background, 0.35);
+        return null;
+    }
+
+    private static boolean lit(int r, int c) {
+        return r >= 0 && r < MARK.length && c >= 0 && c < MARK[r].length() && MARK[r].charAt(c) == '#';
+    }
 
     /**
      * The wordmark, split the way the web UI splits it: {@code pi} plain, {@code jota} in the accent. The shared root
@@ -48,14 +104,24 @@ final class StartupBanner {
         if (quiet) {
             return List.of(wordmark(theme) + theme.styled("bannerMeta", " " + version));
         }
-        var lines = new ArrayList<String>();
+        var mark = width >= MARK_MIN_WIDTH ? mark(theme) : List.<String>of();
+        int room = mark.isEmpty() ? width : width - AnsiWidth.visibleWidth(mark.get(0)) - GAP.length();
+        var head = new ArrayList<String>();
         // Model identity lives on row 2 of the persistent footer, so the launch header stays compact: wordmark +
         // version above a single two-tone shortcut strip that scrolls away with history.
-        lines.add(wordmark(theme) + theme.styled("bannerMeta", " " + version));
-        lines.add(hintLine(theme, width));
+        head.add(wordmark(theme) + theme.styled("bannerMeta", " " + version));
+        head.add(hintLine(theme, room));
         if (loadedContext != null && !loadedContext.isEmpty()) {
-            String joined = TuiCopy.fit(String.join(TuiCopy.CHIP, loadedContext), Math.max(1, width - 1 - 9));
-            lines.add(theme.styled("dim", "context") + TuiCopy.GROUP + theme.styled("commandMeta", joined));
+            String joined = TuiCopy.fit(String.join(TuiCopy.CHIP, loadedContext), Math.max(1, room - 1 - 9));
+            head.add(theme.styled("dim", "context") + TuiCopy.GROUP + theme.styled("commandMeta", joined));
+        }
+        var lines = new ArrayList<String>();
+        if (mark.isEmpty())
+            lines.addAll(head);
+        // Beside the mark, starting on its second row: level with the letters rather than the dot of the j above them.
+        for (int i = 0; i < mark.size(); i++) {
+            String text = i >= 1 && i - 1 < head.size() ? head.get(i - 1) : "";
+            lines.add(text.isEmpty() ? mark.get(i) : mark.get(i) + GAP + text);
         }
 
         // recent sessions
