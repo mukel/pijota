@@ -246,4 +246,14 @@ class MainTest {
                                         org.pijota.cli.ArgParser.parse(new String[] {"@" + notes}), false));
         assertTrue(alone.getMessage().startsWith("@file goes with a prompt"), alone.getMessage());
     }
+
+    @Test
+    void onlyAnAsciiLocaleIsOverruled() {
+        assertTrue(Main.isAscii("ANSI_X3.4-1968"), "what Java reports with no locale, or C, or POSIX");
+        assertTrue(Main.isAscii("US-ASCII"));
+        assertFalse(Main.isAscii("UTF-8"));
+        assertFalse(Main.isAscii("ISO-8859-1"), "a locale someone chose");
+        assertFalse(Main.isAscii("no-such-charset"));
+        assertFalse(Main.isAscii(null));
+    }
 }

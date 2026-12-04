@@ -47,7 +47,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.Console;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -82,8 +86,33 @@ public final class Main {
     // ignoring it stranded `pijota web` holding its port with no way left to Ctrl-C it.
 
     public static void main(String[] args) {
+        if (isAscii(System.getProperty("stdout.encoding")))
+            useUtf8Streams();
         int exitCode = run(args);
         System.exit(exitCode);
+    }
+
+    /**
+     * Whether Java took the terminal for ASCII, which it does whenever the locale is unset, {@code C} or {@code POSIX}:
+     * a Docker image, cron, an ssh session that dropped {@code LANG}. Then every character past ASCII went out as
+     * {@code ?}: the frame's rules and {@code ❯}, {@code pj -p}'s answer, and a typed {@code é} on its way to the
+     * model. pijota's frame is drawn in characters ASCII has not got, so it is never the right answer; any other
+     * charset is a locale someone chose and is left alone. The native binary settles its encodings at build time and
+     * never asks.
+     */
+    static boolean isAscii(String encoding) {
+        return encoding != null && Charset.isSupported(encoding)
+                                        && Charset.forName(encoding).equals(StandardCharsets.US_ASCII);
+    }
+
+    /**
+     * UTF-8 for {@code System.out}/{@code err}, and for the terminal JLine builds later, which reads these properties.
+     */
+    private static void useUtf8Streams() {
+        for (String property : List.of("stdin.encoding", "stdout.encoding", "stderr.encoding"))
+            System.setProperty(property, "UTF-8");
+        System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8));
+        System.setErr(new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8));
     }
 
     /**
