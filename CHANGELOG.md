@@ -47,6 +47,10 @@ picker, and pijota runs properly on a dumb terminal and under a C locale.
   `/context` used to wrap its last word onto a row of its own.
 - **The javadoc jar ships no web fonts**: `--no-fonts` is pinned in the release build so a
   changed plugin default cannot add the DejaVu fonts back.
+- **Coloured command output costs the model plain text.** You still see the colours; the model's
+  copy drops the escape codes, which could triple the tokens of a colourful `bash` result.
+- **A long tool output is cut at line ends**, so the cut no longer splits an escape code and
+  leaves stray `48;2;…m` text on screen.
 
 ## v0.2.3
 
