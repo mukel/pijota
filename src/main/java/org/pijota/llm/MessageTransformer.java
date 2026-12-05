@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Rewrites a conversation so another provider will accept it.
@@ -80,11 +81,30 @@ public final class MessageTransformer {
     }
 
     private static Message.ToolResult adaptToolResult(Message.ToolResult result, Map<String, String> idMap) {
-        String mapped = idMap.get(result.toolCallId());
-        if (mapped == null || Objects.equals(mapped, result.toolCallId()))
+        String mapped = idMap.getOrDefault(result.toolCallId(), result.toolCallId());
+        String content = "bash".equals(result.toolName()) ? withoutColour(result.content()) : result.content();
+        if (Objects.equals(mapped, result.toolCallId()) && Objects.equals(content, result.content()))
             return result;
-        return new Message.ToolResult(result.id(), result.timestamp(), mapped, result.toolName(), result.content(),
+        return new Message.ToolResult(result.id(), result.timestamp(), mapped, result.toolName(), content,
                                         result.isError(), result.details());
+    }
+
+    /** An SGR sequence: the escapes that only paint. Colons as well as semicolons, for {@code 38:2::r:g:b}. */
+    private static final Pattern COLOUR = Pattern.compile("\u001B\\[[0-9;:]*m");
+
+    /**
+     * Command output with its colour codes taken out, for the model's copy only: the transcript and the session keep
+     * them. A program drawing in truecolour prints some twenty bytes of escape per cell, so a 90 by 20 picture sent the
+     * model 25K tokens it can do nothing with. The note says what is true on the other side of the screen: the user saw
+     * the colour. Told only that codes were removed, models set out to verify colour they could not see.
+     */
+    static String withoutColour(String output) {
+        if (output == null || output.indexOf('\u001B') < 0)
+            return output;
+        String plain = COLOUR.matcher(output).replaceAll("");
+        return plain.equals(output)
+                                        ? output
+                                        : plain + "\n[shown to the user in colour; the colour codes are left out here]";
     }
 
     private static List<Message> repairToolSequences(List<Message> messages) {

@@ -191,4 +191,23 @@ class MessageTransformerTest {
         var result = MessageTransformer.transform(msgs, "any", "any");
         assertThrows(UnsupportedOperationException.class, () -> result.add(new Message.User("cannot add")));
     }
+
+    @Test
+    void bashColourIsTakenOutOfTheModelsCopyOnly() {
+        String painted = "\u001B[38;2;10;20;200m\u001B[48;2:1:2:3m▀\u001B[0m ok";
+        var bash = new Message.ToolResult("c1", "bash", painted, false);
+        var read = new Message.ToolResult("c2", "read", painted, false);
+
+        var out = MessageTransformer.transform(List.of(bash, read), "anthropic", "m");
+
+        String model = ((Message.ToolResult) out.get(0)).content();
+        assertTrue(model.startsWith("▀ ok\n"), model);
+        assertTrue(model.contains("shown to the user in colour"), "the model is told the user saw it: " + model);
+        assertEquals(painted, bash.content(), "the session keeps it");
+        assertEquals(painted, ((Message.ToolResult) out.get(1)).content(), "a file read stays byte for byte");
+        // An escape that is not colour, and output with none, pass untouched.
+        assertEquals("a\u001B[2Kb", MessageTransformer.withoutColour("a\u001B[2Kb"));
+        var plain = new Message.ToolResult("c3", "bash", "ok", false);
+        assertSame(plain, MessageTransformer.transform(List.of(plain), "anthropic", "m").get(0));
+    }
 }
