@@ -368,6 +368,12 @@ public final class Util {
         return cwd != null ? Path.of(cwd) : Path.of(System.getProperty("user.dir"));
     }
 
+    /**
+     * The first three quarters and the last quarter of {@code text}, at most {@code maxChars} of it, cut at line ends.
+     * A cut in mid-line split a colour code as readily as a word, and the half that stayed printed as text: a picture
+     * drawn in truecolour came back with {@code 48;2;7;25;116m} in the middle of it. A side whose last line end is
+     * further back than half its share is cut where it falls, so one enormous line still keeps most of its room.
+     */
     public static String truncateHeadTail(String text, int maxChars, String fullOutputPath) {
         if (text == null || text.isBlank())
             return "";
@@ -375,10 +381,15 @@ public final class Util {
             return text;
         int headChars = maxChars * 3 / 4;
         int tailChars = maxChars - headChars;
-        int skipped = text.length() - maxChars;
+        int headEnd = text.lastIndexOf('\n', headChars);
+        if (headEnd < headChars / 2)
+            headEnd = headChars;
+        int tailStart = text.indexOf('\n', text.length() - tailChars) + 1;
+        if (tailStart == 0 || tailStart > text.length() - tailChars / 2)
+            tailStart = text.length() - tailChars;
         String fullClause = fullOutputPath != null ? ". Full output: " + fullOutputPath : "";
-        return cut(text, 0, headChars) + "\n\n[...truncated " + formatSize(skipped) + fullClause + "...]\n\n"
-                                        + cut(text, text.length() - tailChars, text.length());
+        return cut(text, 0, headEnd) + "\n\n[...truncated " + formatSize(tailStart - headEnd) + fullClause + "...]\n\n"
+                                        + cut(text, tailStart, text.length());
     }
 
     public static String truncateHeadTail(String text, int maxChars) {

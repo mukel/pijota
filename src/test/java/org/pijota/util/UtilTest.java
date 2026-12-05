@@ -287,6 +287,24 @@ class UtilTest {
     }
 
     @Test
+    void truncateHeadTailCutsAtLineEndsSoNoColourCodeIsSplit() {
+        String row = "\u001B[38;2;10;20;200m▀\u001B[0m".repeat(5); // 75 chars, no line end inside
+        String rows = (row + "\n").repeat(40);
+        String out = Util.truncateHeadTail(rows, 1000);
+
+        String[] sides = out.split("\n\n\\[\\.\\.\\.truncated [^\\]]*\\]\n\n");
+        assertEquals(2, sides.length, out);
+        assertTrue(sides[0].endsWith(row), "the head ends on a whole row");
+        assertTrue(sides[1].startsWith(row), "the tail starts on one");
+        assertTrue(out.length() <= 1000 + 60, "still within the budget, give or take the marker");
+
+        // One line longer than the budget has no line end to cut at: cut where it falls, as before.
+        assertTrue(Util.truncateHeadTail("x".repeat(5000), 1000).startsWith("x".repeat(750)));
+        // A line end in the last few characters would leave the tail nearly empty: it keeps its quarter instead.
+        assertTrue(Util.truncateHeadTail("x".repeat(5000) + "\nend", 1000).endsWith("x".repeat(200) + "\nend"));
+    }
+
+    @Test
     void truncateHeadTailWithFullOutputPath() {
         String out = Util.truncateHeadTail("a".repeat(100), 10, "/tmp/out.txt");
         assertTrue(out.contains("/tmp/out.txt"));
